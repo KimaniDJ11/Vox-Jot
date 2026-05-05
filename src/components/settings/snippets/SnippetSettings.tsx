@@ -21,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import type { Snippet } from "@/bindings";
 import { commands } from "@/bindings";
 import { Button } from "../../ui/Button";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { SwitchControl } from "../../ui/SwitchControl";
 import { SettingsGroup } from "../../ui/SettingsGroup";
@@ -64,6 +65,10 @@ export const SnippetSettings: React.FC<SnippetSettingsProps> = ({
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [importMessage, setImportMessage] = useState("");
   const [importError, setImportError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<{
+    id: string;
+    trigger: string;
+  } | null>(null);
   const triggerInputRef = useRef<HTMLInputElement>(null);
   const newTriggerRef = useRef<HTMLInputElement>(null);
 
@@ -134,6 +139,7 @@ export const SnippetSettings: React.FC<SnippetSettingsProps> = ({
 
   const handleDelete = async (id: string) => {
     await saveSnippets(snippets.filter((s) => s.id !== id));
+    setConfirmDelete(null);
   };
 
   const handleToggle = async (id: string, enabled: boolean) => {
@@ -556,7 +562,12 @@ export const SnippetSettings: React.FC<SnippetSettingsProps> = ({
                           type="button"
                           variant="danger-ghost"
                           size="icon-sm"
-                          onClick={() => void handleDelete(snippet.id)}
+                          onClick={() =>
+                            setConfirmDelete({
+                              id: snippet.id,
+                              trigger: snippet.trigger,
+                            })
+                          }
                           title={t("common.delete")}
                           aria-label={t("common.delete")}
                         >
@@ -680,6 +691,18 @@ export const SnippetSettings: React.FC<SnippetSettingsProps> = ({
 
         {view === "myKeys" ? renderMyKeys() : renderImportedKeys()}
       </section>
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={t("common.confirmDelete.snippet.title")}
+        description={t("common.confirmDelete.snippet.description", {
+          trigger: confirmDelete?.trigger ?? "",
+        })}
+        busy={snippetsUpdating}
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

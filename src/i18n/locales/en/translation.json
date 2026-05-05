@@ -1422,7 +1422,56 @@
     "yes": "Yes",
     "no": "No",
     "dismiss": "Dismiss",
-    "noOptionsFound": "No options found"
+    "confirm": "Confirm",
+    "noOptionsFound": "No options found",
+    "confirmDelete": {
+      "title": "Delete this item?",
+      "description": "This action can't be undone.",
+      "named": {
+        "title": "Delete “{{name}}”?",
+        "description": "This action can't be undone."
+      },
+      "folder": {
+        "title": "Stop watching this folder?",
+        "description": "Vox Jot will stop transcribing files dropped into “{{name}}”. The folder and existing files stay where they are."
+      },
+      "snippet": {
+        "title": "Delete this phrase key?",
+        "description": "“{{trigger}}” will no longer expand when you type or dictate it."
+      },
+      "writeRule": {
+        "title": "Delete this write profile?",
+        "description": "“{{name}}” will be removed and any apps or URLs that match it will fall back to the default profile."
+      },
+      "postProcessPrompt": {
+        "title": "Delete this prompt?",
+        "description": "“{{name}}” will be removed from your post-processing options."
+      },
+      "correction": {
+        "title": "Delete this correction?",
+        "description": "“{{from}} → {{to}}” will no longer be applied to your transcripts."
+      },
+      "correctionGroup": {
+        "title": "Delete this group?",
+        "description": "All corrections under “{{name}}” will be removed. This can't be undone."
+      },
+      "note": {
+        "title": "Delete this note?",
+        "description": "This note will be permanently removed from your Jot Pad."
+      },
+      "customWord": {
+        "title": "Remove this word?",
+        "description": "“{{word}}” will no longer be added to your custom dictionary."
+      },
+      "excludedApp": {
+        "title": "Remove this app from the exclusion list?",
+        "description": "“{{name}}” will be allowed to share screen context with Vox Jot again."
+      },
+      "castMember": {
+        "title": "Remove this cast member?",
+        "description": "“{{name}}” will be removed from this story’s cast."
+      }
+    }
   },
   "accessibility": {
     "permissionsRequired": "Accessibility Permissions Required",

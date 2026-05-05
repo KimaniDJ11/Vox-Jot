@@ -21,6 +21,7 @@ import { commands } from "@/bindings";
 import type { StoredCorrection } from "@/bindings";
 import Badge from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { Input } from "../../ui/Input";
 import { SwitchControl } from "../../ui/SwitchControl";
@@ -297,6 +298,12 @@ export const CorrectionDictionaryView: React.FC<
   const [viewMode, setViewMode] = useState<CorrectionViewMode>("dictionary");
   const [importError, setImportError] = useState("");
   const [importMessage, setImportMessage] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: "entry"; entry: StoredCorrection }
+    | { kind: "group"; group: CorrectionGroup }
+    | null
+  >(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const addInputRef = useRef<HTMLInputElement>(null);
   const manualOriginalRef = useRef<HTMLInputElement>(null);
 
@@ -342,6 +349,7 @@ export const CorrectionDictionaryView: React.FC<
   }, [showManualEditor]);
 
   const handleDelete = async (id: number) => {
+    setDeleteBusy(true);
     try {
       const result = await commands.deleteCorrection(id);
       if (result.status === "ok") {
@@ -349,10 +357,14 @@ export const CorrectionDictionaryView: React.FC<
       }
     } catch (error) {
       console.error("Failed to delete correction:", error);
+    } finally {
+      setDeleteBusy(false);
+      setConfirmDelete(null);
     }
   };
 
   const handleDeleteGroup = async (group: CorrectionGroup) => {
+    setDeleteBusy(true);
     try {
       for (const entry of group.entries) {
         await commands.deleteCorrection(entry.id);
@@ -361,8 +373,16 @@ export const CorrectionDictionaryView: React.FC<
       setCorrections((prev) => prev.filter((correction) => !ids.has(correction.id)));
     } catch (error) {
       console.error("Failed to delete group:", error);
+    } finally {
+      setDeleteBusy(false);
+      setConfirmDelete(null);
     }
   };
+
+  const requestDeleteEntry = useCallback((entry: StoredCorrection) => {
+    setConfirmDelete({ kind: "entry", entry });
+    return Promise.resolve();
+  }, []);
 
   const handleToggleGroup = async (
     group: CorrectionGroup,
@@ -865,7 +885,7 @@ export const CorrectionDictionaryView: React.FC<
                     key={entry.id}
                     entry={entry}
                     onUpdate={handleUpdateOriginal}
-                    onDelete={handleDelete}
+                    onDelete={() => requestDeleteEntry(entry)}
                     onApprove={handleApprove}
                   />
                 ))}
@@ -979,7 +999,7 @@ export const CorrectionDictionaryView: React.FC<
                 type="button"
                 variant="danger-ghost"
                 size="icon-sm"
-                onClick={() => handleDeleteGroup(group)}
+                onClick={() => setConfirmDelete({ kind: "group", group })}
                 title={t("common.delete")}
                 aria-label={t("common.delete")}
               >
@@ -1024,6 +1044,36 @@ export const CorrectionDictionaryView: React.FC<
       ) : null}
 
       <div className="flat-card overflow-visible">{renderContent()}</div>
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={
+          confirmDelete?.kind === "group"
+            ? t("common.confirmDelete.correctionGroup.title")
+            : t("common.confirmDelete.correction.title")
+        }
+        description={
+          confirmDelete?.kind === "group"
+            ? t("common.confirmDelete.correctionGroup.description", {
+                name: confirmDelete.group.corrected,
+              })
+            : confirmDelete?.kind === "entry"
+              ? t("common.confirmDelete.correction.description", {
+                  from: confirmDelete.entry.original,
+                  to: confirmDelete.entry.corrected,
+                })
+              : ""
+        }
+        busy={deleteBusy}
+        onConfirm={() => {
+          if (!confirmDelete) return;
+          if (confirmDelete.kind === "group") {
+            void handleDeleteGroup(confirmDelete.group);
+          } else {
+            void handleDelete(confirmDelete.entry.id);
+          }
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </section>
   );
 };
@@ -1035,7 +1085,7 @@ export const CorrectionDictionaryView: React.FC<
 const OriginalChip: React.FC<{
   entry: StoredCorrection;
   onUpdate: (entry: StoredCorrection, newOriginal: string) => Promise<void>;
-  onDelete: (id: number) => Promise<void>;
+  onDelete: () => void;
   onApprove: (entry: StoredCorrection) => Promise<void>;
 }> = ({ entry, onUpdate, onDelete, onApprove }) => {
   const [editing, setEditing] = useState(false);
@@ -1112,7 +1162,7 @@ const OriginalChip: React.FC<{
       <button
         type="button"
         className="-mr-0.5 shrink-0 text-[var(--muted)] transition-colors hover:text-[var(--danger)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        onClick={() => void onDelete(entry.id)}
+        onClick={() => onDelete()}
         aria-label="Delete original phrase"
       >
         <X className="h-2.5 w-2.5" aria-hidden />

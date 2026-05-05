@@ -5,6 +5,7 @@ import { commands, type PostProcessResult } from "@/bindings";
 
 import { Alert } from "../../ui/Alert";
 import {
+  ConfirmDialog,
   Dropdown,
   SettingContainer,
   SettingsGroup,
@@ -206,6 +207,8 @@ const PostProcessingSettingsPromptsComponent: React.FC<
   const [isCreating, setIsCreating] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [draftText, setDraftText] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const prompts = getSetting("post_process_prompts") || [];
   const selectedPromptId = getSetting("post_process_selected_prompt_id") || "";
@@ -279,7 +282,7 @@ const PostProcessingSettingsPromptsComponent: React.FC<
 
   const handleDeletePrompt = async (promptId: string) => {
     if (!promptId || disabled) return;
-
+    setDeleteBusy(true);
     try {
       const result = await commands.deletePostProcessPrompt(promptId);
       if (result.status === "ok") {
@@ -288,8 +291,15 @@ const PostProcessingSettingsPromptsComponent: React.FC<
       }
     } catch (error) {
       console.error("Failed to delete prompt:", error);
+    } finally {
+      setDeleteBusy(false);
+      setConfirmDeleteId(null);
     }
   };
+
+  const promptToDelete = confirmDeleteId
+    ? (prompts.find((p) => p.id === confirmDeleteId) ?? null)
+    : null;
 
   const handleCancelCreate = () => {
     setIsCreating(false);
@@ -401,7 +411,7 @@ const PostProcessingSettingsPromptsComponent: React.FC<
                 {t("settings.postProcessing.prompts.updatePrompt")}
               </Button>
               <Button
-                onClick={() => handleDeletePrompt(selectedPromptId)}
+                onClick={() => setConfirmDeleteId(selectedPromptId)}
                 variant="secondary"
                 size="md"
                 disabled={disabled || !selectedPromptId || prompts.length <= 1}
@@ -475,6 +485,18 @@ const PostProcessingSettingsPromptsComponent: React.FC<
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmDeleteId !== null}
+        title={t("common.confirmDelete.postProcessPrompt.title")}
+        description={t("common.confirmDelete.postProcessPrompt.description", {
+          name: promptToDelete?.name ?? "",
+        })}
+        busy={deleteBusy}
+        onConfirm={() => {
+          if (confirmDeleteId) void handleDeletePrompt(confirmDeleteId);
+        }}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </SettingContainer>
   );
 };

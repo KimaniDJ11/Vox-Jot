@@ -14,6 +14,7 @@ import {
   Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HighlightTrack } from "@/motion/HighlightTrack";
 import { Kbd } from "@/components/ui/Kbd";
@@ -70,6 +71,8 @@ const ScratchpadApp: React.FC = () => {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [hoveredNoteId, setHoveredNoteId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
@@ -361,7 +364,13 @@ const ScratchpadApp: React.FC = () => {
   };
 
   const handleDeleteNote = async (id: number) => {
-    await deleteNote(id);
+    setDeleteBusy(true);
+    try {
+      await deleteNote(id);
+    } finally {
+      setDeleteBusy(false);
+      setConfirmDeleteId(null);
+    }
   };
 
   const handleSpeakNote = async () => {
@@ -614,7 +623,7 @@ const ScratchpadApp: React.FC = () => {
                             className="pointer-events-auto rounded-full border-transparent bg-[color-mix(in_srgb,var(--bg)_88%,transparent)] hover:text-[var(--danger)]"
                             onClick={(e) => {
                               e.stopPropagation();
-                              void handleDeleteNote(note.id);
+                              setConfirmDeleteId(note.id);
                             }}
                             aria-label={t("common.delete")}
                             title={t("common.delete")}
@@ -695,6 +704,16 @@ const ScratchpadApp: React.FC = () => {
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmDeleteId !== null}
+        title={t("common.confirmDelete.note.title")}
+        description={t("common.confirmDelete.note.description")}
+        busy={deleteBusy}
+        onConfirm={() => {
+          if (confirmDeleteId !== null) void handleDeleteNote(confirmDeleteId);
+        }}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 };

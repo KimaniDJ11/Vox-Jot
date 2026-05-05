@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useSettings } from "../../hooks/useSettings";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { SettingContainer } from "../ui/SettingContainer";
 
 interface CustomWordsProps {
@@ -31,6 +32,7 @@ export const CustomWords: React.FC<CustomWordsProps> = React.memo(
     const { t } = useTranslation();
     const { getSetting, updateSetting, isUpdating } = useSettings();
     const [newWord, setNewWord] = useState("");
+    const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
     const customWords = getSetting("custom_words") || [];
 
     const handleAddWord = () => {
@@ -61,6 +63,7 @@ export const CustomWords: React.FC<CustomWordsProps> = React.memo(
         "custom_words",
         customWords.filter((word) => word !== wordToRemove),
       );
+      setConfirmRemove(null);
     };
 
     const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -114,7 +117,7 @@ export const CustomWords: React.FC<CustomWordsProps> = React.memo(
             {customWords.map((word) => (
               <Button
                 key={word}
-                onClick={() => handleRemoveWord(word)}
+                onClick={() => setConfirmRemove(word)}
                 disabled={isUpdating("custom_words")}
                 variant="secondary"
                 size="sm"
@@ -143,6 +146,19 @@ export const CustomWords: React.FC<CustomWordsProps> = React.memo(
             ))}
           </div>
         )}
+        <ConfirmDialog
+          open={confirmRemove !== null}
+          title={t("common.confirmDelete.customWord.title")}
+          description={t("common.confirmDelete.customWord.description", {
+            word: confirmRemove ?? "",
+          })}
+          confirmLabel={t("common.remove")}
+          busy={isUpdating("custom_words")}
+          onConfirm={() => {
+            if (confirmRemove) handleRemoveWord(confirmRemove);
+          }}
+          onCancel={() => setConfirmRemove(null)}
+        />
       </>
     );
   },

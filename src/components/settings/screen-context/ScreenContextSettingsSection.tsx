@@ -11,6 +11,7 @@ import {
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import {
+  ConfirmDialog,
   Dropdown,
   SettingContainer,
   SettingsGroup,
@@ -91,6 +92,10 @@ const ScreenContextSettingsSection: React.FC = () => {
   >({});
   const [addAppError, setAddAppError] = useState<string | null>(null);
   const [addingApp, setAddingApp] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<{
+    bundle_id: string;
+    name: string;
+  } | null>(null);
 
   const refreshDiagnostics = useCallback(async () => {
     const result = await commands.getScreenContextDiagnostics();
@@ -191,6 +196,7 @@ const ScreenContextSettingsSection: React.FC = () => {
       .filter((entry) => entry.bundle_id !== bundleId)
       .map((entry) => entry.bundle_id);
     await updateSetting("screen_context_excluded_bundle_ids", next as never);
+    setConfirmRemove(null);
   };
 
   const addCurrentApp = async () => {
@@ -484,7 +490,12 @@ const ScreenContextSettingsSection: React.FC = () => {
                     ) : null}
                   </div>
                   <Button
-                    onClick={() => void removeExcludedApp(entry.bundle_id)}
+                    onClick={() =>
+                      setConfirmRemove({
+                        bundle_id: entry.bundle_id,
+                        name: entry.name || entry.bundle_id,
+                      })
+                    }
                     size="sm"
                     variant="ghost"
                     aria-label={t(
@@ -563,6 +574,19 @@ const ScreenContextSettingsSection: React.FC = () => {
           ) : null}
         </div>
       </SettingsGroup>
+      <ConfirmDialog
+        open={confirmRemove !== null}
+        title={t("common.confirmDelete.excludedApp.title")}
+        description={t("common.confirmDelete.excludedApp.description", {
+          name: confirmRemove?.name ?? "",
+        })}
+        confirmLabel={t("common.remove")}
+        busy={isUpdating("screen_context_excluded_bundle_ids")}
+        onConfirm={() => {
+          if (confirmRemove) void removeExcludedApp(confirmRemove.bundle_id);
+        }}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </div>
   );
 };

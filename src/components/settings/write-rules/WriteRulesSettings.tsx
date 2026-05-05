@@ -29,7 +29,11 @@ import {
 import { useSettings } from "@/hooks/useSettings";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { SegmentedControl, SettingsGroup } from "@/components/ui";
+import {
+  ConfirmDialog,
+  SegmentedControl,
+  SettingsGroup,
+} from "@/components/ui";
 import { WriteRuleEditor } from "./WriteRuleEditor";
 import {
   groupWriteRules,
@@ -58,6 +62,8 @@ export const WriteRulesSettings: React.FC = () => {
   const [adding, setAdding] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("individual");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const tones = getSetting("tone_definitions") ?? [];
   const prompts = getSetting("post_process_prompts") ?? [];
@@ -179,12 +185,22 @@ export const WriteRulesSettings: React.FC = () => {
   };
 
   const deleteRule = async (id: string) => {
-    const result = await commands.deleteWriteRule(id);
-    if (result.status === "ok") {
-      await loadRules();
-      await refreshSettings();
+    setDeleteBusy(true);
+    try {
+      const result = await commands.deleteWriteRule(id);
+      if (result.status === "ok") {
+        await loadRules();
+        await refreshSettings();
+      }
+    } finally {
+      setDeleteBusy(false);
+      setConfirmDeleteId(null);
     }
   };
+
+  const ruleToDelete = confirmDeleteId
+    ? (rules.find((rule) => rule.id === confirmDeleteId) ?? null)
+    : null;
 
   const profileWindow = createPortal(
     <AnimatePresence>
@@ -309,7 +325,7 @@ export const WriteRulesSettings: React.FC = () => {
               models={models}
               activeRuleId={activeRuleId}
               onEdit={openEditProfileWindow}
-              onDelete={(id) => void deleteRule(id)}
+              onDelete={(id) => setConfirmDeleteId(id)}
             />
           ))}
         </div>
@@ -325,11 +341,23 @@ export const WriteRulesSettings: React.FC = () => {
               models={models}
               isActive={rule.id === activeRuleId}
               onEdit={() => openEditProfileWindow(rule)}
-              onDelete={() => void deleteRule(rule.id)}
+              onDelete={() => setConfirmDeleteId(rule.id)}
             />
           ))}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmDeleteId !== null}
+        title={t("common.confirmDelete.writeRule.title")}
+        description={t("common.confirmDelete.writeRule.description", {
+          name: ruleToDelete?.name ?? "",
+        })}
+        busy={deleteBusy}
+        onConfirm={() => {
+          if (confirmDeleteId) void deleteRule(confirmDeleteId);
+        }}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 };

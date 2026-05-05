@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import type { TtsVoicePreset } from "@/lib/ttsVoicePresets";
 import type { StoryCastMemberDraft } from "./storyScript";
@@ -32,6 +33,10 @@ export const CastBuilder: React.FC<CastBuilderProps> = ({
   onUpdate,
 }) => {
   const { t } = useTranslation();
+  const [confirmRemove, setConfirmRemove] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   return (
     <section className="space-y-3">
@@ -94,7 +99,16 @@ export const CastBuilder: React.FC<CastBuilderProps> = ({
                 type="button"
                 variant="danger-ghost"
                 size="icon-sm"
-                onClick={() => onRemove(member.id)}
+                onClick={() =>
+                  setConfirmRemove({
+                    id: member.id,
+                    name:
+                      member.characterName.trim() ||
+                      t("storyStudio.cast.characterPlaceholder", {
+                        defaultValue: characterLabel,
+                      }),
+                  })
+                }
                 disabled={disabled || cast.length <= 1}
                 title="Remove character"
               >
@@ -104,6 +118,21 @@ export const CastBuilder: React.FC<CastBuilderProps> = ({
           ))}
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmRemove !== null}
+        title={t("common.confirmDelete.castMember.title")}
+        description={t("common.confirmDelete.castMember.description", {
+          name: confirmRemove?.name ?? "",
+        })}
+        confirmLabel={t("common.remove")}
+        onConfirm={() => {
+          if (confirmRemove) {
+            onRemove(confirmRemove.id);
+            setConfirmRemove(null);
+          }
+        }}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </section>
   );
 };

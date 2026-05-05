@@ -18,7 +18,11 @@ import type {
   WatchFolderOutputFormat,
 } from "@/bindings";
 import { commands } from "@/bindings";
-import { SegmentedControl, SettingsGroup } from "@/components/ui";
+import {
+  ConfirmDialog,
+  SegmentedControl,
+  SettingsGroup,
+} from "@/components/ui";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Textarea } from "@/components/ui/Textarea";
@@ -545,6 +549,10 @@ const WatchedFoldersGroup: React.FC = () => {
   const [folders, setFolders] = useState<WatchFolderConfig[]>([]);
   const [activity, setActivity] = useState<WatchProgressPayload[]>([]);
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     const r = await commands.listWatchFolders();
@@ -582,6 +590,7 @@ const WatchedFoldersGroup: React.FC = () => {
         if (r.status === "ok") await refresh();
       } finally {
         setBusy(false);
+        setConfirmRemove(null);
       }
     },
     [refresh],
@@ -704,7 +713,9 @@ const WatchedFoldersGroup: React.FC = () => {
                     type="button"
                     variant="danger-ghost"
                     size="icon-sm"
-                    onClick={() => void removeFolder(f.id)}
+                    onClick={() =>
+                      setConfirmRemove({ id: f.id, name: basename(f.path) })
+                    }
                     aria-label={t("dictate.watchFolders.remove", {
                       defaultValue: "Remove folder",
                     })}
@@ -765,6 +776,21 @@ const WatchedFoldersGroup: React.FC = () => {
           </ul>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmRemove !== null}
+        title={t("common.confirmDelete.folder.title")}
+        description={t("common.confirmDelete.folder.description", {
+          name: confirmRemove?.name ?? "",
+        })}
+        confirmLabel={t("dictate.watchFolders.remove", {
+          defaultValue: "Remove folder",
+        })}
+        busy={busy}
+        onConfirm={() => {
+          if (confirmRemove) void removeFolder(confirmRemove.id);
+        }}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </div>
   );
 };

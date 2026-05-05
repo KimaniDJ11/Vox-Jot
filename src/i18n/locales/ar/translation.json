@@ -956,7 +956,10 @@
           "placeholder": "Search corrections",
           "ariaLabel": "Search learned corrections",
           "clear": "Clear search",
-          "empty": "No corrections match your search for '{{query}}'."
+          "empty": "No corrections match your search for '{{query}}'.",
+          "dictionaryPlaceholder": "Search dictionary",
+          "dictionaryAriaLabel": "Search dictionary",
+          "dictionaryEmpty": "No dictionary entries match your search for '{{query}}'."
         },
         "columns": {
           "original": "Original",
@@ -1171,7 +1174,57 @@
     "noOptionsFound": "لم يتم العثور على خيارات",
     "active": "Active",
     "downloaded": "Downloaded",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "done": "Done",
+    "confirm": "Confirm",
+    "confirmDelete": {
+      "title": "Delete this item?",
+      "description": "This action can't be undone.",
+      "named": {
+        "title": "Delete “{{name}}”?",
+        "description": "This action can't be undone."
+      },
+      "folder": {
+        "title": "Stop watching this folder?",
+        "description": "Vox Jot will stop transcribing files dropped into “{{name}}”. The folder and existing files stay where they are."
+      },
+      "snippet": {
+        "title": "Delete this phrase key?",
+        "description": "“{{trigger}}” will no longer expand when you type or dictate it."
+      },
+      "writeRule": {
+        "title": "Delete this write profile?",
+        "description": "“{{name}}” will be removed and any apps or URLs that match it will fall back to the default profile."
+      },
+      "postProcessPrompt": {
+        "title": "Delete this prompt?",
+        "description": "“{{name}}” will be removed from your post-processing options."
+      },
+      "correction": {
+        "title": "Delete this correction?",
+        "description": "“{{from}} → {{to}}” will no longer be applied to your transcripts."
+      },
+      "correctionGroup": {
+        "title": "Delete this group?",
+        "description": "All corrections under “{{name}}” will be removed. This can't be undone."
+      },
+      "note": {
+        "title": "Delete this note?",
+        "description": "This note will be permanently removed from your Jot Pad."
+      },
+      "customWord": {
+        "title": "Remove this word?",
+        "description": "“{{word}}” will no longer be added to your custom dictionary."
+      },
+      "excludedApp": {
+        "title": "Remove this app from the exclusion list?",
+        "description": "“{{name}}” will be allowed to share screen context with Vox Jot again."
+      },
+      "castMember": {
+        "title": "Remove this cast member?",
+        "description": "“{{name}}” will be removed from this story’s cast."
+      }
+    }
   },
   "accessibility": {
     "permissionsRequired": "أذونات إمكانية الوصول مطلوبة",
@@ -1324,7 +1377,18 @@
   },
   "listen": {
     "tuning": {
-      "styleInstructions": "Style Instructions"
+      "styleInstructions": "Style Instructions",
+      "appliedTo": "Tuning applies to {{model}}",
+      "resetAll": "Reset all",
+      "resetAllHint": "Reset every parameter to its default value",
+      "noExtraControls": "No verified generation controls are available for this model in Vox Jot yet.",
+      "groups": {
+        "delivery": "Delivery",
+        "style": "Style",
+        "sampler": "Sampler",
+        "guidance": "Guidance",
+        "advanced": "Advanced"
+      }
     },
     "myVoices": {
       "active": "Active",

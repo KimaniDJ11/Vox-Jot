@@ -626,6 +626,15 @@ pub struct AppSettings {
     pub enable_crash_reporting: bool,
     #[serde(default = "default_enable_usage_analytics")]
     pub enable_usage_analytics: bool,
+    /// Local-only cohort marker used to emit a single anonymous week-one
+    /// retention milestone. This value is never included in telemetry.
+    #[serde(default)]
+    #[specta(skip)]
+    pub usage_analytics_first_dictation_day: Option<i64>,
+    /// Local-only delivery guard for the anonymous week-one retention event.
+    #[serde(default)]
+    #[specta(skip)]
+    pub usage_analytics_week_one_reported: bool,
     #[serde(default = "default_model")]
     pub selected_model: String,
     #[serde(default)]
@@ -2072,6 +2081,8 @@ pub fn get_default_settings() -> AppSettings {
         update_checks_enabled: default_update_checks_enabled(),
         enable_crash_reporting: default_enable_crash_reporting(),
         enable_usage_analytics: default_enable_usage_analytics(),
+        usage_analytics_first_dictation_day: None,
+        usage_analytics_week_one_reported: false,
         selected_model: "".to_string(),
         selected_stt_provider_id: String::new(),
         selected_stt_model_id: String::new(),

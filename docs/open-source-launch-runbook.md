@@ -1,6 +1,7 @@
 # Vox Jot open-source launch runbook
 
-Status: **in preparation — repository remains private**
+Status: **public core launch live — authentic demo and external channel posts
+remain unpublished**
 
 This runbook is the source of truth for the coordinated public-source and
 commercial-support relaunch. A checked preparation item is not proof that the
@@ -57,11 +58,11 @@ bun run models:validate-licenses
 
 ## Public GitHub surface audit
 
-The private repository currently has no issues and 54 pull requests. Pull
-request bodies, issue comments, review comments, and review summaries were
-exported and scanned before launch; Gitleaks reported zero findings. A token
-pattern search found only upstream Playwright documentation using the example
-identifier `privateKey`.
+Before publication, the private repository's pull request bodies, issue
+comments, review comments, and review summaries were exported and scanned;
+Gitleaks reported zero findings. A token pattern search found only upstream
+Playwright documentation using the example identifier `privateKey`. The public
+repository now has 17 open issues, all of which are visible for community work.
 
 GitHub release assets need separate treatment because they are not part of Git
 history:
@@ -88,13 +89,14 @@ before its assets pass the current notice and redistribution gates.
 - [x] Privacy-safe bug and feature issue forms plus a verification-focused PR
       template
 - [x] Current machine-specific absolute paths removed
-- [ ] Repository description, website, and topics configured on GitHub
-- [ ] GitHub Discussions enabled and seeded
-- [ ] Private vulnerability reporting enabled
-- [ ] Branch protection/ruleset configured for required quality checks
+- [x] Repository description, website, and topics configured on GitHub
+- [x] GitHub Discussions enabled and seeded
+- [x] Private vulnerability reporting enabled
+- [x] Branch protection/ruleset configured for required quality checks
 - [x] Release-asset blockers above resolved by reversibly drafting every legacy
       release; no assets were deleted
-- [ ] Current source, notices, and launch work committed and pushed
+- [x] Public-launch source, notices, and launch work merged and pushed to
+      synchronized `main`
 
 ## Website and support path
 
@@ -107,7 +109,8 @@ before its assets pass the current notice and redistribution gates.
 - [x] Direct download, checksum, Gumroad, support, privacy, and source links were
       validated locally in desktop and mobile browser layouts
 - [x] No checkout is required to get the free build
-- [ ] Prepared website changes deployed and reverified on the live domain
+- [x] Website changes deployed and reverified on the live domain in desktop and
+      mobile layouts with zero page or console errors
 
 ## Privacy-respecting measurement
 
@@ -145,6 +148,18 @@ The current event schema is intentionally narrow:
 - `analytics_enabled`
 - `app_launch`
 - `first_dictation_success` (once per app process)
+- `retained_week_1` (at most once per opted-in installation, after an app launch
+  seven or more UTC days after its first successful dictation)
+
+The first-dictation day and delivery guard for `retained_week_1` stay in local
+app settings. The request contains only the allowlisted event name, so the
+aggregate service receives no installation ID, date, or cohort identifier.
+The production Worker and public privacy policy accept and disclose this event;
+the exact Worker contract is versioned in
+[`infra/launch-metrics-worker`](../infra/launch-metrics-worker/README.md).
+The app-side client is implemented and tested in source but is **not yet in the
+official 1.0.18 build**; it must not be reported as released until a newer
+notarized build completes the supported distribution pipeline.
 
 Never send audio, transcripts, prompts, clipboard content, file names, local
 paths, destination-app document titles, API keys, model tokens, or correction
@@ -158,7 +173,25 @@ post-processing, paste, overlay, and startup latency-critical work.
 - [x] Events verified against the production aggregate store: rows contain only
       `day`, allowlisted `event`, fixed `channel`, and integer `count`; the QA
       rows were removed after verification
-- [ ] Website and app baselines captured immediately before launch
+- [x] Website and app baselines captured immediately before launch
+- [ ] `retained_week_1` app client included in a signed, notarized, distributed
+      official build
+
+### Early post-launch baseline — 2026-08-01
+
+| Surface                   | Current evidence                                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Public repository         | Public MIT repository on `main`; 1 star, 0 forks, 0 subscribers, and 17 open issues                                                                                      |
+| GitHub traffic            | Owner-only views, clones, and referrers are temporarily unverified because the maintainer GitHub session requires reauthentication                                       |
+| Website aggregate events  | 4 direct `page_view` events; 0 recorded download, support, source, or checksum clicks                                                                                    |
+| App opt-in events         | 0 rows after production QA cleanup; analytics remains off by default                                                                                                     |
+| Gumroad                   | Published `$0+` product; 4 successful free checkouts, 0 paid purchases, and $0 gross revenue                                                                             |
+| Official installer        | Direct R2 DMG returns HTTP 200, 140,706,779 bytes; local and public SHA-256 both equal `76fad4b81eb3a21fcfb57abd754e836b8ec81fdf9da26df3a435a1527964ca2f`                |
+| Gumroad native attachment | Still contains the older 1.0.16 DMG; purchased content leads with the current 1.0.18 direct R2 download. Replacing the native attachment requires explicit authorization |
+
+These counts are directional. A page view is not a person, a click is not a
+completed transfer, and an app event exists only when a user explicitly opts
+in.
 
 ## Demo and launch package
 
@@ -199,16 +232,25 @@ Also run the available dependency, secret, and leak checks and the notarized
 installed-app workflow required by `AGENTS.md`. A missing tool or credential is a
 reported blocker, not an implicit pass.
 
-Recorded 2026-07-31 results: frontend build, lint, 253 unit tests, formatting,
-translations, strict Rust clippy, and 543 Rust tests passed. Public-model,
+Recorded 2026-07-31 through 2026-08-01 results: frontend build, lint, 253 unit tests, formatting,
+translations, strict Rust clippy, and 546 Rust tests passed. Public-model,
 model-license, generated-notice, dependency-advisory, tracked-diff secret, and
 distribution checks passed; the distribution audit reported only the expected
 non-target Windows signing notice and an excluded local developer OCR
 environment. The installed 1.0.18 app passed Developer ID signing, Apple
-notarization (submission `aa041ace-8ba9-46af-a2a8-78c3893708a2`), stapling, and
-Gatekeeper assessment. Nix evaluation remains unverified because Nix is not
-installed on this Mac; the public CI workflow is the intended Nix verification
-surface after push.
+notarization (latest submission `5d4e39e8-ae82-469c-b7d8-8d5bcfa100fc`),
+stapling, and Gatekeeper assessment. The protected public CI rerun passed all
+eight required checks, including the full Nix build.
+
+For the post-launch retention patch, build, lint, formatting, translations,
+frontend tests, Rust check/clippy/tests, dependency advisories, model/license,
+generated notices, public-model validation, and changed-diff leak scanning all
+pass. The distribution audit is currently blocked because the previously
+working `voxjot-notary` Keychain profile is no longer present and no alternate
+Apple notarization credentials are configured. This does not invalidate the
+already-notarized 1.0.18 release, but it prevents distributing the retention
+client until credentials are restored and the notarized installed-app and full
+distribution checks are rerun.
 
 ## Publication sequence
 

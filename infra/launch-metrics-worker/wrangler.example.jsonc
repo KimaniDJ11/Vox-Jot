@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "voxjot-launch-metrics",
+  "main": "src/index.js",
+  "compatibility_date": "2026-07-31",
+  "workers_dev": true,
+  "triggers": {
+    "crons": ["17 4 * * *"],
+  },
+  "d1_databases": [
+    {
+      "binding": "METRICS",
+      "database_name": "voxjot-launch-metrics",
+      "database_id": "<your-d1-database-id>",
+    },
+  ],
+}

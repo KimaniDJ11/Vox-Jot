@@ -1443,7 +1443,7 @@ pub fn run(cli_args: CliArgs) {
             // Activate the crash-reporting gate now that settings are reachable.
             telemetry::set_crash_reporting_enabled(settings.enable_crash_reporting);
             telemetry::set_usage_analytics_enabled(settings.enable_usage_analytics);
-            telemetry::track_usage_event("app_launch");
+            telemetry::track_app_launch(&app_handle);
 
             // macOS release builds load every window from the loopback asset
             // server, so it must be running before any webview is created.

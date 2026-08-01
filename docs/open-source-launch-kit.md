@@ -96,33 +96,101 @@ audio or transcripts unless you intentionally choose to share them.
 Optional Gumroad contributions fund signing, hosting, and continued work but do
 not unlock a different app build.
 
-## Reddit post
+## Reddit launch
+
+### Destination preflight
+
+Do not paste the same announcement into multiple communities. Before posting,
+open the destination's current rules while signed in and verify that the account
+is eligible.
+
+- **r/MacApps:** preferred Mac-app destination. The current community guidance
+  requires at least 10 r/MacApps karma, limits self-promotion to one app post per
+  developer per 30 days, requires an `[OS]` title prefix for open-source apps,
+  and asks developer posts to cover Problem, Compare, Pricing + link, Changelog
+  or roadmap, and an AI-development disclosure.
+- **r/macOS:** use only during its current Saturday developer window and only if
+  the live rules allow this non-App-Store direct-download app. Recheck the UTC
+  window immediately before posting.
+- **r/opensource:** do not use as the first launch destination. Its automated
+  eligibility filters may remove self-promotion from accounts without enough
+  established community participation.
+
+If the account is ineligible, do not evade the rule or ask others to repost.
+Participate normally and use GitHub Discussions, Show HN, Product Hunt, and the
+maintainer's own social accounts instead.
 
 ### Title
 
-I open-sourced my local-first Mac dictation app after a no-traction paid launch
+`[OS] Vox Jot — local-first shortcut-to-text dictation for Apple Silicon Macs`
 
 ### Body
 
-I built Vox Jot to solve one specific problem: hold a shortcut, speak, and put
-the transcript where the cursor already is. Core transcription runs locally by
-default on Apple Silicon.
+**Problem:** I wanted dictation to work in the Mac app where I am already
+writing: hold one shortcut, speak, and place the transcript at the current
+cursor.
+
+**Compare:** MacWhisper and Superwhisper address the same broad workflow. Vox
+Jot is specifically positioned as an MIT-licensed project with a free signed
+build and a core shortcut → local transcription → current-cursor path.
 
 My first launch used a pay-what-you-want Gumroad page. The honest result was
 four free checkouts, zero paid purchases, and almost no evidence of real use. I
 decided the checkout was adding friction before the product had earned trust.
 
-The source is now MIT licensed and the signed/notarized Mac build is a direct
-free download with no account. I am looking for concrete feedback on setup,
-permission prompts, shortcut reliability, and stop-to-text speed—not generic
-promotion.
+**Pricing + link:** Free and open source. The signed/notarized Apple Silicon
+build is a direct download with no account. Optional Gumroad contributions do
+not unlock a different build.
+
+Product/download:
+`https://www.iriedinamik.org/voxjot/?utm_source=reddit&utm_medium=community&utm_campaign=oss_launch`
 
 Source: `https://github.com/KimaniDJ11/Vox-Jot`
 
-Product/download: `https://www.iriedinamik.org/voxjot/?utm_source=reddit`
+**Roadmap/changelog:**
+`https://github.com/KimaniDJ11/Vox-Jot/blob/main/ROADMAP.md` and the public commit
+history.
 
-If you try it, please avoid posting private recordings or transcripts in an
-issue.
+**AI disclosure — [Human Validated]:** AI coding tools assisted development.
+The maintainer reviewed the public-source changes and the release passed the
+repository's build, lint, frontend, Rust, security, license, model-compliance,
+signing, notarization, Gatekeeper, download, and updater checks before launch.
+
+I am looking for concrete feedback on setup, permission prompts, shortcut
+reliability, and stop-to-text speed. If you try it, please do not post private
+recordings or transcripts in an issue.
+
+## Show HN package
+
+Link the submission to the public source repository, not to Gumroad or a
+fundraising page. The README gives HN readers a no-account path to inspect the
+source and download the signed build.
+
+### Title
+
+Show HN: Vox Jot – local-first, open-source dictation for macOS
+
+### Submission URL
+
+`https://github.com/KimaniDJ11/Vox-Jot`
+
+### First comment
+
+I built Vox Jot because I wanted one reliable loop on my Mac: hold a shortcut,
+speak naturally, and place the local transcript where the cursor already is.
+
+The first release went through a pay-what-you-want Gumroad page and produced
+four free checkouts, no paid sales, and almost no evidence of real use. I
+removed that barrier, published the source under MIT, and made the signed and
+notarized Apple Silicon build a direct free download.
+
+The implementation is Tauri, Rust, and React. Normal dictation runs locally by
+default. Optional cloud-backed features remain separately configured and are
+not required for the core shortcut-to-text path.
+
+I would especially value reproducible feedback about macOS permission setup,
+shortcut conflicts, and the latency from releasing the key to seeing text. The
+issue templates ask people not to attach private audio or transcripts.
 
 ## LinkedIn post
 
@@ -175,7 +243,22 @@ from releasing the key to seeing text. Audio and transcripts stay local by
 default, and anonymous usage metrics are separate, explicit opt-in settings.
 
 Launch URL:
-`https://www.iriedinamik.org/voxjot/?utm_source=producthunt`
+`https://www.iriedinamik.org/voxjot/?utm_source=producthunt&utm_medium=launch&utm_campaign=oss_launch`
+
+### Submission checklist
+
+- Post from a completed personal Product Hunt account and add the maintainer as
+  a Maker; a company account cannot submit the launch.
+- Use the product website as the primary URL and select the **Free** pricing
+  tag. Gumroad support is optional and does not change the app build.
+- Upload at least two privacy-safe 1270×760 gallery images and a square 240×240
+  thumbnail.
+- Add the authentic product video only after it is uploaded to YouTube with a
+  full, non-private URL. Do not substitute a mock recording.
+- Create a draft first. Review every public field and tracking URL, then choose
+  a launch date; Product Hunt launch days begin at 12:01 AM Pacific.
+- Do not ask for coordinated upvotes. Invite product feedback and remain
+  available to answer questions during the launch day.
 
 ## First-week operating cadence
 
@@ -196,6 +279,7 @@ Launch URL:
 | Download intent    | 20 download clicks                                                                        |
 | Installer transfer | 10 completed R2 DMG transfers                                                             |
 | Activation         | 10 opt-in `first_dictation_success` events or 10 independently confirmed successful users |
+| Week-one retention | First opt-in `retained_week_1` event or independently confirmed returning user            |
 | Community          | 5 substantive issues/discussions from non-maintainers                                     |
 | Support revenue    | First voluntary paid Gumroad contribution                                                 |
 

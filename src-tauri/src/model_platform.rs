@@ -1,5 +1,4 @@
 use crate::external_model_storage::ModelStorageLocation;
-use crate::settings::TtsStyleControlValue;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -64,6 +63,16 @@ pub struct TtsAdvancedControlOption {
     pub label: String,
 }
 
+/// UI metadata retains decimal precision independently of float32 inference
+/// settings. Binary float32 step values misalign native HTML range keyboards.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum TtsControlDefaultValue {
+    Number(f64),
+    Boolean(bool),
+    Text(String),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct TtsAdvancedControlDescriptor {
     pub id: String,
@@ -71,12 +80,12 @@ pub struct TtsAdvancedControlDescriptor {
     pub label: String,
     pub description: Option<String>,
     pub kind: TtsAdvancedControlKind,
-    pub min: Option<f32>,
-    pub max: Option<f32>,
-    pub step: Option<f32>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
     pub unit: Option<String>,
     pub options: Vec<TtsAdvancedControlOption>,
-    pub default_value: Option<TtsStyleControlValue>,
+    pub default_value: Option<TtsControlDefaultValue>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

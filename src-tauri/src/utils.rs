@@ -1,5 +1,4 @@
 use crate::managers::audio::AudioRecordingManager;
-use crate::managers::transcription::TranscriptionManager;
 use crate::shortcut;
 use crate::tts::TtsManager;
 use crate::TranscriptionCoordinator;
@@ -78,9 +77,6 @@ pub fn cancel_current_operation(app: &AppHandle) {
         }
     }
 
-    // Unregister the cancel shortcut asynchronously
-    shortcut::unregister_cancel_shortcut(app);
-
     // Cancel any ongoing recording
     let recording_was_active =
         if let Some(audio_manager) = app.try_state::<Arc<AudioRecordingManager>>() {
@@ -90,7 +86,15 @@ pub fn cancel_current_operation(app: &AppHandle) {
         } else {
             false
         };
-    crate::actions::clear_all_active_dictation_intents();
+    if let Some(sessions) = app.try_state::<crate::actions::session::DictationSessions>() {
+        sessions.cancel_current();
+    }
+    if let Some(output) = app.try_state::<crate::text_output::OutputService>() {
+        output.cancel_outputs();
+    }
+    if let Some(previews) = app.try_state::<crate::post_processing::PreviewManager>() {
+        previews.cancel_current();
+    }
 
     if let Some(tts_manager) = app.try_state::<Arc<TtsManager>>() {
         tts_manager.stop();
@@ -105,18 +109,17 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Clear OCR overlay ownership if Escape interrupted recognition.
     crate::overlay::hide_ocr_overlay(app, crate::overlay::current_active_ocr_overlay_request());
 
-    // Unload model if immediate unload is enabled
-    if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
-        tm.cancel_active_processing();
-        tm.maybe_unload_immediately("cancellation");
-    }
+    // The cancelled session releases its exact resource reservation and queues
+    // owned idle cleanup; never evict a different newly selected runtime here.
 
     // Notify coordinator so it can keep lifecycle state coherent.
     if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
         coordinator.notify_cancel(recording_was_active);
     }
 
-    info!("Operation cancellation completed - returned to idle state");
+    shortcut::refresh_cancel_shortcut(app);
+
+    info!("Cancellation requested; in-flight inference drains before the next dictation");
 }
 
 #[cfg(all(test, unix))]

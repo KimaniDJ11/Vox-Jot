@@ -71,7 +71,7 @@ const TutorialStep: React.FC<TutorialStepProps> = ({ onComplete }) => {
     const result = await commands.getLatestHistoryEntry();
     if (result.status !== "ok" || !result.data) return;
     const text =
-      result.data.pasted_text?.trim() ||
+      result.data.output_text?.trim() ||
       result.data.post_processed_text?.trim() ||
       result.data.transcription_text.trim();
     if (!text) return;

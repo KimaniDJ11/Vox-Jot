@@ -35,6 +35,7 @@ const model = (
   runnable: true,
   downloadable: true,
   source_label: "Test",
+  source_url: null,
   runtime: {
     id: "test-provider",
     label: "Test Provider",
@@ -70,6 +71,7 @@ const provider = (patch: Partial<ProviderDescriptor>): ProviderDescriptor => ({
   label: "Test Provider",
   description: "",
   source_label: "Test",
+  source_url: null,
   runtime: {
     id: "test-provider",
     label: "Test Provider",

@@ -1,4 +1,5 @@
 use crate::artifact_download::{emit_artifact_progress, ArtifactProgress, HfRepoDownloadOptions};
+use crate::background::run_background;
 use crate::managers::model::{model_is_available, EngineType, ModelInfo, ModelManager};
 use crate::managers::transcription::TranscriptionManager;
 use crate::model_platform::{
@@ -16,9 +17,7 @@ use crate::tts::{tts_model_id_for_hf_repo, TtsManager};
 use once_cell::sync::Lazy;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::future::Future;
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -35,39 +34,9 @@ const HF_COLLECTION_MAX_ITEMS: usize = 48;
 const TTS_HF_VOICE_WAREHOUSE_REPOS: &[&str] = &["rhasspy/piper-voices"];
 // Model catalog commands can construct and serialize large nested TTS catalogs.
 // Keep them off WebKit's URL-scheme callback stack on macOS.
-const MODEL_PLATFORM_COMMAND_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 static HF_COLLECTION_CACHE: Lazy<std::sync::Mutex<HashMap<String, (Instant, Vec<String>)>>> =
     Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
-
-async fn run_model_platform_command_on_stack<T, F, Fut>(
-    thread_name: &'static str,
-    task: F,
-) -> Result<T, String>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + 'static,
-{
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    thread::Builder::new()
-        .name(thread_name.to_string())
-        .stack_size(MODEL_PLATFORM_COMMAND_STACK_BYTES)
-        .spawn(move || {
-            let result = (|| {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|err| format!("Failed to start model platform runtime: {err}"))?;
-                runtime.block_on(task())
-            })();
-            let _ = tx.send(result);
-        })
-        .map_err(|err| format!("Failed to start model platform command thread: {err}"))?;
-
-    rx.await
-        .map_err(|_| "Model platform command thread stopped before returning data.".to_string())?
-}
 
 #[derive(Debug, Deserialize)]
 struct HfCollectionItem {
@@ -989,8 +958,6 @@ pub async fn download_hf_tts_repo_impl(
 
     let install_dir = tts_hf_install_dir(app, repo_id)
         .ok_or_else(|| "Failed to resolve TTS HF install directory.".to_string())?;
-    let staging_dir =
-        install_dir.with_file_name(format!(".staging-{}", sanitize_hf_repo_id(repo_id)));
 
     let bridge_app = app.clone();
     let bridge_repo_id = repo_id.to_string();
@@ -1009,28 +976,16 @@ pub async fn download_hf_tts_repo_impl(
         );
     });
 
-    let cancel_flag = crate::artifact_download::register_download_cancel_flag("tts", repo_id);
-    struct CancelGuard {
-        artifact_id: String,
-    }
-    impl Drop for CancelGuard {
-        fn drop(&mut self) {
-            crate::artifact_download::clear_download_cancel_flag("tts", &self.artifact_id);
-        }
-    }
-    let _cancel_guard = CancelGuard {
-        artifact_id: repo_id.to_string(),
-    };
+    let download_job = crate::artifact_download::begin_download_job("tts", repo_id)?;
+    let cancel_flag = download_job.flag();
 
     match crate::artifact_download::download_hf_repo(HfRepoDownloadOptions {
         domain: "tts".to_string(),
         artifact_id: repo_id.to_string(),
         repo_id: repo_id.to_string(),
-        staging_dir,
         final_dir: install_dir.clone(),
         token: crate::speech_analysis::hugging_face_token_for_runtime(),
-        gated: false,
-        resume_existing_staging: true,
+        validation: crate::artifact_download::HfValidation::CompleteManifest,
         cancel_flag: Some(cancel_flag),
         file_filter: None,
         progress: Some(progress),
@@ -1252,7 +1207,7 @@ pub async fn get_available_models(
     model_manager: State<'_, Arc<ModelManager>>,
 ) -> Result<Vec<ModelInfo>, String> {
     let model_manager = model_manager.inner().clone();
-    run_model_platform_command_on_stack("get-available-models", move || async move {
+    run_background("get-available-models", move || async move {
         Ok(model_manager.get_available_models())
     })
     .await
@@ -1265,7 +1220,7 @@ pub async fn get_model_info(
     model_id: String,
 ) -> Result<Option<ModelInfo>, String> {
     let model_manager = model_manager.inner().clone();
-    run_model_platform_command_on_stack("get-model-info", move || async move {
+    run_background("get-model-info", move || async move {
         Ok(model_manager.get_model_info(&model_id))
     })
     .await
@@ -1276,19 +1231,8 @@ pub async fn get_model_info(
 pub async fn get_model_platform_overview(
     app_handle: AppHandle,
 ) -> Result<ModelPlatformOverview, String> {
-    run_model_platform_command_on_stack("model-platform-overview", move || async move {
+    run_background("model-platform-overview", move || async move {
         build_model_platform_overview(app_handle).await
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn get_model_platform_overview_json(app_handle: AppHandle) -> Result<String, String> {
-    run_model_platform_command_on_stack("model-platform-json", move || async move {
-        let overview = build_model_platform_overview(app_handle).await?;
-        serde_json::to_string(&overview)
-            .map_err(|err| format!("Failed to serialize model platform overview: {err}"))
     })
     .await
 }
@@ -1356,7 +1300,7 @@ pub async fn download_model(
     model_id: String,
 ) -> Result<(), String> {
     let model_manager = model_manager.inner().clone();
-    run_model_platform_command_on_stack("download-model", move || async move {
+    run_background("download-model", move || async move {
         model_manager
             .download_model(&model_id)
             .await
@@ -1375,16 +1319,25 @@ pub async fn delete_model(
 ) -> Result<(), String> {
     let model_manager = model_manager.inner().clone();
     let transcription_manager = transcription_manager.inner().clone();
-    run_model_platform_command_on_stack("delete-model", move || async move {
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
+    run_background("delete-model", move || async move {
         let settings = get_settings(&app_handle);
         let deleting_active_model =
             settings.selected_model == model_id || settings.selected_stt_model_id == model_id;
         if deleting_active_model {
-            transcription_manager
-                .unload_model()
-                .map_err(|e| format!("Failed to unload model: {}", e))?;
+            crate::managers::mutate_transcription_model(
+                transcription_manager.clone(),
+                crate::managers::TranscriptionModelMutation::Unload,
+                Some(&cancellation),
+            )
+            .await
+            .map_err(|e| format!("Failed to unload model: {e}"))?;
         }
 
+        if cancellation.is_cancelled() {
+            return Err("Model deletion cancelled.".into());
+        }
         model_manager
             .delete_model(&model_id)
             .map_err(|e| e.to_string())?;
@@ -1405,29 +1358,24 @@ pub async fn delete_model(
 
             let load_model_id = fallback_model.id.clone();
             let transcription_manager = transcription_manager.clone();
-            let loaded = tokio::task::spawn_blocking(move || {
-                transcription_manager.load_model(&load_model_id)
-            })
+            let loaded = crate::managers::mutate_transcription_model(
+                transcription_manager,
+                crate::managers::TranscriptionModelMutation::Load(load_model_id),
+                Some(&cancellation),
+            )
             .await;
             match loaded {
-                Ok(Ok(())) => {
+                Ok(()) => {
                     crate::settings::update(&app_handle, |settings| {
                         sync_stt_selection_fields(settings, &fallback_model)
                     });
                     let _ = app_handle.emit("active-model-changed", fallback_model.id);
                 }
-                Ok(Err(err)) => {
+                Err(err) => {
                     clear_selection();
                     return Err(format!(
                         "Deleted model '{}', but failed to load fallback STT model '{}': {err}",
                         model_id, fallback_model.id
-                    ));
-                }
-                Err(err) => {
-                    clear_selection();
-                    return Err(format!(
-                        "Deleted model '{}', but failed to join fallback STT load task: {err}",
-                        model_id
                     ));
                 }
             }
@@ -1444,7 +1392,11 @@ pub(crate) async fn set_stt_platform_selection_impl(
     transcription_manager: Arc<TranscriptionManager>,
     provider_id: String,
     model_id: String,
+    cancellation: Option<&crate::cancellation::Cancellation>,
 ) -> Result<(), String> {
+    if cancellation.is_some_and(crate::cancellation::Cancellation::is_cancelled) {
+        return Err("Model selection cancelled.".into());
+    }
     let resolved_model_id = if provider_id == STT_HF_VERIFIED_PROVIDER_ID {
         stt_hf_alias_to_model_id(&model_id)
             .map(str::to_string)
@@ -1484,11 +1436,17 @@ pub(crate) async fn set_stt_platform_selection_impl(
     }
 
     let load_model_id = resolved_model_id.clone();
-    tokio::task::spawn_blocking(move || transcription_manager.load_model(&load_model_id))
-        .await
-        .map_err(|err| format!("Failed to join STT model load task: {err}"))?
-        .map_err(|e| e.to_string())?;
+    crate::managers::mutate_transcription_model(
+        transcription_manager,
+        crate::managers::TranscriptionModelMutation::Load(load_model_id),
+        cancellation,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
+    if cancellation.is_some_and(crate::cancellation::Cancellation::is_cancelled) {
+        return Err("Model selection cancelled.".into());
+    }
     crate::settings::update(&app_handle, |settings| {
         sync_stt_selection_fields(settings, &model_info)
     });
@@ -1509,8 +1467,17 @@ pub async fn set_active_model(
 ) -> Result<(), String> {
     let model_manager = model_manager.inner().clone();
     let transcription_manager = transcription_manager.inner().clone();
-    run_model_platform_command_on_stack("set-active-model", move || async move {
-        set_active_model_impl(app_handle, model_manager, transcription_manager, model_id).await
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
+    run_background("set-active-model", move || async move {
+        set_active_model_impl(
+            app_handle,
+            model_manager,
+            transcription_manager,
+            model_id,
+            Some(&cancellation),
+        )
+        .await
     })
     .await
 }
@@ -1520,7 +1487,11 @@ pub(crate) async fn set_active_model_impl(
     model_manager: Arc<ModelManager>,
     transcription_manager: Arc<TranscriptionManager>,
     model_id: String,
+    cancellation: Option<&crate::cancellation::Cancellation>,
 ) -> Result<(), String> {
+    if cancellation.is_some_and(crate::cancellation::Cancellation::is_cancelled) {
+        return Err("Model selection cancelled.".into());
+    }
     let model_info = model_manager
         .get_model_info(&model_id)
         .ok_or_else(|| format!("Model not found: {}", model_id))?;
@@ -1530,11 +1501,17 @@ pub(crate) async fn set_active_model_impl(
     }
 
     let load_model_id = model_id.clone();
-    tokio::task::spawn_blocking(move || transcription_manager.load_model(&load_model_id))
-        .await
-        .map_err(|err| format!("Failed to join STT model load task: {err}"))?
-        .map_err(|e| e.to_string())?;
+    crate::managers::mutate_transcription_model(
+        transcription_manager,
+        crate::managers::TranscriptionModelMutation::Load(load_model_id),
+        cancellation,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
+    if cancellation.is_some_and(crate::cancellation::Cancellation::is_cancelled) {
+        return Err("Model selection cancelled.".into());
+    }
     crate::settings::update(&app_handle, |settings| {
         sync_stt_selection_fields(settings, &model_info)
     });
@@ -1552,7 +1529,7 @@ pub async fn set_tts_platform_selection(
     provider_id: String,
     model_id: Option<String>,
 ) -> Result<(), String> {
-    run_model_platform_command_on_stack("set-tts-platform-selection", move || async move {
+    run_background("set-tts-platform-selection", move || async move {
         set_tts_platform_selection_impl(app_handle, provider_id, model_id).await
     })
     .await
@@ -1787,13 +1764,16 @@ pub async fn set_stt_platform_selection(
 ) -> Result<(), String> {
     let model_manager = model_manager.inner().clone();
     let transcription_manager = transcription_manager.inner().clone();
-    run_model_platform_command_on_stack("set-stt-platform-selection", move || async move {
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
+    run_background("set-stt-platform-selection", move || async move {
         set_stt_platform_selection_impl(
             app_handle,
             model_manager,
             transcription_manager,
             provider_id,
             model_id,
+            Some(&cancellation),
         )
         .await
     })
@@ -1804,7 +1784,7 @@ pub async fn set_stt_platform_selection(
 #[specta::specta]
 pub async fn delete_tts_hf_model(app_handle: AppHandle, repo_id: String) -> Result<(), String> {
     let manager = app_handle.state::<Arc<TtsManager>>().inner().clone();
-    run_model_platform_command_on_stack("delete-tts-hf-model", move || async move {
+    run_background("delete-tts-hf-model", move || async move {
         manager.remove_pack(&repo_id)
     })
     .await

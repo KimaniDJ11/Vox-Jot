@@ -34,6 +34,7 @@ const model = (
   runnable: true,
   downloadable: true,
   source_label: "Test",
+  source_url: null,
   runtime: {
     id: "mlx",
     label: "MLX",
@@ -138,6 +139,7 @@ const render = async (
             label: "MLX Kokoro",
             description: "Provider",
             source_label: "Test",
+            source_url: null,
             runtime: sourceModel.runtime,
             available: true,
             local_only: true,

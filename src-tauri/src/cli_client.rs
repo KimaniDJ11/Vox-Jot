@@ -14,6 +14,7 @@
 
 use crate::cli::{CliCommand, CliOutputFormat};
 use crate::helpers::subtitles::{to_srt, to_vtt, TimedSegment};
+use crate::http_transport::{Access, Endpoint};
 use serde::Deserialize;
 use std::io::Read;
 
@@ -82,9 +83,32 @@ fn print_api_unreachable(err: &reqwest::Error) {
     );
 }
 
+fn api_request(
+    base: &str,
+    method: reqwest::Method,
+    path: &str,
+    token: Option<&str>,
+) -> Result<reqwest::blocking::RequestBuilder, String> {
+    let endpoint = Endpoint::parse(base, Access::LocalOnly)?;
+    let mut request = endpoint.blocking_request(method, endpoint.operation(path)?)?;
+    if let Some(token) = token {
+        let mut value = reqwest::header::HeaderValue::from_str(token)
+            .map_err(|_| "Invalid Local API credential header.".to_string())?;
+        value.set_sensitive(true);
+        request = request.header(API_TOKEN_HEADER, value);
+    }
+    Ok(request)
+}
+
 fn run_health(base: &str) -> i32 {
-    let client = reqwest::blocking::Client::new();
-    match client.get(format!("{}/v1/health", base)).send() {
+    let request = match api_request(base, reqwest::Method::GET, "v1/health", None) {
+        Ok(request) => request,
+        Err(error) => {
+            eprintln!("HTTP client error: {error}");
+            return 1;
+        }
+    };
+    match request.send() {
         Ok(resp) => match resp.json::<HealthResponse>() {
             Ok(h) => {
                 println!("status: {}\nversion: {}", h.status, h.version);
@@ -103,11 +127,13 @@ fn run_health(base: &str) -> i32 {
 }
 
 fn run_models(base: &str, json: bool, token: Option<&str>) -> i32 {
-    let client = reqwest::blocking::Client::new();
-    let mut request = client.get(format!("{}/v1/models", base));
-    if let Some(token) = token {
-        request = request.header(API_TOKEN_HEADER, token);
-    }
+    let request = match api_request(base, reqwest::Method::GET, "v1/models", token) {
+        Ok(request) => request,
+        Err(error) => {
+            eprintln!("HTTP client error: {error}");
+            return 1;
+        }
+    };
     match request.send() {
         Ok(resp) => match resp.json::<ModelsResponse>() {
             Ok(m) => {
@@ -182,23 +208,17 @@ fn run_transcribe(
     };
     let form = reqwest::blocking::multipart::Form::new().part("file", part);
 
-    let client = match reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(600))
-        .build()
-    {
-        Ok(c) => c,
+    let request = match api_request(base, reqwest::Method::POST, "v1/transcribe", token) {
+        Ok(request) => request,
         Err(err) => {
             eprintln!("HTTP client error: {}", err);
             return 1;
         }
     };
 
-    let mut request = client
-        .post(format!("{}/v1/transcribe", base))
+    let request = request
+        .timeout(std::time::Duration::from_secs(600))
         .multipart(form);
-    if let Some(token) = token {
-        request = request.header(API_TOKEN_HEADER, token);
-    }
     let response = match request.send() {
         Ok(r) => r,
         Err(err) => {
@@ -247,4 +267,111 @@ fn run_transcribe(
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, Write};
+
+    #[test]
+    fn health_models_and_transcription_use_the_authenticated_local_api_contract() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let request = api_request(
+            &base,
+            reqwest::Method::GET,
+            "v1/models",
+            Some("fixture-api-token"),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        assert!(request.headers()[API_TOKEN_HEADER].is_sensitive());
+        assert!(!format!("{request:?}").contains("fixture-api-token"));
+        let server = std::thread::spawn(move || {
+            for (expected_path, response) in [
+                ("GET /v1/health ", r#"{"status":"ok","version":"fixture"}"#),
+                (
+                    "GET /v1/models ",
+                    r#"{"current":"fixture-model","available":["fixture-model"]}"#,
+                ),
+                (
+                    "POST /v1/transcribe ",
+                    r#"{"text":"fixture-transcript","segments":[]}"#,
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = std::io::BufReader::new(&mut socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert!(line.starts_with(expected_path));
+                let mut headers = std::collections::HashMap::new();
+                loop {
+                    let mut header = String::new();
+                    assert!(reader.read_line(&mut header).unwrap() > 0);
+                    if header == "\r\n" {
+                        break;
+                    }
+                    let (key, value) = header.trim().split_once(':').unwrap();
+                    headers.insert(key.to_ascii_lowercase(), value.trim().to_string());
+                }
+                assert_eq!(
+                    headers.get(API_TOKEN_HEADER).map(String::as_str),
+                    if expected_path.contains("/health") {
+                        None
+                    } else {
+                        Some("fixture-api-token")
+                    }
+                );
+                assert!(!headers.contains_key("authorization"));
+                if expected_path.starts_with("POST") {
+                    let size: usize = headers["content-length"].parse().unwrap();
+                    assert!(size < 8192);
+                    let mut body = vec![0; size];
+                    reader.read_exact(&mut body).unwrap();
+                    assert!(headers["content-type"].starts_with("multipart/form-data; boundary="));
+                    assert!(body.windows(4).any(|part| part == b"RIFF"));
+                }
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            }
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let audio = directory.path().join("fixture.wav");
+        let mut writer = hound::WavWriter::create(
+            &audio,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 16_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for index in 0..800 {
+            writer
+                .write_sample::<i16>(
+                    ((index as f32 / 16_000.0 * 440.0 * std::f32::consts::TAU).sin() * 2000.0)
+                        as i16,
+                )
+                .unwrap();
+        }
+        writer.finalize().unwrap();
+        assert_eq!(run_health(&base), 0);
+        assert_eq!(run_models(&base, true, Some("fixture-api-token")), 0);
+        assert_eq!(
+            run_transcribe(
+                &base,
+                audio.to_str().unwrap(),
+                CliOutputFormat::Json,
+                None,
+                Some("fixture-api-token")
+            ),
+            0
+        );
+        server.join().unwrap();
+    }
 }

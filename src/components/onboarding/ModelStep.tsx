@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -39,6 +39,8 @@ const ModelStep: React.FC<ModelStepProps> = ({ onModelSelected, onBack }) => {
     models,
     currentModel,
     downloadModel,
+    cancelDownload,
+    cancellingModels,
     selectModel,
     downloadingModels,
     extractingModels,
@@ -51,6 +53,13 @@ const ModelStep: React.FC<ModelStepProps> = ({ onModelSelected, onBack }) => {
   } = useModelStore();
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const selectionIntent = useRef(0);
+  useEffect(
+    () => () => {
+      selectionIntent.current += 1;
+    },
+    [],
+  );
 
   const isDownloading = selectedModelId !== null;
 
@@ -92,40 +101,36 @@ const ModelStep: React.FC<ModelStepProps> = ({ onModelSelected, onBack }) => {
     void initialize();
   }, [initialize]);
 
-  // Watch for the selected model to finish downloading + extracting
-  useEffect(() => {
-    if (!selectedModelId) return;
-
-    const model = models.find((m) => m.id === selectedModelId);
-    const stillDownloading = selectedModelId in downloadingModels;
-    const stillExtracting = selectedModelId in extractingModels;
-
-    if (model?.is_downloaded && !stillDownloading && !stillExtracting) {
-      selectModel(selectedModelId).then((success) => {
-        if (success) {
-          onModelSelected();
-        } else {
-          toast.error(t("onboarding.errors.selectModel"));
-          setSelectedModelId(null);
-        }
-      });
-    }
-  }, [
-    selectedModelId,
-    models,
-    downloadingModels,
-    extractingModels,
-    selectModel,
-    onModelSelected,
-    t,
-  ]);
-
   const handleDownloadModel = async (modelId: string) => {
+    const intent = ++selectionIntent.current;
     setSelectedModelId(modelId);
-    const success = await downloadModel(modelId);
-    if (!success) {
-      toast.error(t("onboarding.downloadFailed"));
+    const installed = await downloadModel(modelId);
+    if (selectionIntent.current !== intent) return;
+    if (!installed) {
+      if (useModelStore.getState().error)
+        toast.error(t("onboarding.downloadFailed"));
       setSelectedModelId(null);
+      return;
+    }
+    const selected = await selectModel(modelId);
+    if (selectionIntent.current !== intent) return;
+    if (selected) onModelSelected();
+    else {
+      toast.error(t("onboarding.errors.selectModel"));
+      setSelectedModelId(null);
+    }
+  };
+
+  const handleCancelModel = async (modelId: string) => {
+    if (selectedModelId === modelId) {
+      selectionIntent.current += 1;
+      setSelectedModelId(null);
+    }
+    const intent = selectionIntent.current;
+    const requested = await cancelDownload(modelId);
+    const error = useModelStore.getState().error;
+    if (!requested && selectionIntent.current === intent && error) {
+      toast.error(error);
     }
   };
 
@@ -135,7 +140,7 @@ const ModelStep: React.FC<ModelStepProps> = ({ onModelSelected, onBack }) => {
   // via the store's downloading/extracting state.
   const handleAddModel = async (modelId: string) => {
     const success = await downloadModel(modelId);
-    if (!success) {
+    if (!success && useModelStore.getState().error) {
       toast.error(t("onboarding.downloadFailed"));
     }
   };
@@ -399,6 +404,8 @@ const ModelStep: React.FC<ModelStepProps> = ({ onModelSelected, onBack }) => {
                 disabled={busy}
                 onSelect={handleDownloadModel}
                 onDownload={handleDownloadModel}
+                onCancel={(id) => void handleCancelModel(id)}
+                cancelling={heroModel.id in cancellingModels}
                 downloadProgress={getModelDownloadProgress(heroModel.id)}
                 downloadSpeed={getModelDownloadSpeed(heroModel.id)}
                 downloadedBytes={downloadProgress[heroModel.id]?.downloaded}
@@ -512,6 +519,8 @@ const ModelStep: React.FC<ModelStepProps> = ({ onModelSelected, onBack }) => {
                           ? handleAddModel
                           : handleDownloadModel
                       }
+                      onCancel={(id) => void handleCancelModel(id)}
+                      cancelling={model.id in cancellingModels}
                       downloadProgress={getModelDownloadProgress(model.id)}
                       downloadSpeed={getModelDownloadSpeed(model.id)}
                       downloadedBytes={downloadProgress[model.id]?.downloaded}

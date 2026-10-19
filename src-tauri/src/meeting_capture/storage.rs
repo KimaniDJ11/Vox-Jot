@@ -1,11 +1,11 @@
 //! Incremental PCM storage: every checkpoint leaves a playable WAV, and recovery
 //! derives lengths from the data actually on disk instead of trusting a torn header.
+use crate::cancellation::Cancellation;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::audio_toolkit::audio::{AudioEnhancementConfig, AudioEnhancer};
@@ -388,7 +388,7 @@ pub fn is_valid_analysis_track(path: &Path) -> bool {
 pub fn enhance_analysis_track(
     source: &Path,
     target: &Path,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
     mut should_pause: impl FnMut() -> bool,
 ) -> Result<(), String> {
     if source == target {
@@ -413,11 +413,11 @@ pub fn enhance_analysis_track(
     let mut finished_input = false;
 
     while !finished_input {
-        if cancel.load(Ordering::Acquire) {
+        if cancel.is_cancelled() {
             return Err("Enhancement cancelled; original audio is preserved.".into());
         }
         while should_pause() {
-            if cancel.load(Ordering::Acquire) {
+            if cancel.is_cancelled() {
                 return Err("Enhancement cancelled; original audio is preserved.".into());
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -459,6 +459,9 @@ pub fn enhance_analysis_track(
         .as_file()
         .sync_all()
         .map_err(|error| error.to_string())?;
+    if cancel.is_cancelled() {
+        return Err("Enhancement cancelled; original audio is preserved.".into());
+    }
     temporary
         .persist(target)
         .map_err(|error| error.to_string())?;
@@ -581,7 +584,7 @@ mod tests {
         writer.append(&samples, 0, SAMPLE_RATE as i32, 1).unwrap();
         writer.finish(samples.len() as u64).unwrap();
 
-        enhance_analysis_track(&source, &target, &AtomicBool::new(false), || false).unwrap();
+        enhance_analysis_track(&source, &target, &Cancellation::default(), || false).unwrap();
 
         assert!(is_valid_analysis_track(&target));
         assert!(!analysis_chunks(&target, 0).unwrap().is_empty());
@@ -602,9 +605,9 @@ mod tests {
         fs::write(&target, b"existing derived output").unwrap();
         let before = fs::read(&target).unwrap();
 
-        assert!(
-            enhance_analysis_track(&source, &target, &AtomicBool::new(true), || false).is_err()
-        );
+        let cancelled = Cancellation::default();
+        cancelled.cancel();
+        assert!(enhance_analysis_track(&source, &target, &cancelled, || false).is_err());
         assert_eq!(fs::read(&target).unwrap(), before);
     }
 }

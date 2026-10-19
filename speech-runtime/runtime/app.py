@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import socket
+import sys
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -16,6 +21,7 @@ from .profile_store import (
     validate_profile_id,
 )
 from .selection import RuntimeSelection, load_selection, save_selection
+from .session import SESSION_HEADER, RuntimeSession, parent_session
 from .worker_host import WorkerHost
 
 
@@ -55,7 +61,40 @@ config.state_dir.mkdir(parents=True, exist_ok=True)
 host = WorkerHost(config)
 selection_file = config.state_dir / "selection.json"
 
-app = FastAPI(title="Vox Jot Speech Runtime", version="0.1.0")
+@asynccontextmanager
+async def runtime_lifespan(application: FastAPI):
+    session = getattr(application.state, "session", None)
+    if session is None:
+        raise RuntimeError("The Speech runtime requires an owned parent session.")
+    print(json.dumps(session.handshake(application.state.port)), flush=True)
+    try:
+        yield
+    finally:
+        await asyncio.to_thread(host.stop)
+
+
+app = FastAPI(
+    title="Vox Jot Speech Runtime",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=runtime_lifespan,
+)
+
+
+@app.middleware("http")
+async def authenticate_owned_session(request: Request, call_next):
+    session: RuntimeSession | None = getattr(app.state, "session", None)
+    if session is None or not session.accepts(
+        request.headers.get("authorization"), request.headers.get(SESSION_HEADER)
+    ):
+        return JSONResponse({"detail": "An authenticated runtime session is required."}, status_code=401)
+    return await call_next(request)
+
+
+@app.get("/runtime/session")
+async def runtime_session() -> dict[str, Any]:
+    return app.state.session.handshake(app.state.port)
 
 REQUIRED_MODEL_FILES = {
     "supertonic-3": (
@@ -421,12 +460,32 @@ async def audio_voice_conversion(body: VoiceConversionRequest) -> Response:
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(
-        "runtime.app:app",
-        host=config.listen_host,
-        port=config.listen_port,
+    # Bind before announcing readiness. The address belongs to this exact
+    # child, so a healthy fixed-port listener can never be adopted or stopped.
+    session = parent_session()
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(128)
+    app.state.session = session
+    app.state.port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(
+        app,
         log_level="info",
-    )
+        timeout_graceful_shutdown=1,
+    ))
+
+    def watch_parent():
+        # The parent keeps this pipe open for the entire session. Parent exit
+        # requests worker cleanup instead of leaving a fixed-port orphan.
+        while sys.stdin.read(1):
+            pass
+        server.should_exit = True
+
+    threading.Thread(target=watch_parent, name="owned-parent-pipe", daemon=True).start()
+    try:
+        server.run(sockets=[listener])
+    finally:
+        listener.close()
 
 
 if __name__ == "__main__":

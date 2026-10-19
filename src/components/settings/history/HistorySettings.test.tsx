@@ -108,7 +108,8 @@ const makeEntry = (
   post_processed_text: null,
   post_process_prompt: null,
   dictionary_hits: [],
-  pasted_text: null,
+  output_text: null,
+  output_report: null,
   pinned_delivery: null,
   field_snapshot_text: null,
   field_snapshot_at: null,
@@ -191,6 +192,34 @@ describe("HistorySettings", () => {
     container?.remove();
     root = null;
     container = null;
+  });
+
+  it("shows dispatched and uncertain output honestly without claiming insertion", async () => {
+    const sent = makeEntry(1, "Sent transcript", 1_780_000_000);
+    sent.output_report = {
+      outcome: "dispatched",
+      copied: false,
+      submitted: false,
+      message: null,
+    };
+    const uncertain = makeEntry(2, "Uncertain transcript", 1_780_000_010);
+    uncertain.output_report = {
+      outcome: "uncertain",
+      copied: false,
+      submitted: false,
+      message: "Check the field",
+    };
+    mockState.getHistoryEntriesPage.mockResolvedValueOnce({
+      status: "ok",
+      data: { entries: [uncertain, sent], has_more: false },
+    });
+    const view = await render(<HistorySettings />);
+    await flushEffects();
+    expect(view.textContent).toContain("Input sent; insertion unconfirmed");
+    expect(view.textContent).toContain(
+      "Check the destination before inserting again",
+    );
+    expect(view.textContent).not.toContain("Insertion confirmed");
   });
 
   it("keeps visible history mounted while handling history update events", async () => {

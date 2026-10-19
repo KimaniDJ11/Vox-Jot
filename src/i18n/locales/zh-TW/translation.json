@@ -1785,65 +1785,14 @@
     "speed": "速度"
   },
   "convo": {
-    "title": "康沃",
-    "selection": {
-      "label": "選擇",
-      "title": "選擇",
-      "emptyState": "突出顯示任何應用程式中的文本，然後開始有關它的對話。",
-      "pastePrompt": "或貼上下面的文字來討論：",
-      "refreshSelection": "重新整理選擇",
-      "copyLastReply": "複製上次回覆",
-      "refreshFailed": "目前無法捕捉選擇內容或剪貼簿片段。",
-      "copiedReply": "複製了上次的回覆。",
-      "starterPrompts": ["總結所選文本", "重寫一下更清楚", "拉出行動項目"]
-    },
     "settingsCoach": {
-      "label": "設定教練",
       "title": "設定教練",
-      "emptyState": "向我詢問有關 Vox Jot 的功能和設定的任何資訊。",
-      "openFailed": "无法打开该设置部分。",
-      "starterPrompts": [
-        "帮助我减少听写延迟",
-        "解釋後處理設置",
-        "顯示隱私相關設置"
-      ],
       "description": "詢問 Vox Jot 設定的位置，然後直接跳至建議的面板。",
       "placeholder": "如何開啟按住說話？",
       "inputAriaLabel": "詢問設定教練",
       "ask": "詢問",
       "asking": "詢問中...",
       "failed": "設定教練執行失敗。"
-    },
-    "filesContext": {
-      "label": "文件和上下文",
-      "title": "文件和上下文",
-      "emptyState": "貼上文字、附加文件或選擇要討論的資料夾。",
-      "attachFiles": "附加文件",
-      "attachFolder": "附加資料夾",
-      "pasteText": "貼上文字",
-      "cancel": "取消",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "總結所附上下文",
-        "比較關鍵細節",
-        "在此背景下起草一份回应"
-      ]
-    },
-    "common": {
-      "speakReplies": "說出回覆",
-      "resetConversation": "重置對話",
-      "typeMessage": "輸入訊息...",
-      "send": "傳送",
-      "holdToSpeak": "按住說話",
-      "recording": "錄音...",
-      "thinking": "想著…",
-      "unavailable": "PersonaPlex 會話需要 Apple Silicon（M1 或更高版本）。",
-      "helperNotRunning": "PersonaPlex 幫助程式未運作。在連接埠 8765 上啟動音訊伺服器。",
-      "helperStarting": "啟動 PersonaPlex 幫助程式...",
-      "helperStartFailed": "無法啟動 PersonaPlex 音訊幫助程式。",
-      "sendFailed": "助理無法回覆該訊息。",
-      "audioCaptureFailed": "無法開始音訊擷取。檢查麥克風權限。",
-      "audioTurnFailed": "音頻開啟失敗。再試一次或改為鍵入。"
     }
   },
   "listen": {
@@ -1913,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "正在啟動麥克風…",
       "cloneProfiles": "克隆配置文件",
       "cloneProfilesDescription": "建立可重複使用的語音複製來源設定文件，然後將任何準備好的設定檔轉換為已儲存的語音預設。",
       "refresh": "重新整理",
@@ -1954,6 +1904,7 @@
       "profiles": "型材"
     },
     "voiceChanger": {
+      "startingRecording": "正在啟動麥克風…",
       "title": "變聲器",
       "downloadingOpenVoice": "準備 OpenVoice 進行離線語音變更。",
       "preparing": "準備離線變聲器。",
@@ -2056,6 +2007,8 @@
       "tunedVoice": "已調校",
       "unavailableVoiceModel": "模型無法使用",
       "loadingVoices": "正在載入可用語音...",
+      "voiceLoadFailed": "部分語音無法載入。",
+      "retryVoiceLoad": "重試",
       "noVoiceSearchResults": "沒有已安裝的語音預設符合這些篩選條件。",
       "tuning": "調校",
       "saveTunedVoice": "儲存已調校語音",
@@ -2448,7 +2401,8 @@
         "playbackFailed": "閱讀器播放失敗。",
         "copyFailed": "無法複製文件文字。",
         "audioPrepareFailed": "無法準備閱讀器音訊。",
-        "audioExportFailed": "無法匯出閱讀器音訊。"
+        "audioExportFailed": "無法匯出閱讀器音訊。",
+        "removeFailed": "無法移除文件。"
       },
       "title": "閱讀器",
       "description": "匯入文件、朗讀內容，並保存在本機閱讀庫中。",
@@ -2651,7 +2605,8 @@
       "empty": "沒有 OCR 引擎與目前的過濾器相符。",
       "download": {
         "preparing": "正在準備下載...",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "正在匯入模型檔案..."
       }
     },
     "tts": {
@@ -2683,7 +2638,8 @@
       "failed": "下載失敗",
       "retry": "重試",
       "dismiss": "關閉",
-      "cancel": "取消下載"
+      "cancel": "取消下載",
+      "cancelling": "正在取消下載..."
     },
     "creativeAudio": {
       "title": "創意音訊",

@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -28,7 +29,11 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { commands } from "@/bindings";
+import {
+  commands,
+  type RefineModelCatalog,
+  type RefineModelDescriptor,
+} from "@/bindings";
 import Badge from "@/components/ui/Badge";
 import { ActionIconButton } from "@/components/ui/ActionIconButton";
 import { Button } from "@/components/ui/Button";
@@ -69,48 +74,6 @@ import {
 } from "@/lib/modelListOrdering";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { useTauriEvent } from "@/hooks/useTauriEvent";
-
-type RefineModelSourceKind =
-  | "ollama"
-  | "lm_studio"
-  | "hugging_face"
-  | "vox_jot_local"
-  | "managed_provider";
-
-type RefineProviderStatus = {
-  id: string;
-  label: string;
-  available: boolean;
-  local_only: boolean;
-  installed: boolean;
-  running: boolean;
-  detail: string;
-};
-
-type RefineModelDescriptor = {
-  id: string;
-  title: string;
-  description: string;
-  source_kind: RefineModelSourceKind;
-  source_label: string;
-  runtime_provider_id: string;
-  runtime_model_id: string;
-  runtime_label: string;
-  installed: boolean;
-  active: boolean;
-  runnable: boolean;
-  downloadable: boolean;
-  requires_api_key: boolean;
-  source_repo_id?: string | null;
-  source_file_name?: string | null;
-  source_url?: string | null;
-  note?: string | null;
-};
-
-type RefineModelCatalog = {
-  providers: RefineProviderStatus[];
-  models: RefineModelDescriptor[];
-};
 
 type ApiKeyDialogState = {
   providerId: string;
@@ -220,6 +183,7 @@ type RefineDownloadProgress = {
   downloaded?: number;
   total?: number;
   percentage?: number;
+  admitted?: boolean;
   stage:
     | "preparing"
     | "installing_ollama"
@@ -294,7 +258,43 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   const [customRepoId, setCustomRepoId] = useState("");
   const [customFileName, setCustomFileName] = useState("");
   const [customModelId, setCustomModelId] = useState("");
-  const [customBusy, setCustomBusy] = useState(false);
+  const [customImport, setCustomImport] = useState<{
+    modelId: string;
+    repoId: string;
+  } | null>(null);
+  const customBusy = customImport !== null;
+  const customFormId = useId();
+  const pendingCancellations = useRef(new Map<string, symbol>());
+  const ownedOperations = useRef(new Map<string, symbol>());
+  const beginOperation = useCallback((id: string) => {
+    if (ownedOperations.current.has(id)) return null;
+    const owner = Symbol(id);
+    ownedOperations.current.set(id, owner);
+    setBusyModelIds((prev) => new Set(prev).add(id));
+    return owner;
+  }, []);
+  const finishOperation = useCallback((id: string, owner: symbol) => {
+    if (ownedOperations.current.get(id) !== owner) return;
+    ownedOperations.current.delete(id);
+    pendingCancellations.current.delete(id);
+    setBusyModelIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setCancellingModelIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setProgressMap((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    delete speedMapRef.current[id];
+  }, []);
+
   const [confirmingDeleteRuntimeId, setConfirmingDeleteRuntimeId] = useState<
     string | null
   >(null);
@@ -312,6 +312,10 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
         p.stage === "failed" ||
         p.stage === "cancelled"
       ) {
+        pendingCancellations.current.delete(key);
+        // Locally owned requests drain their actual result and catalog refresh
+        // before releasing the UI scope. Rehydrated jobs use terminal events.
+        if (ownedOperations.current.has(key)) return;
         setProgressMap((prev) => {
           const next = { ...prev };
           delete next[key];
@@ -330,8 +334,12 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
         delete speedMapRef.current[key];
         return;
       }
+      setBusyModelIds((prev) =>
+        prev.has(key) ? prev : new Set(prev).add(key),
+      );
       if (p.stage === "cancelling") {
         setCancellingModelIds((prev) => new Set(prev).add(key));
+        return;
       }
       const now = Date.now();
       const prev = speedMapRef.current[key] ?? {
@@ -367,6 +375,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
         percent: number;
         total?: number;
         completed?: number;
+        selection_pending?: boolean;
       };
     }) => {
       const p = event.payload;
@@ -379,7 +388,12 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       }
       if (p.status === "success") {
         onProgressEvent({
-          payload: { model_id: key, stage: "complete" },
+          // Provider transfer succeeded; the owning Refine command still
+          // completes import/selection before publishing terminal success.
+          payload: {
+            model_id: key,
+            stage: p.selection_pending ? "importing" : "complete",
+          },
         });
         return;
       }
@@ -710,7 +724,8 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   };
 
   const handleUse = async (model: RefineModelDescriptor) => {
-    setBusyModelIds((prev) => new Set(prev).add(model.runtime_model_id));
+    const owner = beginOperation(model.runtime_model_id);
+    if (!owner) return;
     try {
       await invoke("set_refine_model_selection", {
         providerId: model.runtime_provider_id,
@@ -727,16 +742,13 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
           : t("settings.refineModels.toast.activateError");
       toast.error(message);
     } finally {
-      setBusyModelIds((prev) => {
-        const next = new Set(prev);
-        next.delete(model.runtime_model_id);
-        return next;
-      });
+      finishOperation(model.runtime_model_id, owner);
     }
   };
 
   const handleDeleteRefineModel = async (model: RefineModelDescriptor) => {
-    setBusyModelIds((prev) => new Set(prev).add(model.runtime_model_id));
+    const owner = beginOperation(model.runtime_model_id);
+    if (!owner) return;
     try {
       const res = await commands.deleteRefineModel(
         model.runtime_provider_id,
@@ -760,16 +772,13 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
             });
       toast.error(message);
     } finally {
-      setBusyModelIds((prev) => {
-        const next = new Set(prev);
-        next.delete(model.runtime_model_id);
-        return next;
-      });
+      finishOperation(model.runtime_model_id, owner);
     }
   };
 
   const handleInstall = async (model: RefineModelDescriptor) => {
-    setBusyModelIds((prev) => new Set(prev).add(model.runtime_model_id));
+    const owner = beginOperation(model.runtime_model_id);
+    if (!owner) return;
     setProgressMap((prev) => ({
       ...prev,
       [model.runtime_model_id]: {
@@ -791,11 +800,6 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
         sourceFileName: model.source_file_name ?? null,
       });
       await loadCatalog({ silent: true });
-      setProgressMap((prev) => {
-        const next = { ...prev };
-        delete next[model.runtime_model_id];
-        return next;
-      });
       toast.success(
         t("settings.refineModels.toast.installed", { title: model.title }),
       );
@@ -803,49 +807,36 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       const message =
         err instanceof Error
           ? err.message
-          : t("settings.refineModels.toast.installError");
+          : typeof err === "string"
+            ? err
+            : t("settings.refineModels.toast.installError");
+      // A cancelled provider import/selection may follow an already committed
+      // GGUF install. Reconcile the actual catalog in the background; never
+      // roll back installed bytes or keep offering a stale Download action.
+      void loadCatalog({ silent: true });
       if (!message.toLowerCase().includes("cancel")) {
         toast.error(message);
       }
-      setProgressMap((prev) => {
-        const next = { ...prev };
-        delete next[model.runtime_model_id];
-        return next;
-      });
     } finally {
-      setBusyModelIds((prev) => {
-        const next = new Set(prev);
-        next.delete(model.runtime_model_id);
-        return next;
-      });
-      setCancellingModelIds((prev) => {
-        const next = new Set(prev);
-        next.delete(model.runtime_model_id);
-        return next;
-      });
+      finishOperation(model.runtime_model_id, owner);
     }
   };
 
   const handleCancelInstall = useCallback(
-    async (model: RefineModelDescriptor) => {
+    async (
+      model: Pick<RefineModelDescriptor, "runtime_model_id" | "title">,
+    ) => {
       const modelId = model.runtime_model_id;
+      const request = Symbol(modelId);
+      pendingCancellations.current.set(modelId, request);
       setCancellingModelIds((prev) => new Set(prev).add(modelId));
-      setProgressMap((prev) => ({
-        ...prev,
-        [modelId]: {
-          ...(prev[modelId] ?? {
-            model_id: modelId,
-            downloaded: 0,
-            total: 0,
-            percentage: 0,
-          }),
-          model_id: modelId,
-          stage: "cancelling",
-        },
-      }));
       try {
         await invoke("cancel_refine_model_install", { modelId });
+        // The acknowledgment requests cancellation; only actual native drain
+        // or the owning result can finish the operation.
       } catch (err) {
+        if (pendingCancellations.current.get(modelId) !== request) return;
+        pendingCancellations.current.delete(modelId);
         setCancellingModelIds((prev) => {
           const next = new Set(prev);
           next.delete(modelId);
@@ -854,9 +845,11 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
         toast.error(
           err instanceof Error
             ? err.message
-            : t("settings.refineModels.toast.cancelError", {
-                defaultValue: "Could not cancel this model download.",
-              }),
+            : typeof err === "string"
+              ? err
+              : t("settings.refineModels.toast.cancelError", {
+                  defaultValue: "Could not cancel this model download.",
+                }),
         );
       }
     },
@@ -872,7 +865,13 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
 
     const modelId =
       sanitizeModelId(customModelId) || defaultModelIdFromRepo(repoId);
-    setCustomBusy(true);
+    const owner = beginOperation(modelId);
+    if (!owner) return;
+    setCustomImport({ modelId, repoId });
+    setProgressMap((prev) => ({
+      ...prev,
+      [modelId]: { model_id: modelId, stage: "preparing" },
+    }));
     try {
       await invoke("install_refine_model", {
         providerId: "vox_jot_local",
@@ -890,10 +889,14 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       const message =
         err instanceof Error
           ? err.message
-          : "Failed to import Hugging Face GGUF.";
-      toast.error(message);
+          : typeof err === "string"
+            ? err
+            : "Failed to import Hugging Face GGUF.";
+      void loadCatalog({ silent: true });
+      if (!message.toLowerCase().includes("cancel")) toast.error(message);
     } finally {
-      setCustomBusy(false);
+      finishOperation(modelId, owner);
+      setCustomImport(null);
     }
   };
 
@@ -1276,7 +1279,10 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   };
 
   const buildDownloadState = (
-    model: RefineModelDescriptor,
+    model: Pick<
+      RefineModelDescriptor,
+      "runtime_model_id" | "runtime_label" | "title"
+    >,
   ): HubDownloadState | undefined => {
     const progress = progressMap[model.runtime_model_id];
     if (!progress) return undefined;
@@ -1284,6 +1290,8 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       progress.stage === "cancelling" ||
       cancellingModelIds.has(model.runtime_model_id);
     const cancellable =
+      (progress.stage === "preparing" && progress.admitted === true) ||
+      progress.stage === "installing_runtime" ||
       progress.stage === "downloading" ||
       progress.stage === "downloading_runtime" ||
       progress.stage === "importing";
@@ -1298,7 +1306,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
         }
       : { cancelling: isCancelling };
 
-    if (progress.stage === "cancelling") {
+    if (isCancelling) {
       return {
         label: t("settings.refineModels.actions.cancelling", {
           defaultValue: "Cancelling download...",
@@ -1551,7 +1559,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                     ? undefined
                     : () => handleCardClick(model)
                 }
-                disabled={isBusy}
+                disabled={isBusy && !downloadState?.onCancel}
                 active={model.active}
               />
             );
@@ -1783,12 +1791,29 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                 </div>
               </div>
 
+              {customImport ? (
+                <HubModelCard
+                  title={customImport.repoId}
+                  providerId="vox_jot_local"
+                  downloadState={buildDownloadState({
+                    runtime_model_id: customImport.modelId,
+                    runtime_label:
+                      voxJotLocalProvider?.label ?? "Vox Jot Local",
+                    title: customImport.repoId,
+                  })}
+                />
+              ) : null}
+
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                  <label
+                    htmlFor={`${customFormId}-repo`}
+                    className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]"
+                  >
                     {t("settings.refineModels.customImport.repoLabel")}
                   </label>
                   <Input
+                    id={`${customFormId}-repo`}
                     value={customRepoId}
                     onChange={(event) => {
                       const nextRepo = event.target.value;
@@ -1805,12 +1830,16 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                  <label
+                    htmlFor={`${customFormId}-name`}
+                    className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]"
+                  >
                     {t(
                       "settings.refineModels.customImport.localModelNameLabel",
                     )}
                   </label>
                   <Input
+                    id={`${customFormId}-name`}
                     value={customModelId}
                     onChange={(event) => setCustomModelId(event.target.value)}
                     placeholder={t(
@@ -1821,10 +1850,14 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                  <label
+                    htmlFor={`${customFormId}-file`}
+                    className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]"
+                  >
                     {t("settings.refineModels.customImport.fileLabel")}
                   </label>
                   <Input
+                    id={`${customFormId}-file`}
                     value={customFileName}
                     onChange={(event) => setCustomFileName(event.target.value)}
                     placeholder={t(
@@ -1854,7 +1887,13 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
 
                 <Button
                   onClick={() => void handleCustomImport()}
-                  disabled={customBusy}
+                  disabled={
+                    customBusy ||
+                    busyModelIds.has(
+                      sanitizeModelId(customModelId) ||
+                        defaultModelIdFromRepo(customRepoId.trim()),
+                    )
+                  }
                 >
                   <Download className="mr-1 h-3.5 w-3.5" />
                   {customBusy

@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,11 +13,45 @@ from runtime.worker_host import WorkerHost, WorkerProcess
 
 
 class WorkerReliabilityTest(unittest.TestCase):
+    def test_worker_environment_preserves_required_state_without_shell_python_authorities(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, {
+            "VIRTUAL_ENV": "/developer/venv", "UV_ACTIVE": "1", "PYTHONHOME": "/developer/python",
+            "PYTHONPATH": "/developer/modules", "PYTHONUSERBASE": "/developer/user",
+            "__PYVENV_LAUNCHER__": "/developer/launcher", "SPEECH_MODEL_STORE": "/app/models",
+        }):
+            env = self.make_host(Path(temporary))._child_env()
+        for key in ("VIRTUAL_ENV", "UV_ACTIVE", "PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "__PYVENV_LAUNCHER__"):
+            self.assertNotIn(key, env)
+        self.assertEqual(env["PYTHONNOUSERSITE"], "1")
+        self.assertEqual(env["SPEECH_MODEL_STORE"], "/app/models")
+
+    def test_stop_reaps_every_owned_worker_and_closes_pipes(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            host = self.make_host(Path(temporary_dir))
+            processes = []
+            for index in range(2):
+                process = subprocess.Popen(
+                    [sys.executable, "-c", "import time; time.sleep(30)"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                )
+                processes.append(process)
+                worker = WorkerProcess(process, threading.Lock(), f"test:{index}")
+                host._workers[worker.engine] = worker
+            try:
+                host.stop()
+                self.assertFalse(host._workers)
+                for process in processes:
+                    self.assertIsNotNone(process.poll())
+                    self.assertTrue(process.stdin.closed)
+                    self.assertTrue(process.stdout.closed)
+                host.stop()
+            finally:
+                for process in processes:
+                    host._terminate_process(process)
+
     def make_host(self, root: Path) -> WorkerHost:
         return WorkerHost(
             RuntimeConfig(
-                listen_host="127.0.0.1",
-                listen_port=0,
                 model_store=root / "models",
                 state_dir=root / "state",
                 profiles_dir=None,

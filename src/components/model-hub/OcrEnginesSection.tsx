@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
@@ -21,6 +27,8 @@ import {
   commands,
   type OcrModelCatalog,
   type OcrModelDescriptor,
+  type OcrPreparationKind,
+  type OcrPreparationProgress,
   type ScreenContextOcrEngine,
 } from "@/bindings";
 import HubModelCard, {
@@ -97,15 +105,7 @@ const ocrLicenseGate = (
 ): LicenseAcknowledgementGate | null =>
   OCR_LICENSE_ACKNOWLEDGEMENT_GATES[model.id] ?? null;
 
-interface OcrDownloadProgressPayload {
-  catalog_id: string;
-  stage: string;
-  downloaded: number;
-  total: number;
-  percentage: number;
-  file?: string | null;
-  error?: string | null;
-}
+type OcrDownloadProgressPayload = OcrPreparationProgress;
 
 interface SystemPolicyOption {
   value: ScreenContextOcrEngine;
@@ -252,20 +252,26 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
   );
   const setSortMode = modelHubControls?.setSortMode ?? setLocalSortMode;
   const [catalog, setCatalog] = useState<OcrModelCatalog | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
+  const catalogError = operationError ?? catalogLoadError;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
+  const [confirmingReplace, setConfirmingReplace] = useState<{
+    id: string;
+    source: string;
+  } | null>(null);
   const [licenseGateDownloadModel, setLicenseGateDownloadModel] =
     useState<OcrModelDescriptor | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<
     Record<
       string,
-      Pick<
-        OcrDownloadProgressPayload,
-        "stage" | "percentage" | "file" | "error"
-      >
+      Pick<OcrDownloadProgressPayload, "stage" | "percentage"> &
+        Partial<
+          Pick<OcrDownloadProgressPayload, "file" | "error" | "operation">
+        >
     >
   >({});
 
@@ -273,16 +279,51 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     new Set(),
   );
 
+  const operations = useRef(new Map<string, symbol>());
+  const previousPreparations = useRef(
+    new Map<
+      string,
+      { kind: OcrPreparationKind; source?: string; replaceExisting?: boolean }
+    >(),
+  );
+  const catalogRequest = useRef(0);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      catalogRequest.current += 1;
+      operations.current.clear();
+    };
+  }, []);
+  const pendingCancellations = useRef(new Map<string, symbol>());
+  const finishCancellation = useCallback((modelId: string) => {
+    pendingCancellations.current.delete(modelId);
+    setCancellingDownloads((current) => {
+      if (!current.has(modelId)) return current;
+      const next = new Set(current);
+      next.delete(modelId);
+      return next;
+    });
+  }, []);
+
   const headerActionPortal = usePortalTarget(titleActionTargetId ?? null);
   const platform = useMemo(() => detectPlatform(), []);
 
   const refreshCatalog = useCallback(async () => {
-    const result = await commands.getOcrModelCatalog();
-    if (result.status === "ok") {
-      setCatalog(result.data);
-      setCatalogError(null);
-    } else {
-      setCatalogError(result.error);
+    const request = ++catalogRequest.current;
+    try {
+      const result = await commands.getOcrModelCatalog();
+      if (!live.current || request !== catalogRequest.current) return;
+      if (result.status === "ok") {
+        setCatalog(result.data);
+        setCatalogLoadError(null);
+      } else setCatalogLoadError(result.error);
+    } catch (error) {
+      if (live.current && request === catalogRequest.current)
+        setCatalogLoadError(
+          error instanceof Error ? error.message : String(error),
+        );
     }
   }, []);
 
@@ -329,30 +370,87 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
       const payload = event.payload;
       const id = payload.catalog_id;
       if (!id) return;
+      const terminal = ["complete", "cancelled", "failed"].includes(
+        payload.stage,
+      );
+      if (terminal && operations.current.has(id)) return;
+      if (payload.operation) {
+        const prior = previousPreparations.current.get(id);
+        previousPreparations.current.set(id, {
+          kind: payload.operation,
+          ...(payload.operation === "import" && prior?.source
+            ? { source: prior.source, replaceExisting: prior.replaceExisting }
+            : {}),
+        });
+      }
       setDownloadProgress((prev) => ({
         ...prev,
         [id]: {
           stage: payload.stage,
           percentage: payload.percentage,
-          file: payload.file ?? undefined,
-          error: payload.error ?? undefined,
+          file: payload.file,
+          error: payload.error,
+          operation:
+            payload.operation ??
+            previousPreparations.current.get(id)?.kind ??
+            null,
         },
       }));
-      if (
-        payload.stage === "failed" ||
-        payload.stage === "complete" ||
-        payload.error
-      ) {
+      if (terminal) {
+        finishCancellation(id);
         void refreshCatalog();
       }
     },
   );
+  const observingPreparation = Object.entries(downloadProgress).some(
+    ([id, p]) => !operations.current.has(id) && isDownloadActive(p),
+  );
+  useEffect(() => {
+    if (!observingPreparation) return;
+    let disposed = false;
+    const observers = Object.entries(downloadProgress)
+      .filter(([id, p]) => !operations.current.has(id) && isDownloadActive(p))
+      .map(([id]) => id);
+    const poll = window.setInterval(() => {
+      void (async () => {
+        try {
+          const ids = await commands.getActiveOcrDownloads();
+          if (disposed || !live.current) return;
+          const drained = observers.filter(
+            (id) => !ids.includes(id) && !operations.current.has(id),
+          );
+          if (!drained.length) return;
+          for (const id of drained) finishCancellation(id);
+          setDownloadProgress((previous) => {
+            const next = { ...previous };
+            for (const id of drained) {
+              if (!operations.current.has(id) && isDownloadActive(next[id]))
+                delete next[id];
+            }
+            return next;
+          });
+          void refreshCatalog();
+        } catch {
+          /* A later poll or terminal result can reconcile an unavailable native projection. */
+        }
+      })();
+    }, 1000);
+    return () => {
+      disposed = true;
+      window.clearInterval(poll);
+    };
+  }, [
+    observingPreparation,
+    downloadProgress,
+    finishCancellation,
+    refreshCatalog,
+  ]);
 
   const onSelectSystemPolicy = async (engine: ScreenContextOcrEngine) => {
     if (currentNeural) {
       const res = await commands.setOcrModelSelection(null);
       if (res.status === "error") {
-        setCatalogError(res.error);
+        setOperationError(res.error);
         return;
       }
       await refreshCatalog();
@@ -364,18 +462,28 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
 
   const onSelectNeural = async (model: OcrModelDescriptor) => {
     if (!model.installed) return;
+    catalogRequest.current += 1;
+    setOperationError(null);
     setBusyId(model.id);
     try {
       const res = await commands.setOcrModelSelection(model.id);
       if (res.status === "error") {
-        setCatalogError(res.error);
+        setOperationError(res.error);
         await refreshCatalog();
         return;
       }
-      setCatalogError(null);
+      setOperationError(null);
       await refreshCatalog();
+    } catch (error) {
+      if (live.current) {
+        setOperationError(
+          error instanceof Error ? error.message : String(error),
+        );
+        void refreshCatalog();
+      }
     } finally {
-      setBusyId(null);
+      if (live.current)
+        setBusyId((current) => (current === model.id ? null : current));
     }
   };
 
@@ -387,81 +495,88 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     await downloadNeuralHf(model);
   };
 
-  const downloadNeuralHf = async (model: OcrModelDescriptor) => {
+  const runPreparation = async (
+    model: OcrModelDescriptor,
+    kind: OcrPreparationKind,
+    source?: string,
+    replaceExisting = false,
+  ) => {
+    if (!live.current || operations.current.has(model.id)) return;
+    const token = Symbol(model.id);
+    operations.current.set(model.id, token);
+    previousPreparations.current.set(model.id, {
+      kind,
+      source,
+      replaceExisting,
+    });
+    catalogRequest.current += 1;
     setBusyId(model.id);
-    setCatalogError(null);
-    setDownloadProgress((prev) => ({
-      ...prev,
+    setOperationError(null);
+    setDownloadProgress((previous) => ({
+      ...previous,
       [model.id]: {
         stage: "preparing",
         percentage: 0,
         file: model.hf_repo_id,
+        error: null,
+        operation: kind,
       },
     }));
+    const owns = () =>
+      live.current && operations.current.get(model.id) === token;
+    const fail = (detail: string) => {
+      if (!owns()) return;
+      setOperationError(detail);
+      setDownloadProgress((previous) => ({
+        ...previous,
+        [model.id]: {
+          stage: detail === "Download cancelled." ? "cancelled" : "failed",
+          percentage: 0,
+          file: model.hf_repo_id,
+          error: detail,
+          operation: kind,
+        },
+      }));
+    };
     try {
-      const res = await commands.downloadOcrModel(model.id);
-      if (res.status === "error") {
-        setCatalogError(res.error);
-        setDownloadProgress((prev) => ({
-          ...prev,
-          [model.id]: {
-            stage: "failed",
-            percentage: 0,
-            file: model.hf_repo_id,
-            error: res.error,
-          },
-        }));
+      const result =
+        kind === "import"
+          ? await commands.importOcrModelFromDisk(
+              model.id,
+              source!,
+              replaceExisting,
+            )
+          : kind === "runtime"
+            ? await commands.prepareOcrRuntime(model.id)
+            : await commands.downloadOcrModel(model.id);
+      if (!owns()) return;
+      if (result.status === "error") {
+        fail(result.error);
+        void refreshCatalog();
         return;
       }
-      setCatalogError(null);
-      await refreshCatalog();
-      setDownloadProgress((prev) => {
-        const next = { ...prev };
+      setOperationError(null);
+      setDownloadProgress((previous) => {
+        const next = { ...previous };
         delete next[model.id];
         return next;
       });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const prepareOcrRuntime = async (model: OcrModelDescriptor) => {
-    setBusyId(model.id);
-    setCatalogError(null);
-    setDownloadProgress((prev) => ({
-      ...prev,
-      [model.id]: {
-        stage: "runtime-installing",
-        percentage: 0,
-        file: model.hf_repo_id,
-      },
-    }));
-    try {
-      const res = await commands.prepareOcrRuntime(model.id);
-      if (res.status === "error") {
-        setCatalogError(res.error);
-        setDownloadProgress((prev) => ({
-          ...prev,
-          [model.id]: {
-            stage: "failed",
-            percentage: 0,
-            file: model.hf_repo_id,
-            error: res.error,
-          },
-        }));
-        return;
-      }
-      setCatalogError(null);
       await refreshCatalog();
-      setDownloadProgress((prev) => {
-        const next = { ...prev };
-        delete next[model.id];
-        return next;
-      });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+      void refreshCatalog();
     } finally {
-      setBusyId(null);
+      if (owns()) {
+        operations.current.delete(model.id);
+        finishCancellation(model.id);
+        setBusyId((current) => (current === model.id ? null : current));
+      }
     }
   };
+  const downloadNeuralHf = (model: OcrModelDescriptor) =>
+    runPreparation(model, "download");
+  const prepareOcrRuntime = (model: OcrModelDescriptor) =>
+    runPreparation(model, "runtime");
 
   const clearOcrDownloadProgress = useCallback((modelId: string) => {
     setDownloadProgress((prev) => {
@@ -471,22 +586,30 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     });
   }, []);
 
-  const cancelOcrDownload = useCallback(async (modelId: string) => {
-    setCancellingDownloads((current) => new Set(current).add(modelId));
-    try {
-      const result = await commands.cancelArtifactDownload("ocr", modelId);
-      if (result.status === "error") {
-        setCatalogError(result.error);
+  const cancelOcrDownload = useCallback(
+    async (modelId: string) => {
+      const request = Symbol(modelId);
+      pendingCancellations.current.set(modelId, request);
+      setCancellingDownloads((current) => new Set(current).add(modelId));
+      try {
+        const result = await commands.cancelArtifactDownload("ocr", modelId);
+        if (pendingCancellations.current.get(modelId) !== request) return;
+        if (result.status === "error") {
+          setOperationError(result.error);
+          finishCancellation(modelId);
+        }
+        // Acknowledgment only requests cancellation. Retain visible status until
+        // the native terminal event or owning command actually finishes.
+      } catch (error) {
+        if (pendingCancellations.current.get(modelId) !== request) return;
+        setOperationError(
+          error instanceof Error ? error.message : String(error),
+        );
+        finishCancellation(modelId);
       }
-    } finally {
-      setCancellingDownloads((current) => {
-        const next = new Set(current);
-        next.delete(modelId);
-        return next;
-      });
-      setBusyId((current) => (current === modelId ? null : current));
-    }
-  }, []);
+    },
+    [finishCancellation],
+  );
 
   const closeLicenseGateDownload = useCallback(() => {
     if (busyId) return;
@@ -510,14 +633,14 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
       const result = await openDialog({
         directory: true,
         multiple: false,
-        title: t("modelHub.ocr.actions.pickFolderTitle", {
+        title: t("modelHub.ocr.actions.pickCopyFolderTitle", {
           modelName: model.title,
-          defaultValue: `Pick the folder that contains ${model.title}`,
+          defaultValue: `Pick ${model.title} files to copy into Vox Jot model storage`,
         }),
       });
       picked = typeof result === "string" ? result : null;
     } catch (err) {
-      setCatalogError(err instanceof Error ? err.message : String(err));
+      setOperationError(err instanceof Error ? err.message : String(err));
       return;
     } finally {
       try {
@@ -528,31 +651,36 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     }
     if (!picked) return;
 
-    setBusyId(model.id);
-    try {
-      const res = await commands.importOcrModelFromDisk(model.id, picked);
-      if (res.status === "error") {
-        setCatalogError(res.error);
-        return;
-      }
-      await refreshCatalog();
-    } finally {
-      setBusyId(null);
+    if (!live.current) return;
+    if (model.installed) {
+      setConfirmingReplace({ id: model.id, source: picked });
+      return;
     }
+    await runPreparation(model, "import", picked);
   };
 
   const onDeleteNeural = async (model: OcrModelDescriptor) => {
+    catalogRequest.current += 1;
+    setOperationError(null);
     setBusyId(model.id);
     try {
       const res = await commands.deleteOcrModel(model.id);
       if (res.status === "error") {
-        setCatalogError(res.error);
+        setOperationError(res.error);
         return;
       }
       setConfirmingDeleteId(null);
       await refreshCatalog();
+    } catch (error) {
+      if (live.current) {
+        setOperationError(
+          error instanceof Error ? error.message : String(error),
+        );
+        void refreshCatalog();
+      }
     } finally {
-      setBusyId(null);
+      if (live.current)
+        setBusyId((current) => (current === model.id ? null : current));
     }
   };
 
@@ -868,6 +996,9 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     const isActive = currentNeural === model.id;
     const isBusy = busyId === model.id;
     const isConfirmingDelete = confirmingDeleteId === model.id;
+    const replacement =
+      confirmingReplace?.id === model.id ? confirmingReplace : null;
+    const isConfirming = Boolean(isConfirmingDelete || replacement);
 
     // Top-right reserved for status only — vendor moves to subline.
     const headerBadges: CompactBadgeItem[] = [
@@ -985,12 +1116,12 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
 
     let trailing: HubTrailing = null;
     const dl = downloadProgress[model.id];
-    const downloadActive = isDownloadActive(dl);
+    const downloadActive =
+      operations.current.has(model.id) || isDownloadActive(dl);
     const downloadCancelled = isDownloadCancelled(dl);
     const downloadFailed = isDownloadFailed(dl);
     const downloadRecoverable = downloadFailed || downloadCancelled;
     const needsRuntimeSetup = model.installed && !model.runnable;
-    const runtimeStage = dl?.stage?.startsWith("runtime-") ?? false;
 
     if (!model.installed && !downloadActive && !downloadRecoverable) {
       trailing = {
@@ -1029,21 +1160,32 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     }
 
     const dlPercentage =
-      dl && Number.isFinite(dl.percentage)
-        ? Math.min(100, Math.round(dl.percentage))
+      dl && typeof dl.percentage === "number" && Number.isFinite(dl.percentage)
+        ? Math.min(downloadActive ? 99 : 100, Math.round(dl.percentage))
         : null;
-    const activeDownloadLabel =
-      dl?.stage === "preparing"
-        ? downloadingModelFilesLabel(t)
-        : dl?.stage === "runtime-downloading"
-          ? t("modelHub.ocr.download.runtimeDownloading", {
-              defaultValue: "Downloading OCR runtime...",
+    const activeDownloadLabel = cancellingDownloads.has(model.id)
+      ? t("modelHub.download.cancelling", {
+          defaultValue: "Cancelling download...",
+        })
+      : dl?.stage === "importing"
+        ? t("modelHub.ocr.download.importing", {
+            defaultValue: "Importing model files...",
+          })
+        : dl?.stage === "installing"
+          ? t("modelHub.ocr.download.verifying", {
+              defaultValue: "Verifying model files...",
             })
-          : dl?.stage === "runtime-installing"
-            ? t("modelHub.ocr.download.runtimeInstalling", {
-                defaultValue: "Installing OCR runtime...",
-              })
-            : downloadingModelFilesLabel(t);
+          : dl?.stage === "preparing"
+            ? downloadingModelFilesLabel(t)
+            : dl?.stage === "runtime-downloading"
+              ? t("modelHub.ocr.download.runtimeDownloading", {
+                  defaultValue: "Downloading OCR runtime...",
+                })
+              : dl?.stage === "runtime-installing"
+                ? t("modelHub.ocr.download.runtimeInstalling", {
+                    defaultValue: "Installing OCR runtime...",
+                  })
+                : downloadingModelFilesLabel(t);
     const downloadState = buildHubDownloadState({
       t,
       progress: dl,
@@ -1055,24 +1197,42 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
       indeterminate:
         dlPercentage === null ||
         dl?.stage === "preparing" ||
+        dl?.stage === "installing" ||
         dl?.stage === "runtime-installing",
       cancelling: cancellingDownloads.has(model.id),
-      onCancel:
-        downloadActive && !runtimeStage
-          ? () => void cancelOcrDownload(model.id)
-          : undefined,
+      onCancel: downloadActive
+        ? () => void cancelOcrDownload(model.id)
+        : undefined,
       onRetry: downloadRecoverable
-        ? () =>
-            void (needsRuntimeSetup
-              ? prepareOcrRuntime(model)
-              : onDownloadNeuralHf(model))
+        ? () => {
+            const previous = previousPreparations.current.get(model.id);
+            if (previous?.kind === "import" || dl?.operation === "import") {
+              if (previous?.source) {
+                if (model.installed && !previous.replaceExisting)
+                  setConfirmingReplace({
+                    id: model.id,
+                    source: previous.source,
+                  });
+                else
+                  void runPreparation(
+                    model,
+                    "import",
+                    previous.source,
+                    previous.replaceExisting,
+                  );
+              } else void onImportNeural(model);
+            } else
+              void (needsRuntimeSetup
+                ? prepareOcrRuntime(model)
+                : onDownloadNeuralHf(model));
+          }
         : undefined,
       onDismiss: downloadRecoverable
         ? () => clearOcrDownloadProgress(model.id)
         : undefined,
     });
 
-    const footerExtra = isConfirmingDelete ? (
+    const footerExtra = isConfirming ? (
       <div
         className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-3"
         onClick={(event) => event.stopPropagation()}
@@ -1084,11 +1244,17 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
             aria-hidden
           />
           <p className="min-w-0 flex-1 leading-snug">
-            {t("modelHub.ocr.confirmRemove", {
-              modelName: model.title,
-              defaultValue:
-                "Remove {{modelName}}? Files will be deleted from the app's OCR cache.",
-            })}
+            {replacement
+              ? t("modelHub.ocr.confirmReplace", {
+                  modelName: model.title,
+                  defaultValue:
+                    "Replace {{modelName}} with a copy from the selected folder? The current model stays available until verification succeeds.",
+                })
+              : t("modelHub.ocr.confirmRemove", {
+                  modelName: model.title,
+                  defaultValue:
+                    "Remove {{modelName}}? Files will be deleted from the app's OCR cache.",
+                })}
           </p>
         </div>
         <div className="flex items-center justify-end gap-2">
@@ -1100,6 +1266,7 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
               event.preventDefault();
               event.stopPropagation();
               setConfirmingDeleteId(null);
+              setConfirmingReplace(null);
             }}
           >
             {t("common.cancel", { defaultValue: "Cancel" })}
@@ -1111,11 +1278,16 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              void onDeleteNeural(model);
+              if (replacement) {
+                setConfirmingReplace(null);
+                void runPreparation(model, "import", replacement.source, true);
+              } else void onDeleteNeural(model);
             }}
           >
             {isBusy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : replacement ? (
+              t("modelHub.ocr.replace", { defaultValue: "Replace" })
             ) : (
               t("modelSelector.confirmDelete", { defaultValue: "Delete" })
             )}
@@ -1125,7 +1297,7 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
     ) : null;
 
     const handleClick = () => {
-      if (isConfirmingDelete) return;
+      if (isConfirming) return;
       if (isBusy || dl) return;
       if (!model.installed) {
         void onDownloadNeuralHf(model);
@@ -1154,23 +1326,57 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
         capabilityChips={capabilityChips}
         footerMetaItems={footerMetaItems}
         footerMetaLeadingActions={
-          !model.installed && !dl ? (
-            <ActionIconButton
-              title={t("modelHub.ocr.actions.importFromDisk", {
-                defaultValue: "Import from folder",
-              })}
-              aria-label={t("modelHub.ocr.actions.importFromDisk", {
-                defaultValue: "Import from folder",
-              })}
-              disabled={Boolean(busyId)}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                void onImportNeural(model);
-              }}
-            >
-              <FolderOpen aria-hidden />
-            </ActionIconButton>
+          !dl && !isConfirming ? (
+            <>
+              <ActionIconButton
+                title={t(
+                  model.installed
+                    ? "modelHub.ocr.actions.replaceFromDisk"
+                    : "modelHub.ocr.actions.importFromDisk",
+                  {
+                    defaultValue: model.installed
+                      ? "Replace from folder"
+                      : "Import from folder",
+                  },
+                )}
+                aria-label={t(
+                  model.installed
+                    ? "modelHub.ocr.actions.replaceFromDisk"
+                    : "modelHub.ocr.actions.importFromDisk",
+                  {
+                    defaultValue: model.installed
+                      ? "Replace from folder"
+                      : "Import from folder",
+                  },
+                )}
+                disabled={Boolean(busyId)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void onImportNeural(model);
+                }}
+              >
+                <FolderOpen aria-hidden />
+              </ActionIconButton>
+              {model.installed && model.runnable && !isActive && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={Boolean(busyId)}
+                  aria-label={t("modelHub.ocr.useModel", {
+                    modelName: model.title,
+                    defaultValue: "Use {{modelName}}",
+                  })}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void onSelectNeural(model);
+                  }}
+                >
+                  {t("common.use", { defaultValue: "Use" })}
+                </Button>
+              )}
+            </>
           ) : undefined
         }
         footerMetaLinks={[
@@ -1186,7 +1392,7 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
         footerOverflowLabel={`${model.title} details`}
         active={isActive}
         trailing={trailing}
-        downloadState={isConfirmingDelete ? undefined : downloadState}
+        downloadState={isConfirming ? undefined : downloadState}
         footerExtra={footerExtra}
         onClick={handleClick}
       />
@@ -1235,14 +1441,21 @@ const OcrEnginesSection: React.FC<OcrEnginesSectionProps> = ({
       {headerContent}
 
       {catalogError ? (
-        <div className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-3 text-sm text-[var(--text)]">
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-3 text-sm text-[var(--text)]"
+        >
           <AlertTriangle
             className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]"
             aria-hidden
           />
           <p className="min-w-0 flex-1 leading-snug">{catalogError}</p>
           <ActionIconButton
-            onClick={() => setCatalogError(null)}
+            onClick={() =>
+              operationError
+                ? setOperationError(null)
+                : setCatalogLoadError(null)
+            }
             aria-label={t("common.dismiss", { defaultValue: "Dismiss" })}
             title={t("common.dismiss", { defaultValue: "Dismiss" })}
           >

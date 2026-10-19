@@ -1,24 +1,18 @@
-use crate::artifact_download::{emit_artifact_progress, ArtifactProgress, HfRepoDownloadOptions};
+use crate::artifact_download::{self, emit_artifact_progress, ArtifactProgress};
 use crate::external_model_storage::{self, ModelStorageLocation};
-use crate::github_release;
 use crate::settings::get_settings;
 use anyhow::Result;
-use flate2::read::GzDecoder;
-use futures_util::StreamExt;
-use log::{debug, info, warn};
+use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use specta::Type;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::fs::File;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use tar::Archive;
 use tauri::{AppHandle, Emitter};
+
+pub(crate) mod installation;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub enum EngineType {
@@ -76,7 +70,6 @@ pub struct ModelInfo {
     pub size_mb: u64,
     pub is_downloaded: bool,
     pub is_downloading: bool,
-    pub partial_size: u64,
     pub is_directory: bool,
     pub engine_type: EngineType,
     pub accuracy_score: f32,        // 0.0 to 1.0, higher is more accurate
@@ -87,6 +80,9 @@ pub struct ModelInfo {
     pub is_custom: bool,            // Whether this is a user-provided custom model
     #[serde(default)]
     pub storage_location: Option<ModelStorageLocation>,
+    #[serde(skip)]
+    #[specta(skip)]
+    resolved_artifact: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -101,8 +97,7 @@ pub struct ModelManager {
     app_handle: AppHandle,
     models_dir: PathBuf,
     available_models: Mutex<HashMap<String, ModelInfo>>,
-    cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    extracting_models: Arc<Mutex<HashSet<String>>>,
+    availability_revision: AtomicU64,
 }
 
 impl ModelManager {
@@ -175,228 +170,7 @@ impl ModelManager {
         format!("hf-snapshot://{repo_id}")
     }
 
-    fn parse_hf_snapshot_url(url: &str) -> Option<&str> {
-        url.strip_prefix("hf-snapshot://")
-            .map(str::trim)
-            .filter(|repo_id| repo_id.contains('/') && !repo_id.is_empty())
-    }
-
-    fn is_tar_gz_url(url: &str) -> bool {
-        let path = url.split('?').next().unwrap_or(url);
-        path.ends_with(".tar.gz")
-    }
-
-    fn catalog_progress_total_bytes(model_info: &ModelInfo) -> u64 {
-        model_info.size_mb.saturating_mul(1024 * 1024)
-    }
-
-    fn download_progress_percentage(
-        downloaded: u64,
-        total: u64,
-        has_exact_total: bool,
-        complete: bool,
-    ) -> f64 {
-        if complete {
-            return 100.0;
-        }
-
-        if total == 0 {
-            return 0.0;
-        }
-
-        let percentage = (downloaded as f64 / total as f64) * 100.0;
-        if has_exact_total {
-            percentage.clamp(0.0, 100.0)
-        } else {
-            percentage.clamp(0.0, 99.0)
-        }
-    }
-
-    fn emit_model_download_progress(&self, progress: &DownloadProgress) {
-        crate::artifact_download::emit_artifact_progress(
-            &self.app_handle,
-            crate::artifact_download::progress(
-                "stt",
-                &progress.model_id,
-                "downloading",
-                None,
-                None,
-                None,
-                progress.downloaded,
-                progress.total,
-                None,
-            ),
-        );
-        let _ = self.app_handle.emit("model-download-progress", progress);
-    }
-
-    fn collect_files_recursive(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in fs::read_dir(root)? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                Self::collect_files_recursive(&path, files)?;
-            } else {
-                files.push(path);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn copy_path_if_missing(source: &Path, destination: &Path) -> Result<()> {
-        if !source.exists() || destination.exists() {
-            return Ok(());
-        }
-
-        if source.is_file() {
-            if let Some(parent) = destination.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(source, destination)?;
-            return Ok(());
-        }
-
-        fs::create_dir_all(destination)?;
-        for entry in fs::read_dir(source)? {
-            let entry = entry?;
-            Self::copy_path_if_missing(&entry.path(), &destination.join(entry.file_name()))?;
-        }
-
-        Ok(())
-    }
-
-    fn verify_optional_sha256(path: &Path, expected_sha256: Option<&str>) -> Result<()> {
-        let Some(expected_sha256) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) else {
-            return Ok(());
-        };
-
-        let mut file = File::open(path)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0_u8; 64 * 1024];
-
-        loop {
-            let bytes_read = file.read(&mut buffer)?;
-            if bytes_read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..bytes_read]);
-        }
-
-        let actual_sha256 = hex::encode(hasher.finalize());
-        if actual_sha256.eq_ignore_ascii_case(expected_sha256) {
-            Ok(())
-        } else {
-            Err(anyhow::anyhow!(
-                "SHA-256 mismatch for downloaded model: expected {}, got {}",
-                expected_sha256,
-                actual_sha256
-            ))
-        }
-    }
-
-    fn set_model_downloading(&self, model_id: &str, is_downloading: bool) {
-        let mut models = self
-            .available_models
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(model) = models.get_mut(model_id) {
-            model.is_downloading = is_downloading;
-        }
-    }
-
-    fn clear_download_cancel_flag(&self, model_id: &str) {
-        let mut flags = self.cancel_flags.lock().unwrap_or_else(|e| e.into_inner());
-        flags.remove(model_id);
-    }
-
-    fn remove_extracting_model(&self, model_id: &str) {
-        let mut extracting = self
-            .extracting_models
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        extracting.remove(model_id);
-    }
-
-    fn migrate_local_mlx_stt_assets(app_handle: &AppHandle, models_dir: &Path) -> Result<()> {
-        let Some(home) = dirs::home_dir() else {
-            return Ok(());
-        };
-
-        let asset_names = [
-            "Voxtral-Mini-3B-2507-bf16",
-            "Voxtral-Mini-4B-Realtime-2602-4bit",
-        ];
-        let tts_store_dir = crate::storage_paths::tts_model_store_dir(app_handle)
-            .map_err(|err| anyhow::anyhow!("Failed to resolve TTS store dir: {err}"))?;
-        let stt_mlx_dir = models_dir.join("MLX").join("mlx-community");
-
-        for asset_name in asset_names {
-            let destination = stt_mlx_dir.join(asset_name);
-            let candidate_sources = [
-                tts_store_dir
-                    .join("MLX")
-                    .join("mlx-community")
-                    .join(asset_name),
-                home.join("Apps")
-                    .join("Models")
-                    .join("MLX")
-                    .join("mlx-community")
-                    .join(asset_name),
-            ];
-
-            for source in candidate_sources {
-                if source.exists() {
-                    Self::copy_path_if_missing(&source, &destination)?;
-                    break;
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    fn normalize_extracted_model_layout(model_id: &str, final_model_path: &Path) -> Result<()> {
-        if model_id != "gigaam-v3-e2e-ctc" {
-            return Ok(());
-        }
-
-        let expected = final_model_path.join("model.onnx");
-        let mirrored = final_model_path.join("v3_e2e_ctc.int8.onnx");
-        if !expected.exists() && mirrored.exists() {
-            if let Err(err) = fs::hard_link(&mirrored, &expected) {
-                warn!(
-                    "Failed to hard-link GigaAM model alias, copying instead: {}",
-                    err
-                );
-                fs::copy(&mirrored, &expected)?;
-            }
-        }
-
-        let vocab = final_model_path.join("vocab.txt");
-        if !vocab.exists() {
-            let mirrored_vocab = final_model_path.join("v3_e2e_ctc_vocab.txt");
-            if mirrored_vocab.exists() {
-                fs::copy(&mirrored_vocab, &vocab)?;
-            }
-        }
-
-        Ok(())
-    }
-
-    pub fn new(app_handle: &AppHandle) -> Result<Self> {
-        // Create models directory in app data
-        let models_dir = crate::storage_paths::stt_models_dir(app_handle)
-            .map_err(|e| anyhow::anyhow!("Failed to get STT model dir: {}", e))?;
-
-        if !models_dir.exists() {
-            fs::create_dir_all(&models_dir)?;
-        }
-
-        if let Err(error) = Self::migrate_local_mlx_stt_assets(app_handle, &models_dir) {
-            log::warn!("Failed to migrate local MLX STT assets during startup: {error:#}");
-        }
-
+    pub(crate) fn catalog() -> HashMap<String, ModelInfo> {
         let mut available_models = HashMap::new();
 
         // Whisper supported languages (99 languages from tokenizer)
@@ -432,7 +206,6 @@ impl ModelManager {
                 size_mb: 0,
                 is_downloaded: apple_speech_available,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::AppleSpeech,
                 accuracy_score: 0.78,
@@ -442,6 +215,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -459,7 +233,6 @@ impl ModelManager {
                 size_mb: 0,
                 is_downloaded: apple_speech_available,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::AppleSpeechStreaming,
                 accuracy_score: 0.76,
@@ -469,6 +242,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -485,7 +259,6 @@ impl ModelManager {
                 size_mb: 75,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.45,
@@ -495,6 +268,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -510,7 +284,6 @@ impl ModelManager {
                 size_mb: 75,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.47,
@@ -520,6 +293,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -535,7 +309,6 @@ impl ModelManager {
                 size_mb: 142,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.52,
@@ -545,6 +318,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -560,7 +334,6 @@ impl ModelManager {
                 size_mb: 142,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.55,
@@ -570,6 +343,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -585,7 +359,6 @@ impl ModelManager {
                 size_mb: 487,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.60,
@@ -595,6 +368,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -611,7 +385,6 @@ impl ModelManager {
                 size_mb: 487,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.64,
@@ -621,6 +394,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -637,7 +411,6 @@ impl ModelManager {
                 size_mb: 1500, // Approximate size
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.75,
@@ -647,6 +420,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -662,7 +436,6 @@ impl ModelManager {
                 size_mb: 1500,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.78,
@@ -672,6 +445,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -690,7 +464,6 @@ impl ModelManager {
                 size_mb: 469,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.74,
@@ -700,6 +473,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -719,7 +493,6 @@ impl ModelManager {
                 size_mb: 1600, // Approximate size
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.80,
@@ -729,6 +502,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -744,7 +518,6 @@ impl ModelManager {
                 size_mb: 1100, // Approximate size
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.85,
@@ -754,6 +527,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -774,7 +548,6 @@ impl ModelManager {
                 size_mb: 1080,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.85,
@@ -784,6 +557,7 @@ impl ModelManager {
                 supported_languages: whisper_languages.clone(),
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -804,7 +578,6 @@ impl ModelManager {
                 size_mb: 473, // Approximate size for int8 quantized model
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::Parakeet,
                 accuracy_score: 0.85,
@@ -814,6 +587,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -843,7 +617,6 @@ impl ModelManager {
                 size_mb: 478, // Approximate size for int8 quantized model
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::Parakeet,
                 accuracy_score: 0.80,
@@ -853,6 +626,7 @@ impl ModelManager {
                 supported_languages: parakeet_v3_languages,
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -872,7 +646,6 @@ impl ModelManager {
                 size_mb: 58,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::Moonshine,
                 accuracy_score: 0.70,
@@ -882,6 +655,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -898,10 +672,9 @@ impl ModelManager {
                 sha256: Some(
                     "1ccd0e672a664acd268b100342c997bc680de71354474a489fe6ebf28a770760".to_string(),
                 ),
-                size_mb: 31,
+                size_mb: 113, // Verified seven-file FP32/ORT payload: 118,014,636 bytes.
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::MoonshineStreaming,
                 accuracy_score: 0.55,
@@ -911,6 +684,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -930,7 +704,6 @@ impl ModelManager {
                 size_mb: 100,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::MoonshineStreaming,
                 accuracy_score: 0.65,
@@ -940,6 +713,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -959,7 +733,6 @@ impl ModelManager {
                 size_mb: 192,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::MoonshineStreaming,
                 accuracy_score: 0.75,
@@ -969,6 +742,7 @@ impl ModelManager {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -996,7 +770,6 @@ impl ModelManager {
                 size_mb: 160,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::SenseVoice,
                 accuracy_score: 0.65,
@@ -1006,6 +779,7 @@ impl ModelManager {
                 supported_languages: sense_voice_languages,
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -1028,7 +802,6 @@ impl ModelManager {
                 size_mb: 225,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: true,
                 engine_type: EngineType::GigaAM,
                 accuracy_score: 0.85,
@@ -1038,6 +811,7 @@ impl ModelManager {
                 supported_languages: gigaam_languages,
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 
@@ -1059,7 +833,6 @@ impl ModelManager {
                     size_mb: 3200,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::MlxAudioStt,
                     accuracy_score: 0.90,
@@ -1069,6 +842,7 @@ impl ModelManager {
                     supported_languages: whisper_languages.clone(),
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
 
@@ -1084,7 +858,6 @@ impl ModelManager {
                     size_mb: 3000,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::MlxAudioStt,
                     accuracy_score: 0.84,
@@ -1094,6 +867,7 @@ impl ModelManager {
                     supported_languages: vec!["en".to_string()],
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
 
@@ -1111,7 +885,6 @@ impl ModelManager {
                     size_mb: 2000,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::MlxAudioStt,
                     accuracy_score: 0.90,
@@ -1127,6 +900,7 @@ impl ModelManager {
                     ],
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
 
@@ -1143,7 +917,6 @@ impl ModelManager {
                     size_mb: 1300,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::MlxAudioStt,
                     accuracy_score: 0.88,
@@ -1179,6 +952,7 @@ impl ModelManager {
                     ],
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
 
@@ -1198,7 +972,6 @@ impl ModelManager {
                     size_mb: 6000,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::MlxAudioStt,
                     accuracy_score: 0.90,
@@ -1217,6 +990,7 @@ impl ModelManager {
                     ],
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
 
@@ -1237,7 +1011,6 @@ impl ModelManager {
                     size_mb: 3000,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::MlxAudioStt,
                     accuracy_score: 0.92,
@@ -1261,6 +1034,7 @@ impl ModelManager {
                     ],
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
 
@@ -1285,7 +1059,6 @@ impl ModelManager {
                             size_mb,
                             is_downloaded: false,
                             is_downloading: false,
-                            partial_size: 0,
                             is_directory: true,
                             engine_type: EngineType::MlxAudioStt,
                             accuracy_score,
@@ -1298,6 +1071,7 @@ impl ModelManager {
                                 .collect(),
                             is_custom: false,
                             storage_location: None,
+                            resolved_artifact: None,
                         },
                     );
                 };
@@ -1427,7 +1201,6 @@ impl ModelManager {
                             size_mb,
                             is_downloaded: false,
                             is_downloading: false,
-                            partial_size: 0,
                             is_directory: true,
                             engine_type: EngineType::GemmaAudioStt,
                             accuracy_score,
@@ -1437,6 +1210,7 @@ impl ModelManager {
                             supported_languages: vec!["mul".to_string()],
                             is_custom: false,
                             storage_location: None,
+                            resolved_artifact: None,
                         },
                     );
                 };
@@ -1486,7 +1260,6 @@ impl ModelManager {
                     size_mb: 5100,
                     is_downloaded: false,
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: true,
                     engine_type: EngineType::HiggsAudioStt,
                     accuracy_score: 0.82,
@@ -1496,13 +1269,20 @@ impl ModelManager {
                     supported_languages: vec!["en".to_string()],
                     is_custom: false,
                     storage_location: None,
+                    resolved_artifact: None,
                 },
             );
         }
 
+        available_models
+    }
+
+    pub(crate) fn catalog_with_imports(models_dir: &Path) -> HashMap<String, ModelInfo> {
+        let mut available_models = Self::catalog();
+
         // Auto-discover custom Whisper models (.bin files) in the models directory
         if let Err(e) = Self::discover_custom_whisper_models(
-            &models_dir,
+            models_dir,
             &mut available_models,
             ModelStorageLocation::Local,
         ) {
@@ -1523,20 +1303,26 @@ impl ModelManager {
             }
         }
 
+        available_models
+    }
+
+    pub fn new(app_handle: &AppHandle) -> Result<Self> {
+        // Create models directory in app data
+        let models_dir = crate::storage_paths::stt_models_dir(app_handle)
+            .map_err(|e| anyhow::anyhow!("Failed to get STT model dir: {}", e))?;
+
+        if !models_dir.exists() {
+            fs::create_dir_all(&models_dir)?;
+        }
+
+        let available_models = Self::catalog_with_imports(&models_dir);
+
         let manager = Self {
             app_handle: app_handle.clone(),
             models_dir,
             available_models: Mutex::new(available_models),
-            cancel_flags: Arc::new(Mutex::new(HashMap::new())),
-            extracting_models: Arc::new(Mutex::new(HashSet::new())),
+            availability_revision: AtomicU64::new(0),
         };
-
-        // Migrate any bundled models to the user directory when possible. A
-        // failed convenience copy should not prevent the app from opening; the
-        // normal download/import flows can still recover from it.
-        if let Err(error) = manager.migrate_bundled_models() {
-            warn!("Failed to migrate bundled STT models during startup: {error:#}");
-        }
 
         // Check which models are already downloaded
         manager.update_download_status()?;
@@ -1567,12 +1353,20 @@ impl ModelManager {
         models.get(model_id).cloned()
     }
 
-    #[cfg(not(feature = "ci-mock-transcription"))]
-    fn resolve_model_artifact(&self, filename: &str) -> Option<(PathBuf, ModelStorageLocation)> {
-        external_model_storage::resolve_existing(&self.models_dir.join(filename))
+    /// Immutable routing metadata for the execution owner, captured at startup.
+    /// This does not scan artifacts or refresh installation status. Later custom
+    /// model imports are native Whisper and use the native resource by default.
+    pub(crate) fn cached_engine_types(&self) -> HashMap<String, EngineType> {
+        self.available_models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, model)| (id.clone(), model.engine_type.clone()))
+            .collect()
     }
 
     pub fn refresh_external_storage_availability(&self) -> Result<()> {
+        self.invalidate_availability();
         let mut models = self
             .available_models
             .lock()
@@ -1658,158 +1452,94 @@ impl ModelManager {
         })
     }
 
-    fn migrate_bundled_models(&self) -> Result<()> {
-        // Check for bundled models and copy them to user directory
-        let bundled_models = ["ggml-small.bin"]; // Add other bundled models here if any
-
-        for filename in &bundled_models {
-            let bundled_path = crate::portable::resolve_resource(
-                &self.app_handle,
-                &format!("resources/models/{}", filename),
-            );
-
-            if let Ok(bundled_path) = bundled_path {
-                if bundled_path.exists() {
-                    let user_path = self.models_dir.join(filename);
-
-                    // Only copy if user doesn't already have the model
-                    if !user_path.exists() {
-                        info!("Migrating bundled model {} to user directory", filename);
-                        fs::copy(&bundled_path, &user_path)?;
-                        info!("Successfully migrated {}", filename);
-                    }
-                }
-            }
-        }
-
-        Ok(())
+    fn invalidate_availability(&self) {
+        let _models = self
+            .available_models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.availability_revision.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn update_download_status(&self) -> Result<()> {
-        let active_downloads: HashSet<String> = {
-            let flags = self.cancel_flags.lock().unwrap_or_else(|e| e.into_inner());
-            flags
-                .iter()
-                .filter(|(_, flag)| !flag.load(Ordering::Relaxed))
-                .map(|(model_id, _)| model_id.clone())
-                .collect()
-        };
-
+    fn finish_model_job(&self, model_id: &str, job: artifact_download::DownloadJob) {
         let mut models = self
             .available_models
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        // Release admission and publish idle under the existing metadata lock.
+        // A newly admitted job publishes busy after this lock is released.
+        drop(job);
+        self.availability_revision.fetch_add(1, Ordering::Relaxed);
+        if let Some(model) = models.get_mut(model_id) {
+            model.is_downloading = false;
+        }
+    }
 
-        for model in models.values_mut() {
-            if matches!(
+    fn update_download_status(&self) -> Result<()> {
+        // Filesystem inspection is preparation work. Resolve outside the metadata
+        // lock so recording/inference only clones the cached path below.
+        let (revision, snapshot) = {
+            let models = self
+                .available_models
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            (
+                self.availability_revision.load(Ordering::Relaxed),
+                models.values().cloned().collect::<Vec<_>>(),
+            )
+        };
+        let mut statuses = Vec::with_capacity(snapshot.len());
+        for model in snapshot {
+            let system = matches!(
                 model.engine_type,
                 EngineType::AppleSpeech | EngineType::AppleSpeechStreaming
-            ) && model.url.is_none()
-                && model.size_mb == 0
-            {
-                model.is_downloaded =
-                    crate::apple_intelligence::check_apple_speech_analyzer_availability();
-                model.is_downloading = active_downloads.contains(&model.id);
-                model.partial_size = 0;
-                model.storage_location = None;
-                continue;
-            }
-
-            if engine_uses_remote_runtime(&model.engine_type) {
-                let resolved = external_model_storage::resolve_existing(
-                    &self.models_dir.join(&model.filename),
-                );
-                let shared_dir = crate::shared_model_assets::installed_shared_model_dir(
-                    &self.app_handle,
-                    &model.id,
-                )
-                .ok()
-                .flatten();
-                if let Some((_, location)) = resolved {
-                    model.is_downloaded = true;
-                    model.storage_location = Some(location);
-                } else if let Some(shared_path) = shared_dir {
-                    model.is_downloaded = true;
-                    model.storage_location = external_model_storage::location_of_path(
-                        &shared_path,
-                        external_model_storage::cached_local_root().as_deref(),
-                        external_model_storage::cached_external_root().as_deref(),
-                    )
-                    .or(Some(ModelStorageLocation::Local));
-                } else if model.url.is_none() && model.size_mb == 0 {
-                    model.is_downloaded = true;
-                    model.storage_location = None;
-                } else {
-                    model.is_downloaded = false;
-                    model.storage_location = None;
-                }
-                model.is_downloading = active_downloads.contains(&model.id);
-                model.partial_size = 0;
-                continue;
-            }
-
-            if model.is_directory {
-                // For directory-based models, check if the directory exists
-                let partial_path = self.models_dir.join(format!("{}.partial", model.filename));
-                let extracting_path = self
-                    .models_dir
-                    .join(format!("{}.extracting", model.filename));
-
-                // Clean up any leftover .extracting directories from interrupted extractions
-                // But only if this model is NOT currently being extracted
-                let is_currently_extracting = {
-                    let extracting = self
-                        .extracting_models
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    extracting.contains(&model.id)
-                };
-                if extracting_path.exists() && !is_currently_extracting {
-                    warn!("Cleaning up interrupted extraction for model: {}", model.id);
-                    let _ = fs::remove_dir_all(&extracting_path);
-                }
-
-                if let Some((_, location)) =
-                    external_model_storage::resolve_existing(&self.models_dir.join(&model.filename))
-                {
-                    model.is_downloaded = true;
-                    model.storage_location = Some(location);
-                } else {
-                    model.is_downloaded = false;
-                    model.storage_location = None;
-                }
-                model.is_downloading = active_downloads.contains(&model.id);
-
-                // Get partial file size if it exists (for the .tar.gz being downloaded)
-                if partial_path.exists() {
-                    model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
-                } else {
-                    model.partial_size = 0;
-                }
+            );
+            let resolved = if system {
+                None
             } else {
-                // For file-based models (existing logic)
-                let partial_path = self.models_dir.join(format!("{}.partial", model.filename));
-
-                if let Some((_, location)) =
-                    external_model_storage::resolve_existing(&self.models_dir.join(&model.filename))
-                {
-                    model.is_downloaded = true;
-                    model.storage_location = Some(location);
-                } else {
-                    model.is_downloaded = false;
-                    model.storage_location = None;
-                }
-                model.is_downloading = active_downloads.contains(&model.id);
-
-                // Get partial file size if it exists
-                if partial_path.exists() {
-                    model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
-                } else {
-                    model.partial_size = 0;
-                }
+                installation::resolved(&self.models_dir, &model).or_else(|| {
+                    crate::shared_model_assets::installed_shared_model_dir(
+                        &self.app_handle,
+                        &model.id,
+                    )
+                    .ok()
+                    .flatten()
+                })
+            };
+            let installed = if system {
+                crate::apple_intelligence::check_apple_speech_analyzer_availability()
+            } else {
+                resolved.is_some()
+                    || (engine_uses_remote_runtime(&model.engine_type)
+                        && model.url.is_none()
+                        && model.size_mb == 0)
+            };
+            let location = resolved.as_deref().and_then(|path| {
+                external_model_storage::location_of_path(
+                    path,
+                    external_model_storage::cached_local_root().as_deref(),
+                    external_model_storage::cached_external_root().as_deref(),
+                )
+            });
+            statuses.push((model.id, installed, resolved, location));
+        }
+        let active: HashSet<_> = artifact_download::active_download_jobs("stt")
+            .into_iter()
+            .collect();
+        let mut models = self
+            .available_models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.availability_revision.load(Ordering::Relaxed) != revision {
+            return Ok(());
+        }
+        for (id, installed, resolved, location) in statuses {
+            if let Some(model) = models.get_mut(&id) {
+                model.is_downloaded = installed;
+                model.resolved_artifact = resolved;
+                model.storage_location = location;
+                model.is_downloading = active.contains(&id);
             }
         }
-
         Ok(())
     }
 
@@ -1974,7 +1704,6 @@ impl ModelManager {
                     size_mb,
                     is_downloaded: true, // Already present on disk
                     is_downloading: false,
-                    partial_size: 0,
                     is_directory: false,
                     engine_type: EngineType::Whisper,
                     accuracy_score: 0.0, // Sentinel: UI hides score bars when both are 0
@@ -1984,848 +1713,174 @@ impl ModelManager {
                     supported_languages: vec![],
                     is_custom: true,
                     storage_location: Some(storage_location),
+                    resolved_artifact: None,
                 },
             );
         }
 
-        Ok(())
-    }
-
-    async fn download_hf_snapshot_model(
-        &self,
-        model_id: &str,
-        model_info: &ModelInfo,
-        repo_id: &str,
-    ) -> Result<()> {
-        struct SnapshotDownloadGuard<'a> {
-            manager: &'a ModelManager,
-            model_id: String,
-            active: bool,
-        }
-
-        impl SnapshotDownloadGuard<'_> {
-            fn disarm(&mut self) {
-                self.active = false;
-            }
-        }
-
-        impl Drop for SnapshotDownloadGuard<'_> {
-            fn drop(&mut self) {
-                if !self.active {
-                    return;
-                }
-
-                self.manager.set_model_downloading(&self.model_id, false);
-                self.manager.clear_download_cancel_flag(&self.model_id);
-            }
-        }
-
-        let model_path = self.models_dir.join(&model_info.filename);
-        if model_path.exists() {
-            self.update_download_status()?;
-            return Ok(());
-        }
-
-        let parent = model_path
-            .parent()
-            .ok_or_else(|| anyhow::anyhow!("Invalid model path: {}", model_path.display()))?;
-        fs::create_dir_all(parent)?;
-        // Leave any existing staging dir alone: download_hf_repo resumes
-        // per-file (HTTP Range) from it because resume_existing_staging is
-        // set below. Wiping it here forced every retry of a multi-GB
-        // snapshot (MLX/Gemma/Voxtral) to restart from byte zero, which on
-        // unstable connections could make those models impossible to finish.
-        let staging_path = parent.join(format!(".staging-{}", model_info.id));
-
-        {
-            let mut models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if let Some(model) = models.get_mut(model_id) {
-                model.is_downloading = true;
-            }
-        }
-
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        {
-            let mut flags = self.cancel_flags.lock().unwrap_or_else(|e| e.into_inner());
-            flags.insert(model_id.to_string(), Arc::clone(&cancel_flag));
-        }
-        let mut download_guard = SnapshotDownloadGuard {
-            manager: self,
-            model_id: model_id.to_string(),
-            active: true,
-        };
-
-        let bridge_app = self.app_handle.clone();
-        let bridge_model_id = model_id.to_string();
-        let progress = Arc::new(move |progress: ArtifactProgress| {
-            emit_artifact_progress(&bridge_app, progress.clone());
-            let _ = bridge_app.emit(
-                "model-download-progress",
-                &DownloadProgress {
-                    model_id: bridge_model_id.clone(),
-                    downloaded: progress.downloaded_bytes,
-                    total: progress.total_bytes,
-                    percentage: progress.percentage,
-                },
-            );
-        });
-
-        match crate::artifact_download::download_hf_repo(HfRepoDownloadOptions {
-            domain: "stt".to_string(),
-            artifact_id: model_id.to_string(),
-            repo_id: repo_id.to_string(),
-            staging_dir: staging_path.clone(),
-            final_dir: model_path.clone(),
-            token: crate::speech_analysis::hugging_face_token_for_runtime(),
-            gated: false,
-            resume_existing_staging: true,
-            cancel_flag: Some(Arc::clone(&cancel_flag)),
-            file_filter: None,
-            progress: Some(progress),
-        })
-        .await
-        {
-            Ok(_) => {}
-            Err(err) if crate::artifact_download::is_cancelled_error(&err) => {
-                info!("Hugging Face snapshot download cancelled for: {}", model_id);
-                return Ok(());
-            }
-            Err(err) => return Err(anyhow::anyhow!(err)),
-        }
-
-        // Validate shared snapshots before marking them installed. A partial
-        // final directory can otherwise look successful until the next status
-        // refresh, leaving Gemma/MLX catalog entries temporarily runnable.
-        if crate::shared_model_assets::is_shared_model_asset(model_id)
-            && !crate::shared_model_assets::shared_model_has_required_files(model_id, &model_path)
-        {
-            let _ = fs::remove_dir_all(&model_path);
-            return Err(anyhow::anyhow!(
-                "Downloaded {model_id} but the snapshot is missing required files; \
-                 removed the partial download so it can be retried."
-            ));
-        }
-
-        {
-            let mut models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if let Some(model) = models.get_mut(model_id) {
-                model.is_downloading = false;
-                model.is_downloaded = true;
-                model.partial_size = 0;
-            }
-        }
-
-        let _ = self.app_handle.emit("model-download-complete", model_id);
-        info!(
-            "Successfully downloaded Hugging Face snapshot {} to {:?}",
-            repo_id, model_path
-        );
-        self.clear_download_cancel_flag(model_id);
-        download_guard.disarm();
         Ok(())
     }
 
     pub async fn download_model(&self, model_id: &str) -> Result<()> {
-        struct DownloadStateGuard<'a> {
-            manager: &'a ModelManager,
-            model_id: String,
-            clear_extracting: bool,
-            active: bool,
-        }
-
-        impl DownloadStateGuard<'_> {
-            fn mark_extracting(&mut self) {
-                self.clear_extracting = true;
-            }
-
-            fn disarm(&mut self) {
-                self.active = false;
-            }
-        }
-
-        impl Drop for DownloadStateGuard<'_> {
-            fn drop(&mut self) {
-                if !self.active {
-                    return;
-                }
-
-                self.manager.set_model_downloading(&self.model_id, false);
-                self.manager.clear_download_cancel_flag(&self.model_id);
-                if self.clear_extracting {
-                    self.manager.remove_extracting_model(&self.model_id);
-                }
-            }
-        }
-
-        let model_info = {
-            let models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            models.get(model_id).cloned()
-        };
-
-        let model_info =
-            model_info.ok_or_else(|| anyhow::anyhow!("Model not found: {}", model_id))?;
-
-        let url = model_info
-            .url
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("No download URL for model"))?;
-
-        if let Some(repo_id) = Self::parse_hf_snapshot_url(&url) {
-            return self
-                .download_hf_snapshot_model(model_id, &model_info, repo_id)
-                .await;
-        }
-
-        let model_path = self.models_dir.join(&model_info.filename);
-        let partial_path = self
-            .models_dir
-            .join(format!("{}.partial", model_info.filename));
-
-        // Don't download if complete version already exists
-        if model_path.exists() {
-            // Clean up any partial file that might exist
-            if partial_path.exists() {
-                let _ = fs::remove_file(&partial_path);
-            }
-            self.update_download_status()?;
-            return Ok(());
-        }
-
-        // Check if we have a partial download to resume
-        let mut resume_from = if partial_path.exists() {
-            let size = partial_path.metadata()?.len();
-            info!("Resuming download of model {} from byte {}", model_id, size);
-            size
-        } else {
-            info!("Starting fresh download of model {} from {}", model_id, url);
-            0
-        };
-
-        // Mark as downloading
+        let model = self
+            .get_model_info(model_id)
+            .ok_or_else(|| anyhow::anyhow!("Model not found: {model_id}"))?;
+        let job =
+            artifact_download::begin_download_job("stt", model_id).map_err(anyhow::Error::msg)?;
+        self.invalidate_availability();
+        let flag = job.flag();
+        if let Some(model) = self
+            .available_models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(model_id)
         {
-            let mut models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if let Some(model) = models.get_mut(model_id) {
-                model.is_downloading = true;
+            model.is_downloading = true;
+        }
+        let app = self.app_handle.clone();
+        let id = model_id.to_string();
+        let progress = Arc::new(move |mut event: ArtifactProgress| {
+            // Only the owner emits completion, after status/path publication.
+            if event.phase == "complete" {
+                event.phase = "installing".into();
             }
-        }
-
-        // Create cancellation flag for this download
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        {
-            let mut flags = self.cancel_flags.lock().unwrap_or_else(|e| e.into_inner());
-            flags.insert(model_id.to_string(), cancel_flag.clone());
-        }
-        let mut download_guard = DownloadStateGuard {
-            manager: self,
-            model_id: model_id.to_string(),
-            clear_extracting: false,
-            active: true,
-        };
-
-        // Create HTTP client with range request for resuming
-        let client = reqwest::Client::new();
-        let mut response =
-            github_release::get_with_optional_github_auth(&client, &url, Some(resume_from))
-                .await
-                .map_err(anyhow::Error::msg)?;
-
-        // If we tried to resume but server returned 200 (not 206 Partial Content),
-        // the server doesn't support range requests. Delete partial file and restart
-        // fresh to avoid file corruption (appending full file to partial).
-        if resume_from > 0 && response.status() == reqwest::StatusCode::OK {
-            warn!(
-                "Server doesn't support range requests for model {}, restarting download",
-                model_id
-            );
-            drop(response);
-            let _ = fs::remove_file(&partial_path);
-
-            // Reset resume_from since we're starting fresh
-            resume_from = 0;
-
-            // Restart download without range header
-            response = github_release::get_with_optional_github_auth(&client, &url, None)
-                .await
-                .map_err(anyhow::Error::msg)?;
-        }
-
-        // Check for success or partial content status
-        if !response.status().is_success()
-            && response.status() != reqwest::StatusCode::PARTIAL_CONTENT
-        {
-            // Mark as not downloading on error
-            {
-                let mut models = self
-                    .available_models
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                if let Some(model) = models.get_mut(model_id) {
-                    model.is_downloading = false;
-                }
-            }
-            return Err(anyhow::anyhow!(
-                "Failed to download model: HTTP {}",
-                response.status()
-            ));
-        }
-
-        let response_total_size = if resume_from > 0 {
-            // For resumed downloads, add the resume point to content length
-            resume_from + response.content_length().unwrap_or(0)
-        } else {
-            response.content_length().unwrap_or(0)
-        };
-        let has_exact_total_size = response_total_size > 0;
-        let progress_total_size = if has_exact_total_size {
-            response_total_size
-        } else {
-            Self::catalog_progress_total_bytes(&model_info)
-        };
-
-        let mut downloaded = resume_from;
-        let mut stream = response.bytes_stream();
-
-        // Open file for appending if resuming, or create new if starting fresh
-        let mut file = if resume_from > 0 {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&partial_path)?
-        } else {
-            std::fs::File::create(&partial_path)?
-        };
-
-        // Emit initial progress
-        let initial_progress = DownloadProgress {
-            model_id: model_id.to_string(),
-            downloaded,
-            total: progress_total_size,
-            percentage: Self::download_progress_percentage(
-                downloaded,
-                progress_total_size,
-                has_exact_total_size,
-                false,
-            ),
-        };
-        self.emit_model_download_progress(&initial_progress);
-
-        // Throttle progress events to max 10/sec (100ms intervals)
-        let mut last_emit = Instant::now();
-        let throttle_duration = Duration::from_millis(100);
-
-        // Download with progress
-        while let Some(chunk) = stream.next().await {
-            // Check if download was cancelled
-            if cancel_flag.load(Ordering::Relaxed) {
-                // Close the file before returning
-                drop(file);
-                info!("Download cancelled for: {}", model_id);
-
-                // Update state to mark as not downloading
-                {
-                    let mut models = self
-                        .available_models
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    if let Some(model) = models.get_mut(model_id) {
-                        model.is_downloading = false;
-                    }
-                }
-
-                // Remove cancel flag
-                {
-                    let mut flags = self.cancel_flags.lock().unwrap_or_else(|e| e.into_inner());
-                    flags.remove(model_id);
-                }
-
-                // Keep partial file for resume functionality
-                return Ok(());
-            }
-
-            let chunk = chunk.inspect_err(|_| {
-                // Mark as not downloading on error
-                {
-                    let mut models = self
-                        .available_models
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    if let Some(model) = models.get_mut(model_id) {
-                        model.is_downloading = false;
-                    }
-                }
-            })?;
-
-            file.write_all(&chunk)?;
-            downloaded += chunk.len() as u64;
-
-            let percentage = Self::download_progress_percentage(
-                downloaded,
-                progress_total_size,
-                has_exact_total_size,
-                false,
-            );
-
-            // Emit progress event (throttled to avoid UI freeze)
-            if last_emit.elapsed() >= throttle_duration {
-                let progress = DownloadProgress {
-                    model_id: model_id.to_string(),
-                    downloaded,
-                    total: progress_total_size,
+            let percentage = event.percentage.min(99.0);
+            emit_artifact_progress(&app, event.clone());
+            let _ = app.emit(
+                "model-download-progress",
+                DownloadProgress {
+                    model_id: id.clone(),
+                    downloaded: event.downloaded_bytes,
+                    total: event.total_bytes,
                     percentage,
-                };
-                self.emit_model_download_progress(&progress);
-                last_emit = Instant::now();
-            }
-        }
-
-        // Emit final progress to ensure 100% is shown
-        let final_progress = DownloadProgress {
-            model_id: model_id.to_string(),
-            downloaded,
-            total: progress_total_size,
-            percentage: Self::download_progress_percentage(
-                downloaded,
-                progress_total_size,
-                has_exact_total_size,
-                true,
-            ),
-        };
-        self.emit_model_download_progress(&final_progress);
-
-        file.flush()?;
-        drop(file); // Ensure file is closed before moving
-
-        // Verify downloaded file size matches expected size
-        if response_total_size > 0 {
-            let actual_size = partial_path.metadata()?.len();
-            if actual_size != response_total_size {
-                // Download is incomplete/corrupted - delete partial and return error
-                let _ = fs::remove_file(&partial_path);
-                {
-                    let mut models = self
-                        .available_models
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    if let Some(model) = models.get_mut(model_id) {
-                        model.is_downloading = false;
-                    }
-                }
-                return Err(anyhow::anyhow!(
-                    "Download incomplete: expected {} bytes, got {} bytes",
-                    response_total_size,
-                    actual_size
-                ));
-            }
-        }
-
-        if let Err(error) =
-            Self::verify_optional_sha256(&partial_path, model_info.sha256.as_deref())
-        {
-            let _ = fs::remove_file(&partial_path);
-            {
-                let mut models = self
-                    .available_models
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                if let Some(model) = models.get_mut(model_id) {
-                    model.is_downloading = false;
-                }
-            }
-            return Err(error);
-        }
-
-        let is_archive_download = Self::is_tar_gz_url(&url);
-
-        // Handle extracted archives before falling back to plain file moves.
-        if model_info.is_directory || is_archive_download {
-            // Track that this model is being extracted
-            {
-                let mut extracting = self
-                    .extracting_models
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                extracting.insert(model_id.to_string());
-            }
-            download_guard.mark_extracting();
-
-            // Emit extraction started event
-            let _ = self.app_handle.emit("model-extraction-started", model_id);
-            info!("Extracting archive for model: {}", model_id);
-
-            // Use a temporary extraction directory to ensure atomic operations
-            let temp_extract_dir = self
-                .models_dir
-                .join(format!("{}.extracting", model_info.filename));
-            let final_model_path = self.models_dir.join(&model_info.filename);
-
-            // Clean up any previous incomplete extraction
-            if temp_extract_dir.exists() {
-                let _ = fs::remove_dir_all(&temp_extract_dir);
-            }
-
-            // Create temporary extraction directory
-            fs::create_dir_all(&temp_extract_dir)?;
-
-            // Open the downloaded tar.gz file
-            let tar_gz = File::open(&partial_path)?;
-            let tar = GzDecoder::new(tar_gz);
-            let mut archive = Archive::new(tar);
-
-            // Extract to the temporary directory first
-            archive.unpack(&temp_extract_dir).map_err(|e| {
-                let error_msg = format!("Failed to extract archive: {}", e);
-                // Clean up failed extraction
-                let _ = fs::remove_dir_all(&temp_extract_dir);
-                // Remove from extracting set
-                {
-                    let mut extracting = self
-                        .extracting_models
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    extracting.remove(model_id);
-                }
-                let _ = self.app_handle.emit(
-                    "model-extraction-failed",
-                    &serde_json::json!({
-                        "model_id": model_id,
-                        "error": error_msg
-                    }),
-                );
-                anyhow::anyhow!(error_msg)
-            })?;
-
-            let extraction_result: Result<()> = if model_info.is_directory {
-                // Find the actual extracted directory (archive might have a nested structure)
-                let extracted_dirs: Vec<_> = fs::read_dir(&temp_extract_dir)?
-                    .filter_map(|entry| entry.ok())
-                    .filter(|entry| entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false))
-                    .collect();
-
-                if extracted_dirs.len() == 1 {
-                    // Single directory extracted, move it to the final location
-                    let source_dir = extracted_dirs[0].path();
-                    if final_model_path.exists() {
-                        fs::remove_dir_all(&final_model_path)?;
-                    }
-                    fs::rename(&source_dir, &final_model_path)?;
-                    // Clean up temp directory
-                    let _ = fs::remove_dir_all(&temp_extract_dir);
-                } else {
-                    // Multiple items or no directories, rename the temp directory itself
-                    if final_model_path.exists() {
-                        fs::remove_dir_all(&final_model_path)?;
-                    }
-                    fs::rename(&temp_extract_dir, &final_model_path)?;
-                }
-
-                Ok(())
-            } else {
-                let mut extracted_files = Vec::new();
-                Self::collect_files_recursive(&temp_extract_dir, &mut extracted_files)?;
-
-                let source_file = extracted_files
-                    .iter()
-                    .find(|path| {
-                        path.file_name()
-                            .and_then(|name| name.to_str())
-                            .map(|name| name == model_info.filename)
-                            .unwrap_or(false)
-                    })
-                    .cloned()
-                    .or_else(|| {
-                        if extracted_files.len() == 1 {
-                            extracted_files.into_iter().next()
-                        } else {
-                            None
-                        }
-                    })
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "Archive for {} did not contain expected file {}",
-                            model_id,
-                            model_info.filename
-                        )
-                    })?;
-
-                if final_model_path.exists() {
-                    fs::remove_file(&final_model_path)?;
-                }
-                fs::rename(&source_file, &final_model_path)?;
-                let _ = fs::remove_dir_all(&temp_extract_dir);
-
-                Ok(())
-            };
-
-            if let Err(e) = extraction_result {
-                let error_msg = format!("Failed to finalize extracted model: {}", e);
-                let _ = fs::remove_dir_all(&temp_extract_dir);
-                {
-                    let mut extracting = self
-                        .extracting_models
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    extracting.remove(model_id);
-                }
-                let _ = self.app_handle.emit(
-                    "model-extraction-failed",
-                    &serde_json::json!({
-                        "model_id": model_id,
-                        "error": error_msg
-                    }),
-                );
-                return Err(e);
-            }
-
-            if let Err(e) = Self::normalize_extracted_model_layout(model_id, &final_model_path) {
-                let error_msg = format!("Failed to normalize extracted model layout: {}", e);
-                let _ = self.app_handle.emit(
-                    "model-extraction-failed",
-                    &serde_json::json!({
-                        "model_id": model_id,
-                        "error": error_msg
-                    }),
-                );
-                return Err(e);
-            }
-
-            info!("Successfully extracted archive for model: {}", model_id);
-            // Remove from extracting set
-            {
-                let mut extracting = self
-                    .extracting_models
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                extracting.remove(model_id);
-            }
-            // Emit extraction completed event
-            let _ = self.app_handle.emit("model-extraction-completed", model_id);
-
-            // Remove the downloaded tar.gz file
-            let _ = fs::remove_file(&partial_path);
+                },
+            );
+        });
+        let result = installation::install(
+            &self.models_dir,
+            model,
+            crate::speech_analysis::hugging_face_token_for_runtime(),
+            flag.clone(),
+            progress,
+        )
+        .await;
+        // A cancelled transfer remains admitted until every preparation worker
+        // has drained. Never clear admission in the cancellation acknowledgement.
+        self.invalidate_availability();
+        self.update_download_status()?;
+        let result = if job.close_for_completion() && result.is_ok() {
+            // Activation is durable and remains installed. The requested
+            // operation is cancelled, so its callers must not select/use it.
+            Err(artifact_download::DOWNLOAD_CANCELLED_MESSAGE.to_string())
         } else {
-            // Move partial file to final location for file-based models
-            fs::rename(&partial_path, &model_path)?;
-        }
-
-        // Update download status
-        {
-            let mut models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if let Some(model) = models.get_mut(model_id) {
-                model.is_downloading = false;
-                model.is_downloaded = true;
-                model.partial_size = 0;
-            }
-        }
-
-        // Remove cancel flag on successful completion
-        // Emit completion event
-        let _ = self.app_handle.emit("model-download-complete", model_id);
-
-        info!(
-            "Successfully downloaded model {} to {:?}",
-            model_id, model_path
+            result
+        };
+        let phase = match &result {
+            Ok(()) => "complete",
+            Err(error) if artifact_download::is_cancelled_error(error) => "cancelled",
+            Err(_) => "failed",
+        };
+        emit_artifact_progress(
+            &self.app_handle,
+            artifact_download::progress(
+                "stt",
+                model_id,
+                phase,
+                None,
+                None,
+                None,
+                0,
+                0,
+                result.as_ref().err().map(String::as_str),
+            ),
         );
-
-        self.set_model_downloading(model_id, false);
-        self.clear_download_cancel_flag(model_id);
-        if download_guard.clear_extracting {
-            self.remove_extracting_model(model_id);
+        match &result {
+            Ok(()) => {
+                let _ = self.app_handle.emit("model-download-complete", model_id);
+            }
+            Err(_) if phase == "cancelled" => {
+                let _ = self.app_handle.emit("model-download-cancelled", model_id);
+            }
+            Err(_) => {}
         }
-        download_guard.disarm();
-
-        Ok(())
+        self.finish_model_job(model_id, job);
+        result.map_err(anyhow::Error::msg)
     }
 
     pub fn delete_model(&self, model_id: &str) -> Result<()> {
-        debug!("ModelManager: delete_model called for: {}", model_id);
-
-        let model_info = {
-            let models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            models.get(model_id).cloned()
-        };
-
-        let model_info =
-            model_info.ok_or_else(|| anyhow::anyhow!("Model not found: {}", model_id))?;
-
-        debug!("ModelManager: Found model info: {:?}", model_info);
-
-        let model_path = self.models_dir.join(&model_info.filename);
-        let partial_path = self
-            .models_dir
-            .join(format!("{}.partial", model_info.filename));
-        debug!("ModelManager: Model path: {:?}", model_path);
-        debug!("ModelManager: Partial path: {:?}", partial_path);
-
-        let mut deleted_something = false;
-        let is_shared_model = crate::shared_model_assets::is_shared_model_asset(model_id);
-        let delete_targets = vec![model_path.clone()];
-
-        if model_info.is_directory {
-            if is_shared_model {
-                deleted_something |= crate::shared_model_assets::delete_shared_model_assets(
+        let model = self
+            .get_model_info(model_id)
+            .ok_or_else(|| anyhow::anyhow!("Model not found: {model_id}"))?;
+        if matches!(
+            model.engine_type,
+            EngineType::AppleSpeech | EngineType::AppleSpeechStreaming
+        ) {
+            return Err(anyhow::anyhow!("System speech models cannot be deleted."));
+        }
+        let job =
+            artifact_download::begin_mutation_job("stt", model_id).map_err(anyhow::Error::msg)?;
+        self.invalidate_availability();
+        let result = (|| -> Result<()> {
+            let mut deleted = false;
+            if crate::shared_model_assets::is_shared_model_asset(model_id) {
+                deleted |= crate::shared_model_assets::delete_shared_model_assets(
                     &self.app_handle,
                     model_id,
                 )
                 .map_err(anyhow::Error::msg)?;
             } else {
-                for target in &delete_targets {
-                    if target.exists() && target.is_dir() {
-                        info!("Deleting model directory at: {:?}", target);
-                        fs::remove_dir_all(target)?;
-                        info!("Model directory deleted successfully");
-                        deleted_something = true;
+                let mut targets =
+                    external_model_storage::expand_candidate(self.models_dir.join(&model.filename));
+                if !model.is_directory && !model.is_custom {
+                    targets.extend(external_model_storage::expand_candidate(
+                        installation::target(&self.models_dir, &model)
+                            .map_err(anyhow::Error::msg)?,
+                    ));
+                }
+                for target in targets {
+                    if target.is_dir() {
+                        fs::remove_dir_all(&target)?;
+                        deleted = true;
+                    } else if target.is_file() {
+                        fs::remove_file(&target)?;
+                        deleted = true;
                     }
                 }
             }
-        } else {
-            for target in &delete_targets {
-                if target.exists() {
-                    info!("Deleting model file at: {:?}", target);
-                    fs::remove_file(target)?;
-                    info!("Model file deleted successfully");
-                    deleted_something = true;
-                }
+            if !deleted {
+                return Err(anyhow::anyhow!("No model files found to delete."));
             }
-        }
-
-        // Delete partial file if it exists (same for both types)
-        if !is_shared_model && partial_path.exists() {
-            info!("Deleting partial file at: {:?}", partial_path);
-            fs::remove_file(&partial_path)?;
-            info!("Partial file deleted successfully");
-            deleted_something = true;
-        }
-
-        if !deleted_something {
-            return Err(anyhow::anyhow!("No model files found to delete"));
-        }
-
-        // Custom models should be removed from the list entirely since they
-        // have no download URL and can't be re-downloaded
-        if model_info.is_custom {
-            let mut models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            models.remove(model_id);
-            debug!("ModelManager: removed custom model from available models");
-        } else {
-            // Update download status (marks predefined models as not downloaded)
-            self.update_download_status()?;
-            debug!("ModelManager: download status updated");
-        }
-
-        // Emit event to notify UI
+            if model.is_custom {
+                self.available_models
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(model_id);
+            }
+            Ok(())
+        })();
+        // Refresh even after a partial filesystem failure. Never republish a
+        // removed file from an older concurrent status request.
+        self.invalidate_availability();
+        self.update_download_status()?;
+        let _ = self.app_handle.emit("model-state-changed", ());
+        self.finish_model_job(model_id, job);
+        result?;
         let _ = self.app_handle.emit("model-deleted", model_id);
-
         Ok(())
     }
 
     #[cfg(not(feature = "ci-mock-transcription"))]
     pub fn get_model_path(&self, model_id: &str) -> Result<PathBuf> {
-        let model_info = self
-            .get_model_info(model_id)
-            .ok_or_else(|| anyhow::anyhow!("Model not found: {}", model_id))?;
-
-        if !model_info.is_downloaded {
-            return Err(anyhow::anyhow!("Model not available: {}", model_id));
-        }
-
-        // Ensure we don't return partial files/directories
-        if model_info.is_downloading {
-            return Err(anyhow::anyhow!(
-                "Model is currently downloading: {}",
-                model_id
-            ));
-        }
-
-        let partial_path = self
-            .models_dir
-            .join(format!("{}.partial", &model_info.filename));
-
-        if model_info.is_directory {
-            if let Some((model_path, _)) = self.resolve_model_artifact(&model_info.filename) {
-                if model_path.is_dir() && !partial_path.exists() {
-                    return Ok(model_path);
-                }
-            }
-            if let Some(shared_path) =
-                crate::shared_model_assets::installed_shared_model_dir(&self.app_handle, model_id)
-                    .map_err(|err| anyhow::anyhow!(err))?
-            {
-                return Ok(shared_path);
-            }
-            Err(anyhow::anyhow!(
-                "Complete model directory not found: {}",
-                model_id
-            ))
-        } else if let Some((model_path, _)) = self.resolve_model_artifact(&model_info.filename) {
-            if !partial_path.exists() {
-                Ok(model_path)
-            } else {
-                Err(anyhow::anyhow!(
-                    "Complete model file not found: {}",
-                    model_id
-                ))
-            }
-        } else {
-            Err(anyhow::anyhow!(
-                "Complete model file not found: {}",
-                model_id
-            ))
-        }
+        self.available_models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(model_id)
+            .and_then(|model| model.resolved_artifact.clone())
+            .ok_or_else(|| anyhow::anyhow!("Complete model is not available: {model_id}"))
     }
 
     pub fn cancel_download(&self, model_id: &str) -> Result<()> {
-        debug!("ModelManager: cancel_download called for: {}", model_id);
-
-        // Set the cancellation flag to stop the download loop
-        {
-            let flags = self.cancel_flags.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(flag) = flags.get(model_id) {
-                flag.store(true, Ordering::Relaxed);
-                info!("Cancellation flag set for: {}", model_id);
-            } else {
-                warn!("No active download found for: {}", model_id);
-            }
-        }
-
-        // Update state immediately for UI responsiveness
-        {
-            let mut models = self
-                .available_models
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if let Some(model) = models.get_mut(model_id) {
-                model.is_downloading = false;
-            }
-        }
-
-        // Update download status to reflect current state
-        self.update_download_status()?;
-
-        // Emit cancellation event so all UI components can clear their state
-        let _ = self.app_handle.emit("model-download-cancelled", model_id);
-
-        info!("Download cancellation initiated for: {}", model_id);
+        artifact_download::cancel_download_job("stt", model_id);
         Ok(())
     }
 }
@@ -2833,66 +1888,8 @@ impl ModelManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use std::{fs::File, io::Write};
     use tempfile::TempDir;
-
-    fn test_model_info(size_mb: u64) -> ModelInfo {
-        ModelInfo {
-            id: "test-model".to_string(),
-            name: "Test Model".to_string(),
-            description: "Test".to_string(),
-            filename: "test-model.bin".to_string(),
-            url: Some("https://example.com/test-model.bin".to_string()),
-            sha256: None,
-            size_mb,
-            is_downloaded: false,
-            is_downloading: false,
-            partial_size: 0,
-            is_directory: false,
-            engine_type: EngineType::Whisper,
-            accuracy_score: 0.5,
-            speed_score: 0.5,
-            supports_translation: true,
-            is_recommended: false,
-            supported_languages: vec!["en".to_string()],
-            is_custom: false,
-            storage_location: None,
-        }
-    }
-
-    #[test]
-    fn uses_catalog_size_for_progress_when_http_total_is_missing() {
-        let model = test_model_info(225);
-
-        assert_eq!(
-            ModelManager::catalog_progress_total_bytes(&model),
-            225 * 1024 * 1024
-        );
-
-        let percentage = ModelManager::download_progress_percentage(
-            112 * 1024 * 1024,
-            225 * 1024 * 1024,
-            false,
-            false,
-        );
-
-        assert!(percentage > 49.0);
-        assert!(percentage < 50.0);
-    }
-
-    #[test]
-    fn approximate_progress_is_capped_until_completion() {
-        let total = 225 * 1024 * 1024;
-
-        assert_eq!(
-            ModelManager::download_progress_percentage(total + 1, total, false, false),
-            99.0
-        );
-        assert_eq!(
-            ModelManager::download_progress_percentage(total + 1, total, false, true),
-            100.0
-        );
-    }
 
     #[test]
     fn test_discover_custom_whisper_models() {
@@ -2926,7 +1923,6 @@ mod tests {
                 size_mb: 100,
                 is_downloaded: false,
                 is_downloading: false,
-                partial_size: 0,
                 is_directory: false,
                 engine_type: EngineType::Whisper,
                 accuracy_score: 0.5,
@@ -2936,6 +1932,7 @@ mod tests {
                 supported_languages: vec!["en".to_string()],
                 is_custom: false,
                 storage_location: None,
+                resolved_artifact: None,
             },
         );
 

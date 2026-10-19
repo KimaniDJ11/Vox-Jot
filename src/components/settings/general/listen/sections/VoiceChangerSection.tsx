@@ -1,10 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -23,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { commands } from "@/bindings";
+import { useVoiceSampleRecording } from "@/hooks/useVoiceSampleRecording";
 import { convertVoiceRecording, convertVoiceSample } from "@/lib/voiceChanger";
 import ModelListControls from "@/components/model-hub/ModelListControls";
 import { Button } from "@/components/ui/Button";
@@ -182,7 +177,13 @@ export const VoiceChangerSection: React.FC<{
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [tau, setTau] = useState(0.3);
   const [isConverting, setIsConverting] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
+  const {
+    phase: recordingPhase,
+    isActive: isRecording,
+    start: startRecording,
+    stop: stopRecording,
+    cancel: cancelRecording,
+  } = useVoiceSampleRecording();
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [modelSearchQuery, setModelSearchQuery] = useState("");
   const [modelProviderFilter, setModelProviderFilter] = useState("all");
@@ -207,7 +208,6 @@ export const VoiceChangerSection: React.FC<{
   >({});
   const [outputPath, setOutputPath] = useState<string | null>(null);
   const [outputUrl, setOutputUrl] = useState<string | null>(null);
-  const isRecordingRef = useRef(false);
 
   useEffect(() => {
     if (
@@ -297,10 +297,6 @@ export const VoiceChangerSection: React.FC<{
   }, [draftModelId, draftProviderId]);
 
   useEffect(() => {
-    isRecordingRef.current = isRecording;
-  }, [isRecording]);
-
-  useEffect(() => {
     if (!waitPhase || waitStartedAt === null) return;
     const updateElapsed = () => {
       setElapsedSeconds(
@@ -319,14 +315,6 @@ export const VoiceChangerSection: React.FC<{
       }
     };
   }, [outputUrl]);
-
-  useEffect(() => {
-    return () => {
-      if (isRecordingRef.current) {
-        void commands.convoStopAudioCapture();
-      }
-    };
-  }, []);
 
   const beginWait = useCallback((phase: WaitPhase, message: string) => {
     setWaitPhase(phase);
@@ -350,8 +338,15 @@ export const VoiceChangerSection: React.FC<{
   }, []);
 
   const applyConversionResult = useCallback(
-    async (result: Awaited<ReturnType<typeof convertVoiceSample>>) => {
+    async (
+      result: Awaited<ReturnType<typeof convertVoiceSample>>,
+      isCurrent?: () => boolean,
+    ) => {
       const nextUrl = await audioPathToBlobUrl(result.output_path);
+      if (isCurrent && !isCurrent()) {
+        URL.revokeObjectURL(nextUrl);
+        return;
+      }
       setSourcePath(result.source_path);
       setOutputPath(result.output_path);
       setOutputUrl((current) => {
@@ -471,16 +466,14 @@ export const VoiceChangerSection: React.FC<{
     try {
       clearOutput();
       setSourcePath("");
-      setStatus(
-        t("listen.voiceChanger.listening", {
-          defaultValue: "Listening. Tap stop when you are done speaking.",
-        }),
-      );
-      const result = await commands.convoStartAudioCapture();
-      if (result.status === "error") {
-        throw new Error(result.error);
+      setStatus(t("listen.voiceChanger.startingRecording"));
+      if (await startRecording()) {
+        setStatus(
+          t("listen.voiceChanger.listening", {
+            defaultValue: "Listening. Tap stop when you are done speaking.",
+          }),
+        );
       }
-      setIsRecording(true);
     } catch (error) {
       setStatus(
         errorToMessage(
@@ -497,13 +490,13 @@ export const VoiceChangerSection: React.FC<{
     isRecording,
     selectedProfileId,
     selectedVoiceChangerModel,
+    startRecording,
     t,
   ]);
 
   const stopMicCaptureAndConvert = useCallback(async () => {
-    if (!isRecording || isConverting) return;
+    if (!isRecording || recordingPhase === "stopping" || isConverting) return;
     const model = selectedVoiceChangerModel;
-    setIsRecording(false);
     setIsConverting(true);
     beginWait(
       "finalize",
@@ -511,12 +504,14 @@ export const VoiceChangerSection: React.FC<{
         defaultValue: "Finalizing microphone recording.",
       }),
     );
+    let sample: Awaited<ReturnType<typeof stopRecording>> = null;
     try {
-      const captureResult = await commands.convoStopAudioCapture();
-      if (captureResult.status === "error") {
-        throw new Error(captureResult.error);
+      sample = await stopRecording();
+      if (!sample) {
+        finishWait();
+        return;
       }
-      if (captureResult.data.length === 0) {
+      if (sample.wavBytes.length === 0) {
         throw new Error(
           t("listen.voiceChanger.noMicAudio", {
             defaultValue: "No microphone audio was captured.",
@@ -532,6 +527,7 @@ export const VoiceChangerSection: React.FC<{
         );
       }
       await ensureVoiceChangerModel();
+      if (!sample.isCurrent()) return;
       beginWait(
         "convert",
         t("listen.voiceChanger.converting", {
@@ -539,20 +535,22 @@ export const VoiceChangerSection: React.FC<{
         }),
       );
       const result = await convertVoiceRecording(
-        captureResult.data,
+        sample.wavBytes,
         selectedProfileId,
         tau,
         model.provider_id,
         model.id,
       );
+      if (!sample.isCurrent()) return;
       beginWait(
         "loadOutput",
         t("listen.voiceChanger.loadingOutput", {
           defaultValue: "Loading converted audio.",
         }),
       );
-      await applyConversionResult(result);
+      await applyConversionResult(result, sample.isCurrent);
     } catch (error) {
+      if (sample && !sample.isCurrent()) return;
       finishWait();
       setStatus(
         errorToMessage(
@@ -572,6 +570,8 @@ export const VoiceChangerSection: React.FC<{
     finishWait,
     isConverting,
     isRecording,
+    recordingPhase,
+    stopRecording,
     selectedProfileId,
     selectedVoiceChangerModel,
     t,
@@ -579,12 +579,23 @@ export const VoiceChangerSection: React.FC<{
   ]);
 
   const toggleMicCapture = useCallback(async () => {
+    if (recordingPhase === "starting") {
+      cancelRecording();
+      setStatus(null);
+      return;
+    }
     if (isRecording) {
       await stopMicCaptureAndConvert();
       return;
     }
     await startMicCapture();
-  }, [isRecording, startMicCapture, stopMicCaptureAndConvert]);
+  }, [
+    cancelRecording,
+    isRecording,
+    recordingPhase,
+    startMicCapture,
+    stopMicCaptureAndConvert,
+  ]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1336,7 +1347,9 @@ export const VoiceChangerSection: React.FC<{
               variant={isRecording ? "danger" : "primary-soft"}
               size="sm"
               onClick={() => void toggleMicCapture()}
-              disabled={!canRecord && !isRecording}
+              disabled={
+                recordingPhase === "stopping" || (!canRecord && !isRecording)
+              }
               className="inline-flex items-center gap-1.5"
             >
               {isRecording ? (
@@ -1344,13 +1357,15 @@ export const VoiceChangerSection: React.FC<{
               ) : (
                 <Mic className="h-3.5 w-3.5" />
               )}
-              {isRecording
-                ? t("listen.voiceChanger.stopAndConvert", {
-                    defaultValue: "Stop & Convert",
-                  })
-                : t("listen.voiceChanger.recordMic", {
-                    defaultValue: "Record Mic",
-                  })}
+              {recordingPhase === "starting"
+                ? t("common.cancel")
+                : isRecording
+                  ? t("listen.voiceChanger.stopAndConvert", {
+                      defaultValue: "Stop & Convert",
+                    })
+                  : t("listen.voiceChanger.recordMic", {
+                      defaultValue: "Record Mic",
+                    })}
             </Button>
             <Button
               type="button"
@@ -1519,15 +1534,12 @@ export const VoiceChangerSection: React.FC<{
             {outputUrl ? (
               <AudioPlayer
                 src={outputUrl}
-                onPlayRequest={async () => {
+                onPlayRequest={async (sessionId) => {
                   if (!outputPath) return;
-                  const result = await commands.playStoryAudio(outputPath);
-                  if (result.status === "error") {
-                    throw new Error(result.error);
-                  }
-                }}
-                onStopRequest={async () => {
-                  const result = await commands.stopStoryAudio();
+                  const result = await commands.playStoryAudio(
+                    outputPath,
+                    sessionId,
+                  );
                   if (result.status === "error") {
                     throw new Error(result.error);
                   }

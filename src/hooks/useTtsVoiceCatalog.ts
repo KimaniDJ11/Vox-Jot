@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { type VoiceInfo } from "@/bindings";
 import { useTauriEvent } from "@/hooks/useTauriEvent";
+import { useVoiceInventory } from "@/hooks/useVoiceInventory";
 import {
   getModelPlatformOverview,
   type CatalogModelDescriptor,
@@ -17,7 +17,6 @@ import {
 } from "@/components/settings/general/listen/createVoiceVoiceHub";
 import {
   defaultVoiceTuning,
-  getTtsVoicesForSelection,
   isDraftVoiceModelAvailable,
 } from "@/components/settings/general/listen/utils";
 
@@ -48,10 +47,6 @@ export function useTtsVoiceCatalog(): TtsVoiceCatalog {
   const [isLoadingPresets, setIsLoadingPresets] = useState(true);
   const [ttsModels, setTtsModels] = useState<CatalogModelDescriptor[]>([]);
   const [isLoadingModels, setIsLoadingModels] = useState(true);
-  const [voicesByModelKey, setVoicesByModelKey] = useState<
-    Map<string, VoiceInfo[]>
-  >(() => new Map());
-  const loadingVoiceKeysRef = useRef(new Set<string>());
 
   const refreshPresets = useCallback(async () => {
     setIsLoadingPresets(true);
@@ -100,36 +95,7 @@ export function useTtsVoiceCatalog(): TtsVoiceCatalog {
     () => ttsModels.filter(isDraftVoiceModelAvailable),
     [ttsModels],
   );
-
-  // Lazily load each available model's voices so they can populate the picker
-  // alongside saved presets.
-  useEffect(() => {
-    for (const model of availableModels) {
-      const key = `${model.provider_id}::${model.id}`;
-      if (voicesByModelKey.has(key) || loadingVoiceKeysRef.current.has(key)) {
-        continue;
-      }
-      loadingVoiceKeysRef.current.add(key);
-      void getTtsVoicesForSelection(model.provider_id, model.id)
-        .then((voices) => {
-          setVoicesByModelKey((current) => {
-            const next = new Map(current);
-            next.set(key, voices);
-            return next;
-          });
-        })
-        .catch(() => {
-          setVoicesByModelKey((current) => {
-            const next = new Map(current);
-            next.set(key, []);
-            return next;
-          });
-        })
-        .finally(() => {
-          loadingVoiceKeysRef.current.delete(key);
-        });
-    }
-  }, [availableModels, voicesByModelKey]);
+  const { voicesByModelKey } = useVoiceInventory(availableModels);
 
   const presetVoices = useMemo(
     () => buildCreateVoiceHubRows(availableModels, voicesByModelKey),

@@ -1785,69 +1785,14 @@
     "speed": "Hız"
   },
   "convo": {
-    "title": "Görüşme",
-    "selection": {
-      "label": "Seçim",
-      "title": "Seçim",
-      "emptyState": "Herhangi bir uygulamadaki metni vurgulayın ve ardından onun hakkında bir konuşma başlatın.",
-      "pastePrompt": "Veya tartışmak için aşağıdaki metni yapıştırın:",
-      "refreshSelection": "Seçimi Yenile",
-      "copyLastReply": "Son Yanıtı Kopyala",
-      "refreshFailed": "Şu anda bir seçim veya pano pasajı yakalanamadı.",
-      "copiedReply": "Son yanıtı kopyaladım.",
-      "starterPrompts": [
-        "Seçilen metni özetle",
-        "Daha net bir şekilde yeniden yazın",
-        "Eylem öğelerini dışarı çekin"
-      ]
-    },
     "settingsCoach": {
-      "label": "Ayarlar Koçu",
       "title": "Ayarlar Koçu",
-      "emptyState": "Vox Jot'nun özellikleri ve ayarları hakkında bana her şeyi sorun.",
-      "openFailed": "Bu ayarlar bölümü açılamadı.",
-      "starterPrompts": [
-        "Dikte gecikmesini azaltmama yardım et",
-        "İşlem sonrası kurulumu açıklama",
-        "Gizlilikle ilgili ayarları göster"
-      ],
       "description": "Bir Vox Jot ayarının nerede olduğunu sorun, önerilen panele doğrudan gidin.",
       "placeholder": "Bas-konuş özelliğini nasıl açarım?",
       "inputAriaLabel": "Ayarlar Koçu'na sor",
       "ask": "Sor",
       "asking": "Soruluyor...",
       "failed": "Ayarlar Koçu başarısız oldu."
-    },
-    "filesContext": {
-      "label": "Dosyalar ve İçerik",
-      "title": "Dosyalar ve İçerik",
-      "emptyState": "Metni yapıştırın, dosya ekleyin veya tartışılacak bir klasör seçin.",
-      "attachFiles": "Dosya Ekle",
-      "attachFolder": "Klasörü Ekle",
-      "pasteText": "Metni Yapıştır",
-      "cancel": "İptal",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "Ekli bağlamı özetleyin",
-        "Önemli ayrıntıları karşılaştırın",
-        "Bu bağlamdan bir yanıt taslağı hazırlayın"
-      ]
-    },
-    "common": {
-      "speakReplies": "Yanıtları Söyle",
-      "resetConversation": "Konuşmayı Sıfırla",
-      "typeMessage": "Bir mesaj yazın...",
-      "send": "Gönder",
-      "holdToSpeak": "Konuşmak için basılı tutun",
-      "recording": "Kaydediliyor...",
-      "thinking": "Düşünüyorum...",
-      "unavailable": "PersonaPlex görüşmesi Apple Silicon (M1 veya üstü) gerektirir.",
-      "helperNotRunning": "PersonaPlex yardımcı çalışmıyor. Ses sunucusunu 8765 numaralı bağlantı noktasından başlatın.",
-      "helperStarting": "PersonaPlex yardımcısı başlatılıyor...",
-      "helperStartFailed": "PersonaPlex ses yardımcısı başlatılamadı.",
-      "sendFailed": "Asistan bu mesaja yanıt veremedi.",
-      "audioCaptureFailed": "Ses yakalama başlatılamadı. Mikrofon izinlerini kontrol edin.",
-      "audioTurnFailed": "Ses dönüşü başarısız oldu. Tekrar deneyin veya bunun yerine yazın."
     }
   },
   "listen": {
@@ -1917,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "Mikrofon başlatılıyor…",
       "cloneProfiles": "Profilleri Klonla",
       "cloneProfilesDescription": "Yeniden kullanılabilir ses klonlama kaynak profilleri oluşturun, ardından hazır herhangi bir profili kayıtlı bir ses ön ayarına dönüştürün.",
       "refresh": "Yenile",
@@ -1958,6 +1904,7 @@
       "profiles": "Profiller"
     },
     "voiceChanger": {
+      "startingRecording": "Mikrofon başlatılıyor…",
       "title": "Ses Değiştirici",
       "downloadingOpenVoice": "OpenVoice'u çevrimdışı ses değiştirmeye hazırlama.",
       "preparing": "Çevrimdışı ses değiştirici hazırlanıyor.",
@@ -2060,6 +2007,8 @@
       "tunedVoice": "Ayarlı",
       "unavailableVoiceModel": "Model kullanılamıyor",
       "loadingVoices": "Kullanılabilir sesler yükleniyor...",
+      "voiceLoadFailed": "Bazi sesler yuklenemedi.",
+      "retryVoiceLoad": "Yeniden dene",
       "noVoiceSearchResults": "Bu filtrelerle eşleşen yüklü ses ön ayarı yok.",
       "tuning": "Ayarlama",
       "saveTunedVoice": "Ayarlanmış sesi kaydet",
@@ -2452,7 +2401,8 @@
         "playbackFailed": "Okuyucu oynatması başarısız oldu.",
         "copyFailed": "Belge metni kopyalanamadı.",
         "audioPrepareFailed": "Okuyucu sesi hazirlanamadi.",
-        "audioExportFailed": "Okuyucu sesi disa aktarilamadi."
+        "audioExportFailed": "Okuyucu sesi disa aktarilamadi.",
+        "removeFailed": "Belge kaldirilamadi."
       },
       "title": "Okuyucu",
       "description": "Belgeleri ice aktar, sesli okut ve yerel bir okuma kitapligi tut.",
@@ -2655,7 +2605,8 @@
       "empty": "Mevcut filtrelerle eşleşen OCR motoru yok.",
       "download": {
         "preparing": "İndirmeye hazırlanıyor…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "Model dosyaları içe aktarılıyor..."
       }
     },
     "tts": {
@@ -2687,7 +2638,8 @@
       "failed": "İndirme başarısız",
       "retry": "Tekrar dene",
       "dismiss": "Kapat",
-      "cancel": "İndirmeyi iptal et"
+      "cancel": "İndirmeyi iptal et",
+      "cancelling": "İndirme iptal ediliyor..."
     },
     "creativeAudio": {
       "title": "Yaratıcı ses",

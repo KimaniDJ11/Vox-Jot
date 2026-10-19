@@ -29,7 +29,6 @@ const createModel = (overrides: Partial<ModelInfo> = {}): ModelInfo =>
     size_mb: 466,
     is_downloaded: false,
     is_downloading: false,
-    partial_size: 0,
     is_directory: false,
     engine_type: "Whisper",
     accuracy_score: 0.8,

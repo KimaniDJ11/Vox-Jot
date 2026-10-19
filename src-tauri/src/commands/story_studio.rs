@@ -1,3 +1,4 @@
+use crate::background::run_background;
 use crate::commands::tts::preset_from_input;
 use crate::settings::{get_settings, AppSettings, TtsVoicePreset, TtsVoicePresetInput};
 use crate::tts::{SpeakRequest, TtsManager};
@@ -11,8 +12,7 @@ use sha2::{Digest, Sha256};
 use specta::Type;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
-use std::future::Future;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -483,46 +483,12 @@ struct StoryRenderQueueState {
 
 static STORY_RENDER_QUEUE: Lazy<Mutex<StoryRenderQueueState>> =
     Lazy::new(|| Mutex::new(StoryRenderQueueState::default()));
-static ACTIVE_STORY_PLAYBACK: Lazy<Mutex<Option<Arc<AtomicBool>>>> = Lazy::new(|| Mutex::new(None));
 static ACTIVE_STORY_SOUND_GENERATIONS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 static ACTIVE_CREATIVE_AUDIO_DOWNLOADS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 static CREATIVE_AUDIO_INSTALL_LOCK: Lazy<tokio::sync::Mutex<()>> =
     Lazy::new(|| tokio::sync::Mutex::new(()));
-const STORY_GENERATION_STACK_BYTES: usize = 64 * 1024 * 1024;
-const CREATIVE_AUDIO_COMMAND_STACK_BYTES: usize = 64 * 1024 * 1024;
-
-async fn run_creative_audio_command_on_stack<T, F, Fut>(
-    thread_name: &'static str,
-    task: F,
-) -> Result<T, String>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + 'static,
-{
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    thread::Builder::new()
-        .name(thread_name.to_string())
-        .stack_size(CREATIVE_AUDIO_COMMAND_STACK_BYTES)
-        .spawn(move || {
-            let result = (|| {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|err| {
-                        format!("Failed to start creative audio command runtime: {err}")
-                    })?;
-                runtime.block_on(task())
-            })();
-            let _ = tx.send(result);
-        })
-        .map_err(|err| format!("Failed to start creative audio command thread: {err}"))?;
-
-    rx.await
-        .map_err(|_| "Creative audio command thread stopped before returning data.".to_string())?
-}
 
 pub(crate) fn active_story_render_references_tts_model(
     settings: &AppSettings,
@@ -586,7 +552,7 @@ pub async fn render_story_audio(
 
     emit_story_render_queue_updated(&app);
     if should_start_worker {
-        spawn_story_render_worker_thread(app.clone());
+        spawn_story_render_worker(app.clone());
     }
 
     Ok(StoryRenderEnqueueResult {
@@ -599,8 +565,9 @@ pub async fn render_story_audio_now(
     app: AppHandle,
     request: StoryRenderRequest,
 ) -> Result<StoryRenderResult, String> {
-    let stop_flag = Arc::new(AtomicBool::new(false));
-    run_creative_audio_command_on_stack("http-api-story-render", move || async move {
+    let cancel_scope = crate::tts::TtsRenderCancellation::for_app(&app);
+    let stop_flag = cancel_scope.flag.clone();
+    run_background("http-api-story-render", move || async move {
         render_story_audio_inner(app, request, stop_flag).await
     })
     .await
@@ -615,6 +582,8 @@ pub fn cancel_story_render(app: AppHandle, render_id: String) -> Result<(), Stri
             .unwrap_or_else(|err| err.into_inner());
         cancel_story_render_locked(&mut queue, &render_id)
     };
+    app.state::<Arc<crate::audio_policy::AudioPolicy>>()
+        .request_observation();
     if changed {
         emit_story_render_queue_updated(&app);
     }
@@ -642,40 +611,18 @@ pub fn list_story_render_jobs() -> Result<Vec<StoryRenderJobSummary>, String> {
     Ok(story_render_job_summaries())
 }
 
-fn spawn_story_generation_thread(
-    app: AppHandle,
-    request: CreateSpeechAudioRequest,
-) -> Result<(), String> {
-    let thread_app = app.clone();
-    thread::Builder::new()
-        .name("create-speech-generate".to_string())
-        .stack_size(STORY_GENERATION_STACK_BYTES)
-        .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    warn!("Failed to start Create Speech runtime: {error}");
-                    emit_story_audio_updated(&thread_app);
-                    return;
-                }
-            };
-            if let Err(error) = runtime.block_on(generate_create_speech_audio_inner(
-                thread_app.clone(),
-                request,
-            )) {
-                warn!("Create Speech generation failed: {error}");
-                emit_story_audio_updated(&thread_app);
-            }
+fn spawn_story_generation(app: AppHandle, request: CreateSpeechAudioRequest) {
+    let event_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = run_background("create-speech-generate", move || async move {
+            generate_create_speech_audio_inner(app, request).await
         })
-        .map(|_| ())
-        .map_err(|error| {
-            warn!("Failed to start Create Speech generation thread: {error}");
-            emit_story_audio_updated(&app);
-            format!("Failed to start Create Speech generation thread: {error}")
-        })
+        .await
+        {
+            warn!("Create Speech generation failed: {error}");
+            emit_story_audio_updated(&event_app);
+        }
+    });
 }
 
 #[tauri::command]
@@ -713,7 +660,7 @@ pub async fn download_creative_audio_model(
     app: AppHandle,
     model_id: String,
 ) -> Result<CreativeAudioModelDescriptor, String> {
-    run_creative_audio_command_on_stack("download-creative-audio-model", move || async move {
+    run_background("download-creative-audio-model", move || async move {
         download_creative_audio_model_impl(&app, model_id).await
     })
     .await
@@ -924,7 +871,7 @@ pub async fn generate_story_sound(
 
 #[tauri::command]
 #[specta::specta]
-pub fn cancel_story_sound_generation(render_id: String) -> Result<(), String> {
+pub fn cancel_story_sound_generation(app: AppHandle, render_id: String) -> Result<(), String> {
     if let Some(stop_flag) = ACTIVE_STORY_SOUND_GENERATIONS
         .lock()
         .unwrap_or_else(|err| err.into_inner())
@@ -932,6 +879,8 @@ pub fn cancel_story_sound_generation(render_id: String) -> Result<(), String> {
     {
         stop_flag.store(true, Ordering::Relaxed);
     }
+    app.state::<Arc<crate::audio_policy::AudioPolicy>>()
+        .request_observation();
     Ok(())
 }
 
@@ -968,7 +917,7 @@ async fn generate_create_speech_audio_inner(
     let output_path = output_path_for_story(&app, &request.title)?;
     let rendered_groups = vec![rendered_files];
     let duration_result = assemble_story_wav(&rendered_groups, 0, &output_path, &stop_flag);
-    cleanup_file_groups(&rendered_groups);
+    drop(rendered_groups);
     let duration_ms = duration_result?;
 
     let output_path = output_path.to_string_lossy().to_string();
@@ -1620,15 +1569,11 @@ async fn ensure_stable_audio3_runtime_installed(
         CREATIVE_AUDIO_RUNTIME_HF_REPO_ID,
         STABLE_AUDIO3_RUNTIME_ARCHIVE,
         STABLE_AUDIO3_RUNTIME_CHECKSUM,
+        CreativeRuntimeValidation::StableAudio3,
         &runtime_dir,
         Arc::clone(&stop_flag),
     )
     .await?;
-    if !stable_audio3_runtime_ready(&runtime_dir) {
-        return Err("Stable Audio 3 runtime download completed, but the runtime entrypoint or Python environment is missing.".to_string());
-    }
-    ensure_executable(&runtime_dir.join("install.sh"));
-    ensure_executable(&runtime_dir.join("sa3"));
     Ok(())
 }
 
@@ -1654,18 +1599,19 @@ fn ace_step_entrypoint(runtime_dir: &Path) -> PathBuf {
     }
 }
 
+const ACE_STEP_MODEL_FILES: &[&str] = &[
+    "config.json",
+    "acestep-v15-turbo/config.json",
+    "acestep-v15-turbo/model.safetensors",
+    "acestep-5Hz-lm-1.7B/config.json",
+    "acestep-5Hz-lm-1.7B/model.safetensors",
+    "vae/config.json",
+    "vae/diffusion_pytorch_model.safetensors",
+];
 fn ace_step_model_ready(model_dir: &Path) -> bool {
-    [
-        "config.json",
-        "acestep-v15-turbo/config.json",
-        "acestep-v15-turbo/model.safetensors",
-        "acestep-5Hz-lm-1.7B/config.json",
-        "acestep-5Hz-lm-1.7B/model.safetensors",
-        "vae/config.json",
-        "vae/diffusion_pytorch_model.safetensors",
-    ]
-    .iter()
-    .all(|rel_path| model_dir.join(rel_path).exists())
+    ACE_STEP_MODEL_FILES
+        .iter()
+        .all(|path| model_dir.join(path).exists())
 }
 
 fn generic_creative_python_path(runtime_dir: &Path) -> PathBuf {
@@ -1751,7 +1697,7 @@ async fn ensure_hf_creative_runtime_installed(
 
 fn ensure_hf_creative_runtime_installed_blocking(
     app: &AppHandle,
-    stop_flag: &AtomicBool,
+    stop_flag: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     ensure_download_not_cancelled(stop_flag)?;
     let (platform_id, archive_name) = crate::tts::managed_speech_runtime_archive_for_app()
@@ -1778,7 +1724,7 @@ fn ensure_hf_creative_runtime_installed_blocking(
                 archive_path.display()
             ));
         }
-        crate::tts::extract_speech_runtime_archive_for_app(&archive_path, &install_dir)?;
+        crate::tts::install_bundled_speech_archive(&archive_path, &install_dir, stop_flag.clone())?;
         runtime_root = crate::tts::resolve_speech_runtime_root_for_app(&install_dir);
     }
 
@@ -1823,7 +1769,7 @@ fn ensure_hf_creative_runtime_installed_blocking(
                 target_script.display()
             )
         })?;
-        ensure_executable(&target_script);
+        crate::artifact_install::prepare_executable(&runtime_dir, &target_script)?;
     }
     Ok(())
 }
@@ -1844,14 +1790,11 @@ async fn ensure_ace_step_runtime_installed(
         CREATIVE_AUDIO_RUNTIME_HF_REPO_ID,
         ACE_STEP_RUNTIME_ARCHIVE,
         ACE_STEP_RUNTIME_CHECKSUM,
+        CreativeRuntimeValidation::AceStep,
         &runtime_dir,
         Arc::clone(&stop_flag),
     )
     .await?;
-    if !ace_step_runtime_ready(&runtime_dir) {
-        return Err("ACE-Step runtime download completed, but the runtime entrypoint or Python environment is missing.".to_string());
-    }
-    ensure_executable(&ace_step_entrypoint(&runtime_dir));
     Ok(())
 }
 
@@ -1875,20 +1818,11 @@ async fn ensure_generic_creative_runtime_installed(
         CREATIVE_AUDIO_RUNTIME_HF_REPO_ID,
         archive_name,
         checksum_name,
+        CreativeRuntimeValidation::Script(entrypoint.to_string()),
         runtime_dir,
         Arc::clone(&stop_flag),
     )
     .await?;
-    if !generic_creative_runtime_ready(runtime_dir, entrypoint) {
-        return Err(format!(
-            "{} runtime download completed, but the runtime entrypoint or Python environment is missing.",
-            model_id
-        ));
-    }
-    ensure_executable(&generic_creative_runtime_entrypoint(
-        runtime_dir,
-        entrypoint,
-    ));
     Ok(())
 }
 
@@ -1901,7 +1835,6 @@ async fn download_ace_step_model_snapshot(
     if ace_step_model_ready(&model_dir) {
         return Ok(());
     }
-    let staging_dir = model_dir.with_file_name(".staging-ace-step-1.5");
     let progress_app = app.clone();
     let progress_model_id = model_id.to_string();
     let progress = Arc::new(
@@ -1921,21 +1854,17 @@ async fn download_ace_step_model_snapshot(
         domain: "creative_audio".to_string(),
         artifact_id: model_id.to_string(),
         repo_id: ACE_STEP_15_HF_REPO_ID.to_string(),
-        staging_dir,
         final_dir: model_dir.clone(),
         token: crate::speech_analysis::hugging_face_token_for_runtime(),
-        gated: false,
-        resume_existing_staging: true,
+        validation: crate::artifact_download::HfValidation::RequiredFiles(
+            ACE_STEP_MODEL_FILES.iter().map(|p| p.to_string()).collect(),
+        ),
         cancel_flag: Some(stop_flag),
         file_filter: None,
         progress: Some(progress),
     })
     .await?;
-    if ace_step_model_ready(&model_dir) {
-        Ok(())
-    } else {
-        Err("ACE-Step model download completed, but required weights are missing.".to_string())
-    }
+    Ok(())
 }
 
 async fn download_hf_creative_model_snapshot(
@@ -1950,10 +1879,6 @@ async fn download_hf_creative_model_snapshot(
     }
 
     emit_creative_audio_download_progress(app, model_id, "downloading-weights", None, None);
-    let staging_dir = model_dir.with_file_name(format!(
-        ".staging-{}",
-        sanitize_creative_artifact_id(&format!("{model_id}-{}", spec.hf_repo_id))
-    ));
     let progress_app = app.clone();
     let progress_model_id = model_id.to_string();
     let progress = Arc::new(
@@ -1976,25 +1901,21 @@ async fn download_hf_creative_model_snapshot(
         domain: "creative_audio".to_string(),
         artifact_id: model_id.to_string(),
         repo_id: spec.hf_repo_id.to_string(),
-        staging_dir,
         final_dir: model_dir.clone(),
         token: crate::speech_analysis::hugging_face_token_for_runtime(),
-        gated: false,
-        resume_existing_staging: true,
+        validation: crate::artifact_download::HfValidation::RequiredFiles(
+            spec.required_model_files
+                .iter()
+                .map(|p| p.to_string())
+                .collect(),
+        ),
         cancel_flag: Some(stop_flag),
         file_filter: Some(file_filter),
         progress: Some(progress),
     })
     .await?;
 
-    if generic_creative_model_ready(&model_dir, spec.required_model_files) {
-        Ok(())
-    } else {
-        Err(format!(
-            "{} model download completed, but required files are missing.",
-            model_id
-        ))
-    }
+    Ok(())
 }
 
 async fn download_creative_model_snapshot(
@@ -2008,10 +1929,6 @@ async fn download_creative_model_snapshot(
     if generic_creative_model_ready(model_dir, required_files) {
         return Ok(());
     }
-    let staging_dir = model_dir.with_file_name(format!(
-        ".staging-{}",
-        sanitize_creative_artifact_id(&format!("{model_id}-{repo_id}"))
-    ));
     let progress_app = app.clone();
     let progress_model_id = model_id.to_string();
     let progress = Arc::new(
@@ -2031,37 +1948,55 @@ async fn download_creative_model_snapshot(
         domain: "creative_audio".to_string(),
         artifact_id: format!("{model_id}:{repo_id}"),
         repo_id: repo_id.to_string(),
-        staging_dir,
         final_dir: model_dir.to_path_buf(),
         token: crate::speech_analysis::hugging_face_token_for_runtime(),
-        gated: false,
-        resume_existing_staging: true,
+        validation: crate::artifact_download::HfValidation::RequiredFiles(
+            required_files.iter().map(|p| p.to_string()).collect(),
+        ),
         cancel_flag: Some(stop_flag),
         file_filter: None,
         progress: Some(progress),
     })
     .await?;
-    if generic_creative_model_ready(model_dir, required_files) {
-        Ok(())
-    } else {
-        Err(format!(
-            "{} model download completed, but required weights are missing.",
-            model_id
-        ))
-    }
+    Ok(())
 }
 
-fn sanitize_creative_artifact_id(value: &str) -> String {
-    value
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
-                ch
-            } else {
-                '_'
+enum CreativeRuntimeValidation {
+    StableAudio3,
+    AceStep,
+    Script(String),
+}
+impl CreativeRuntimeValidation {
+    fn check(&self, root: &Path) -> Result<(), String> {
+        let ready = match self {
+            Self::StableAudio3 => stable_audio3_runtime_ready(root),
+            Self::AceStep => ace_step_runtime_ready(root),
+            Self::Script(name) => generic_creative_runtime_ready(root, name),
+        };
+        if ready {
+            use crate::artifact_install::prepare_executable;
+            match self {
+                Self::StableAudio3 => {
+                    prepare_executable(root, &stable_audio3_python_path(root))?;
+                    prepare_executable(root, &root.join("install.sh"))?;
+                    if root.join("sa3").is_file() {
+                        prepare_executable(root, &root.join("sa3"))?;
+                    }
+                }
+                Self::AceStep => {
+                    prepare_executable(root, &ace_step_python_path(root))?;
+                    prepare_executable(root, &ace_step_entrypoint(root))?;
+                }
+                Self::Script(name) => {
+                    prepare_executable(root, &generic_creative_python_path(root))?;
+                    prepare_executable(root, &generic_creative_runtime_entrypoint(root, name))?;
+                }
             }
-        })
-        .collect()
+            Ok(())
+        } else {
+            Err("Creative runtime is missing its required interpreter or entrypoint; prior installation preserved.".into())
+        }
+    }
 }
 
 async fn download_creative_audio_runtime_archive(
@@ -2070,246 +2005,84 @@ async fn download_creative_audio_runtime_archive(
     repo_id: &str,
     archive_name: &str,
     checksum_name: &str,
+    validation: CreativeRuntimeValidation,
     runtime_dir: &Path,
     stop_flag: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
     let token = crate::speech_analysis::hugging_face_token_for_runtime();
-    let archive_url = format!(
-        "https://huggingface.co/{}/resolve/main/{}",
-        repo_id, archive_name
-    );
-    let checksum_url = format!(
-        "https://huggingface.co/{}/resolve/main/{}",
-        repo_id, checksum_name
-    );
-    let expected_sha256 =
-        fetch_creative_audio_runtime_sha256(&client, &checksum_url, token.as_deref(), archive_name)
-            .await?;
-    let download_dir = crate::storage_paths::creative_audio_downloads_dir(app)
-        .map_err(|err| format!("Failed to resolve creative audio downloads dir: {err}"))?;
-    fs::create_dir_all(&download_dir)
-        .map_err(|err| format!("Failed to create creative audio download dir: {err}"))?;
-    let archive_path = download_dir.join(archive_name);
-    let partial_path = download_dir.join(format!("{archive_name}.partial"));
-    if archive_path.exists() {
-        fs::remove_file(&archive_path).map_err(|err| {
-            format!("Failed to clear previous creative audio runtime archive: {err}")
-        })?;
-    }
-
-    let progress_app = app.clone();
-    let progress_model_id = model_id.to_string();
-    let progress = Arc::new(
-        move |progress: crate::artifact_download::ArtifactProgress| {
-            crate::artifact_download::emit_artifact_progress(&progress_app, progress.clone());
-            emit_creative_audio_download_progress(
-                &progress_app,
-                &progress_model_id,
-                "downloading-runtime",
-                Some(progress.percentage),
-                progress.error.as_deref(),
-            );
-        },
-    );
-
-    crate::artifact_download::download_file(crate::artifact_download::FileDownloadOptions {
-        domain: "creative_audio_runtime".to_string(),
-        artifact_id: archive_name.to_string(),
-        url: archive_url,
-        partial_path,
-        final_path: archive_path.clone(),
-        expected_sha256: Some(expected_sha256),
-        expected_size: None,
-        bearer_token: token,
-        cancel_flag: Some(stop_flag),
-        progress: Some(progress),
-    })
+    let (source, checksum) = crate::artifact_download::archive::hf_sources(
+        repo_id,
+        archive_name,
+        checksum_name,
+        token.clone(),
+        Some(&stop_flag),
+    )
     .await?;
-
-    emit_creative_audio_download_progress(app, model_id, "installing-runtime", None, None);
-    let staging_dir = runtime_dir.with_file_name(format!(
-        ".staging-{}",
-        runtime_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("creative-audio-runtime")
-    ));
-    let archive_for_task = archive_path.clone();
-    let staging_for_task = staging_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        extract_tar_gz_archive(&archive_for_task, &staging_for_task)
-    })
+    let progress_app = app.clone();
+    let progress_id = model_id.to_string();
+    crate::artifact_download::archive::install(
+        crate::artifact_download::archive::ArchiveInstall {
+            domain: "creative_audio_runtime".into(),
+            id: archive_name.into(),
+            target: runtime_dir.to_path_buf(),
+            downloads: crate::storage_paths::creative_audio_downloads_dir(app)
+                .map_err(|e| e.to_string())?,
+            source,
+            checksum: Some(checksum),
+            local_archive: None,
+            token,
+            cancel: Some(stop_flag),
+            contents: crate::artifact_download::archive::Contents::RelocatableRuntime,
+            progress: Some(Arc::new(move |p| {
+                crate::artifact_download::emit_artifact_progress(&progress_app, p.clone());
+                emit_creative_audio_download_progress(
+                    &progress_app,
+                    &progress_id,
+                    if p.phase == "downloading" {
+                        "downloading-runtime"
+                    } else {
+                        "installing-runtime"
+                    },
+                    Some(p.percentage),
+                    p.error.as_deref(),
+                );
+            })),
+        },
+        move |stage| {
+            flatten_single_child_runtime_dir(stage)?;
+            validation.check(stage)
+        },
+    )
     .await
-    .map_err(|err| format!("Creative audio runtime extraction task failed: {err}"))??;
-    flatten_single_child_runtime_dir(&staging_dir)?;
-    if runtime_dir.exists() {
-        fs::remove_dir_all(runtime_dir)
-            .map_err(|err| format!("Failed to clear old creative audio runtime: {err}"))?;
-    }
-    if let Some(parent) = runtime_dir.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|err| format!("Failed to create creative audio runtime parent: {err}"))?;
-    }
-    fs::rename(&staging_dir, runtime_dir)
-        .map_err(|err| format!("Failed to install creative audio runtime: {err}"))?;
-    let _ = fs::remove_file(&archive_path);
-    Ok(())
-}
-
-async fn fetch_creative_audio_runtime_sha256(
-    client: &reqwest::Client,
-    checksum_url: &str,
-    token: Option<&str>,
-    archive_name: &str,
-) -> Result<String, String> {
-    let mut request = client.get(checksum_url);
-    if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
-        request = request.bearer_auth(token);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|err| format!("Failed to download {archive_name} checksum: {err}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "Failed to download {archive_name} checksum from Hugging Face: HTTP {}",
-            response.status()
-        ));
-    }
-    let body = response
-        .text()
-        .await
-        .map_err(|err| format!("Failed to read {archive_name} checksum: {err}"))?;
-    let checksum = body
-        .split_whitespace()
-        .next()
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if checksum.len() == 64 && checksum.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        Ok(checksum)
-    } else {
-        Err(format!(
-            "{archive_name} checksum file did not contain a valid SHA-256 digest."
-        ))
-    }
-}
-
-fn extract_tar_gz_archive(archive_path: &Path, install_dir: &Path) -> Result<(), String> {
-    if install_dir.exists() {
-        fs::remove_dir_all(install_dir)
-            .map_err(|err| format!("Failed to clear runtime staging dir: {err}"))?;
-    }
-    fs::create_dir_all(install_dir)
-        .map_err(|err| format!("Failed to create runtime staging dir: {err}"))?;
-    let file =
-        File::open(archive_path).map_err(|err| format!("Failed to open runtime archive: {err}"))?;
-    let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
-    for entry in archive
-        .entries()
-        .map_err(|err| format!("Failed to read runtime archive: {err}"))?
-    {
-        let mut entry =
-            entry.map_err(|err| format!("Failed to read runtime archive entry: {err}"))?;
-        let relative_path = sanitize_runtime_archive_path(
-            entry
-                .path()
-                .map_err(|err| format!("Failed to read runtime archive path: {err}"))?,
-        )?;
-        if relative_path.as_os_str().is_empty() || is_macos_metadata_path(&relative_path) {
-            continue;
-        }
-        if entry.header().entry_type().is_symlink() || entry.header().entry_type().is_hard_link() {
-            return Err(
-                "Creative audio runtime archive contains links, which are not supported."
-                    .to_string(),
-            );
-        }
-        let destination = install_dir.join(&relative_path);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|err| format!("Failed to create runtime extraction dir: {err}"))?;
-        }
-        entry
-            .unpack(&destination)
-            .map_err(|err| format!("Failed to extract runtime archive: {err}"))?;
-    }
-    Ok(())
-}
-
-fn sanitize_runtime_archive_path(path: std::borrow::Cow<'_, Path>) -> Result<PathBuf, String> {
-    let mut safe = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => safe.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "Creative audio runtime archive contains unsafe path: {}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(safe)
-}
-
-fn is_macos_metadata_path(path: &Path) -> bool {
-    path.components().any(|component| {
-        component.as_os_str() == "__MACOSX"
-            || component
-                .as_os_str()
-                .to_str()
-                .is_some_and(|part| part.starts_with("._"))
-    })
+    .map(|_| ())
 }
 
 fn flatten_single_child_runtime_dir(dir: &Path) -> Result<(), String> {
-    let mut child_dirs = Vec::new();
-    let mut saw_file = false;
-    for entry in fs::read_dir(dir).map_err(|err| format!("Failed to inspect runtime dir: {err}"))? {
-        let entry = entry.map_err(|err| format!("Failed to inspect runtime entry: {err}"))?;
-        let path = entry.path();
-        if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with('.'))
-        {
+    let mut directories = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        if entry
-            .file_type()
-            .map_err(|err| format!("Failed to inspect runtime entry type: {err}"))?
-            .is_dir()
-        {
-            child_dirs.push(path);
-        } else {
-            saw_file = true;
+        if !entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            return Ok(());
         }
+        directories.push(entry.path());
     }
-    if saw_file || child_dirs.len() != 1 {
+    if directories.len() != 1 {
         return Ok(());
     }
-
-    let temp_dir = dir.with_file_name(format!(
-        ".flattening-{}",
-        dir.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("creative-audio-runtime")
-    ));
-    if temp_dir.exists() {
-        fs::remove_dir_all(&temp_dir)
-            .map_err(|err| format!("Failed to clear runtime flattening dir: {err}"))?;
+    let child = &directories[0];
+    for entry in fs::read_dir(child).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let target = dir.join(entry.file_name());
+        if target.exists() {
+            return Err("Creative runtime contains conflicting wrapper files.".into());
+        }
+        fs::rename(entry.path(), target)
+            .map_err(|e| format!("Cannot normalize private runtime staging: {e}"))?;
     }
-    fs::rename(&child_dirs[0], &temp_dir)
-        .map_err(|err| format!("Failed to stage flattened runtime dir: {err}"))?;
-    fs::remove_dir_all(dir).map_err(|err| format!("Failed to clear nested runtime dir: {err}"))?;
-    fs::rename(&temp_dir, dir).map_err(|err| format!("Failed to flatten runtime dir: {err}"))
+    fs::remove_dir(child).map_err(|e| e.to_string())
 }
 
 fn run_stable_audio3_install(
@@ -2854,44 +2627,19 @@ fn command_output_preview(output: &std::process::Output) -> String {
     }
 }
 
-#[cfg(unix)]
-fn ensure_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(metadata) = fs::metadata(path) {
-        let mut permissions = metadata.permissions();
-        permissions.set_mode(permissions.mode() | 0o755);
-        let _ = fs::set_permissions(path, permissions);
-    }
-}
-
-#[cfg(not(unix))]
-fn ensure_executable(_path: &Path) {}
-
-fn spawn_story_render_worker_thread(app: AppHandle) {
-    let thread_app = app.clone();
-    match thread::Builder::new()
-        .name("story-studio-render".to_string())
-        .stack_size(STORY_GENERATION_STACK_BYTES)
-        .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    warn!("Failed to start Story Studio runtime: {error}");
-                    reset_story_render_worker(&thread_app, "Story Studio runtime failed to start.");
-                    return;
-                }
-            };
-            runtime.block_on(story_render_worker(thread_app));
-        }) {
-        Ok(_) => {}
-        Err(error) => {
-            warn!("Failed to start Story Studio render thread: {error}");
-            reset_story_render_worker(&app, "Story Studio render thread failed to start.");
+fn spawn_story_render_worker(app: AppHandle) {
+    let error_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = run_background("story-studio-render", move || async move {
+            story_render_worker(app).await;
+            Ok(())
+        })
+        .await
+        {
+            warn!("Story Studio worker failed: {error}");
+            reset_story_render_worker(&error_app, "Story Studio render worker failed.");
         }
-    }
+    });
 }
 
 fn reset_story_render_worker(app: &AppHandle, error: &str) {
@@ -3088,60 +2836,26 @@ fn emit_story_render_queue_updated(app: &AppHandle) {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn play_story_audio(app: AppHandle, path: String) -> Result<(), String> {
+pub async fn play_story_audio(
+    app: AppHandle,
+    window: tauri::Window,
+    path: String,
+    session_id: u64,
+) -> Result<(), String> {
     let settings = get_settings(&app);
-    let output_device = settings.selected_output_device.clone();
-    let volume = settings.tts_volume.clamp(0.0, 1.0);
-    let path = PathBuf::from(path);
-    let stop_flag = Arc::new(AtomicBool::new(false));
-    {
-        let mut active = ACTIVE_STORY_PLAYBACK
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
-        if let Some(previous_flag) = active.as_ref() {
-            previous_flag.store(true, Ordering::Relaxed);
-        }
-        *active = Some(Arc::clone(&stop_flag));
-    }
-
-    let playback_flag = Arc::clone(&stop_flag);
-    let result = tokio::task::spawn_blocking(move || {
-        crate::audio_playback::play_audio_file_with_stop(
-            &path,
-            output_device,
-            volume,
-            &playback_flag,
+    let policy = Arc::clone(&*app.state::<Arc<crate::audio_policy::AudioPolicy>>());
+    let playback = policy.web_playback(window.label(), session_id)?;
+    tokio::task::spawn_blocking(move || {
+        crate::audio_playback::play_owned_file(
+            &policy,
+            playback,
+            Path::new(&path),
+            settings.selected_output_device,
+            settings.tts_volume.clamp(0.0, 1.0),
         )
-        .map_err(|err| format!("Failed to play story audio: {err}"))
     })
     .await
-    .map_err(|err| format!("Story audio playback task failed: {err}"))
-    .and_then(|result| result);
-
-    let mut active = ACTIVE_STORY_PLAYBACK
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
-    if active
-        .as_ref()
-        .is_some_and(|active_flag| Arc::ptr_eq(active_flag, &stop_flag))
-    {
-        *active = None;
-    }
-
-    result
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn stop_story_audio() -> Result<(), String> {
-    if let Some(stop_flag) = ACTIVE_STORY_PLAYBACK
-        .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .as_ref()
-    {
-        stop_flag.store(true, Ordering::Relaxed);
-    }
-    Ok(())
+    .map_err(|err| format!("Audio playback task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -3445,8 +3159,8 @@ async fn render_story_audio_inner(
                         &line_hash[..12]
                     ));
                     let (duration_ms, waveform_peaks) =
-                        assemble_story_line_clip(&files, &clip_path)?;
-                    cleanup_files(&files);
+                        assemble_story_line_clip(files.as_ref(), &clip_path)?;
+                    drop(files);
                     timeline_events.push(StoryTimelineEvent::Audio {
                         files: vec![clip_path.clone()],
                         clip_index: Some(clip_index),
@@ -4107,8 +3821,8 @@ fn sanitize_project_id(value: &str) -> String {
     }
 }
 
-fn assemble_story_wav(
-    line_files: &[Vec<PathBuf>],
+fn assemble_story_wav<T: AsRef<[PathBuf]>>(
+    line_files: &[T],
     pause_ms_between_lines: u32,
     output_path: &Path,
     stop_flag: &AtomicBool,
@@ -4130,8 +3844,8 @@ struct StoryClipTiming {
     waveform_peaks: Vec<f32>,
 }
 
-fn assemble_story_wav_with_effect(
-    line_files: &[Vec<PathBuf>],
+fn assemble_story_wav_with_effect<T: AsRef<[PathBuf]>>(
+    line_files: &[T],
     pause_ms_between_lines: u32,
     output_path: &Path,
     stop_flag: &AtomicBool,
@@ -4144,7 +3858,7 @@ fn assemble_story_wav_with_effect(
     let mut events = Vec::new();
     for (index, files) in line_files.iter().enumerate() {
         events.push(StoryTimelineEvent::Audio {
-            files: files.clone(),
+            files: files.as_ref().to_vec(),
             clip_index: Some(index),
             cue: None,
             advances_cursor: true,
@@ -4643,18 +4357,6 @@ fn resample_to_len(samples: &[f32], output_len: usize) -> Vec<f32> {
             samples[left] * (1.0 - frac) + samples[right] * frac
         })
         .collect()
-}
-
-fn cleanup_files(paths: &[PathBuf]) {
-    for path in paths {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-fn cleanup_file_groups(groups: &[Vec<PathBuf>]) {
-    for group in groups {
-        cleanup_files(group);
-    }
 }
 
 fn reveal_path(path: &Path) -> Result<(), String> {
@@ -5164,7 +4866,7 @@ pub async fn generate_create_speech_audio(
 
     let render_id = request.render_id.clone();
     let _ = preset_from_input(request.preset.clone(), None)?;
-    spawn_story_generation_thread(app.clone(), request)?;
+    spawn_story_generation(app.clone(), request);
 
     Ok(StoryRenderEnqueueResult {
         render_id,

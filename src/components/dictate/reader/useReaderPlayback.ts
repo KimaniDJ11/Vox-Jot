@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useAudioPlayback } from "@/hooks/useAudioPlayback";
+import {
+  isPlaybackCancelled,
+  type AudioPlaybackLease,
+} from "@/lib/audioPlayback";
+
 import type { ReadingUnit } from "./readerReadingUnits";
 
 export type ReaderPlaybackStatus = "idle" | "playing" | "paused";
@@ -53,9 +59,15 @@ type UseReaderPlaybackOptions = {
   initialPositionMs?: number;
   resetKey?: string | null;
   /** Ensure a unit is synthesized; resolve to its blob audio + word timings. */
-  loadUnit: (unit: ReadingUnit) => Promise<ReaderUnitAudio>;
+  loadUnit: (
+    unit: ReadingUnit,
+    lease: AudioPlaybackLease,
+  ) => Promise<ReaderUnitAudio>;
   /** Warm the cache for an upcoming unit (background preloading). */
-  prefetchUnit?: (unit: ReadingUnit) => void;
+  prefetchUnit?: (
+    unit: ReadingUnit | undefined,
+    lease: AudioPlaybackLease,
+  ) => void;
   onError?: (error: unknown) => void;
   onIndexChange?: (index: number) => void;
   /** Persist fine-grained progress (unit index + position) for resume. */
@@ -103,7 +115,13 @@ export function useReaderPlayback({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const generationRef = useRef(0);
-  const resetKeyRef = useRef(resetKey);
+  const loadedUnitRef = useRef<string | null>(null);
+  const statusRef = useRef<ReaderPlaybackStatus>("idle");
+  const updateStatus = useCallback((next: ReaderPlaybackStatus) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
+  const resetKeyRef = useRef<string | null | undefined>(undefined);
   const unitsRef = useRef(units);
   const indexRef = useRef(0);
   const positionRef = useRef(0);
@@ -160,6 +178,28 @@ export function useReaderPlayback({
     }
   }, []);
 
+  const interruptPlayback = useCallback(() => {
+    generationRef.current += 1;
+    stopRaf();
+    const audio = audioRef.current;
+    audio?.pause();
+    if (statusRef.current === "playing") {
+      const pos =
+        loadedUnitRef.current === unitsRef.current[indexRef.current]?.id &&
+        audio
+          ? audio.currentTime * 1000
+          : positionRef.current;
+      setPlaybackPosition(pos);
+      onProgressRef.current?.(indexRef.current, pos);
+      updateStatus("paused");
+    }
+  }, [setPlaybackPosition, stopRaf, updateStatus]);
+  const {
+    request,
+    release,
+    play: playAudio,
+  } = useAudioPlayback(interruptPlayback);
+
   // Drive smooth position + active-word updates from the audio clock while
   // playing. Throttled to ~12 Hz for position; word index updates on change.
   const tick = useCallback(() => {
@@ -188,56 +228,67 @@ export function useReaderPlayback({
   );
 
   const startAt = useCallback(
-    (start: number, fromPositionMs = 0) => {
+    (start: number, fromPositionMs = 0, continuing = false) => {
       const list = unitsRef.current;
       if (list.length === 0) return;
+      if (!continuing) release();
       const clamped = Math.max(0, Math.min(start, list.length - 1));
       const generation = (generationRef.current += 1);
       const audio = ensureAudio();
       audio.pause();
-      setStatus("playing");
+      stopRaf();
+      loadedUnitRef.current = null;
+      updateStatus("playing");
       setPlaybackIndex(clamped);
       setPlaybackPosition(fromPositionMs);
       setActiveWordIndex(-1);
-      const unit = list[clamped];
-      // Warm the next units while this one plays (gapless preloading).
-      prefetchUnitRef.current?.(list[clamped + 1]);
-      prefetchUnitRef.current?.(list[clamped + 2]);
-      void loadUnitRef.current(unit).then(
-        (loaded) => {
-          if (generation !== generationRef.current) return;
-          wordsRef.current = loaded.words;
-          setCurrentWords(loaded.words);
-          setDurationMs(loaded.durationMs);
-          audio.src = loaded.src;
-          const safeStartMs =
-            fromPositionMs > 0
-              ? Math.min(fromPositionMs, Math.max(loaded.durationMs - 50, 0))
-              : 0;
-          setPlaybackPosition(safeStartMs);
-          audio.currentTime = safeStartMs / 1000;
-          void audio
-            .play()
-            .then(() => {
-              if (generation === generationRef.current) startRaf();
-            })
-            .catch((error) => {
-              if (generation === generationRef.current) {
-                stopRaf();
-                setStatus("idle");
-                onErrorRef.current?.(error);
-              }
-            });
-        },
-        (error) => {
-          if (generation === generationRef.current) {
-            setStatus("idle");
-            onErrorRef.current?.(error);
-          }
-        },
-      );
+      void (async () => {
+        const lease = request(false);
+        if (generation !== generationRef.current) return;
+        lease.assertActive();
+        const unit = list[clamped];
+        const loading = loadUnitRef.current(unit, lease);
+        // The current unit requests synthesis first; prefetch retains the same
+        // scope and never starts a separate audible session at a chunk boundary.
+        prefetchUnitRef.current?.(list[clamped + 1], lease);
+        prefetchUnitRef.current?.(list[clamped + 2], lease);
+        const loaded = await loading;
+        await lease.ready;
+        if (generation !== generationRef.current) return;
+        lease.assertActive();
+        wordsRef.current = loaded.words;
+        setCurrentWords(loaded.words);
+        setDurationMs(loaded.durationMs);
+        loadedUnitRef.current = unit.id;
+        audio.src = loaded.src;
+        const safeStartMs =
+          fromPositionMs > 0
+            ? Math.min(fromPositionMs, Math.max(loaded.durationMs - 50, 0))
+            : 0;
+        setPlaybackPosition(safeStartMs);
+        audio.currentTime = safeStartMs / 1000;
+        await playAudio(audio, lease);
+        if (generation === generationRef.current) startRaf();
+      })().catch((error) => {
+        if (generation !== generationRef.current || isPlaybackCancelled(error))
+          return;
+        release();
+        stopRaf();
+        updateStatus("idle");
+        onErrorRef.current?.(error);
+      });
     },
-    [ensureAudio, setPlaybackIndex, setPlaybackPosition, startRaf, stopRaf],
+    [
+      request,
+      ensureAudio,
+      playAudio,
+      release,
+      setPlaybackIndex,
+      setPlaybackPosition,
+      startRaf,
+      stopRaf,
+      updateStatus,
+    ],
   );
 
   // Keep a stable callback the 'ended' handler can call without re-binding.
@@ -245,11 +296,12 @@ export function useReaderPlayback({
     if (generation !== generationRef.current) return;
     const list = unitsRef.current;
     if (start < list.length) {
-      startAt(start);
+      startAt(start, 0, true);
     } else {
       generationRef.current += 1;
+      release();
       stopRaf();
-      setStatus("idle");
+      updateStatus("idle");
       setPlaybackPosition(0);
       setActiveWordIndex(-1);
       setPlaybackIndex(0);
@@ -261,14 +313,27 @@ export function useReaderPlayback({
   useEffect(() => {
     const audio = ensureAudio();
     const handleEnded = () => {
+      if (
+        statusRef.current !== "playing" ||
+        !audio.ended ||
+        loadedUnitRef.current !== unitsRef.current[indexRef.current]?.id
+      )
+        return;
       stopRaf();
       setActiveWordIndex(-1);
       advanceFrom.current(generationRef.current, indexRef.current + 1);
     };
     const handleError = () => {
-      if (!audio.src) return;
+      if (
+        !audio.src ||
+        !audio.error ||
+        statusRef.current !== "playing" ||
+        loadedUnitRef.current !== unitsRef.current[indexRef.current]?.id
+      )
+        return;
+      release();
       stopRaf();
-      setStatus("idle");
+      updateStatus("idle");
       onErrorRef.current?.(
         new Error(audio.error?.message || "Audio playback error."),
       );
@@ -279,50 +344,29 @@ export function useReaderPlayback({
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
     };
-  }, [ensureAudio, stopRaf]);
+  }, [ensureAudio, release, stopRaf, updateStatus]);
 
   const play = useCallback(() => {
-    const audio = audioRef.current;
-    // Resume in place when paused mid-unit; otherwise (re)start the unit.
-    if (status === "paused" && audio && audio.src && audio.currentTime > 0) {
-      setStatus("playing");
-      void audio.play().then(
-        () => startRaf(),
-        (error) => {
-          setStatus("idle");
-          onErrorRef.current?.(error);
-        },
-      );
-      return;
-    }
     startAt(indexRef.current, positionRef.current);
-  }, [status, startAt, startRaf]);
+  }, [startAt]);
 
   const pause = useCallback(() => {
-    setStatus((current) => {
-      if (current !== "playing") return current;
-      generationRef.current += 1;
-      stopRaf();
-      const audio = audioRef.current;
-      if (audio) {
-        audio.pause();
-        onProgressRef.current?.(indexRef.current, audio.currentTime * 1000);
-      }
-      return "paused";
-    });
-  }, [stopRaf]);
+    interruptPlayback();
+    release();
+  }, [interruptPlayback, release]);
 
   const stop = useCallback(() => {
     generationRef.current += 1;
+    release();
     stopRaf();
     const audio = audioRef.current;
     if (audio) audio.pause();
-    setStatus("idle");
+    updateStatus("idle");
     setPlaybackPosition(0);
     setActiveWordIndex(-1);
     setPlaybackIndex(0);
     onProgressRef.current?.(0, 0);
-  }, [setPlaybackIndex, setPlaybackPosition, stopRaf]);
+  }, [release, setPlaybackIndex, setPlaybackPosition, stopRaf, updateStatus]);
 
   const toggle = useCallback(() => {
     if (status === "playing") {
@@ -341,9 +385,10 @@ export function useReaderPlayback({
         startAt(clamped);
       } else {
         generationRef.current += 1;
+        release();
         stopRaf();
         audioRef.current?.pause();
-        setStatus("paused" === status ? "paused" : "idle");
+        updateStatus("paused" === status ? "paused" : "idle");
         setPlaybackPosition(0);
         setActiveWordIndex(-1);
         wordsRef.current = [];
@@ -352,7 +397,15 @@ export function useReaderPlayback({
         onProgressRef.current?.(clamped, 0);
       }
     },
-    [status, startAt, setPlaybackIndex, setPlaybackPosition, stopRaf],
+    [
+      status,
+      startAt,
+      release,
+      setPlaybackIndex,
+      setPlaybackPosition,
+      stopRaf,
+      updateStatus,
+    ],
   );
 
   const next = useCallback(() => {
@@ -379,9 +432,11 @@ export function useReaderPlayback({
   useEffect(() => {
     unitsRef.current = units;
     generationRef.current += 1;
+    loadedUnitRef.current = null;
+    release();
     stopRaf();
     audioRef.current?.pause();
-    setStatus("idle");
+    updateStatus("idle");
     const isNewResetKey = resetKeyRef.current !== resetKey;
     const maxIndex = Math.max(units.length - 1, 0);
     const nextIndex = isNewResetKey ? initialIndex : indexRef.current;
@@ -404,6 +459,8 @@ export function useReaderPlayback({
     resetKey,
     initialIndex,
     initialPositionMs,
+    release,
+    updateStatus,
     setPlaybackPosition,
     stopRaf,
   ]);
@@ -412,10 +469,11 @@ export function useReaderPlayback({
   useEffect(() => {
     return () => {
       generationRef.current += 1;
+      release();
       stopRaf();
       audioRef.current?.pause();
     };
-  }, [stopRaf]);
+  }, [release, stopRaf]);
 
   return {
     status,

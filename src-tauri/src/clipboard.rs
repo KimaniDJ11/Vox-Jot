@@ -1,8 +1,8 @@
 use crate::input::{self, EnigoState};
 #[cfg(target_os = "linux")]
 use crate::settings::TypingTool;
-use crate::settings::{get_settings, AutoSubmitKey, ClipboardHandling, PasteMethod};
-use enigo::{Direction, Enigo, Key, Keyboard};
+use crate::settings::{AutoSubmitKey, PasteMethod};
+use enigo::{Enigo, Key};
 use log::{info, warn};
 use std::fs::{self, File};
 use std::io::Read;
@@ -10,9 +10,10 @@ use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+#[cfg(not(target_os = "linux"))]
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[derive(Debug, Clone)]
@@ -30,6 +31,13 @@ impl PartialEq for SelectionGuard {
 }
 impl Eq for SelectionGuard {}
 impl SelectionGuard {
+    pub(crate) fn snapshot(pid: Option<i32>, text: &str) -> Option<Self> {
+        Some(Self {
+            valid: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            app_pid: pid?,
+            expected_text: text.into(),
+        })
+    }
     pub fn is_observer_valid(&self) -> bool {
         self.valid.load(Ordering::Acquire) && passive_selection_app_pid() == Some(self.app_pid)
     }
@@ -46,7 +54,7 @@ impl SelectionGuard {
         }
 
         #[cfg(not(target_os = "macos"))]
-        false
+        true
     }
 }
 
@@ -113,7 +121,7 @@ fn mark_pasteboard_transient() {
 fn mark_pasteboard_transient() {}
 
 #[cfg(target_os = "macos")]
-fn pasteboard_change_count() -> Option<i64> {
+fn pasteboard_change_count() -> Option<ClipboardRevision> {
     use objc::runtime::{Class, Object};
     use objc::{msg_send, sel, sel_impl};
 
@@ -124,76 +132,25 @@ fn pasteboard_change_count() -> Option<i64> {
             return None;
         }
         let change_count: i64 = msg_send![pasteboard, changeCount];
-        Some(change_count)
+        Some(ClipboardRevision::System(change_count))
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn pasteboard_change_count() -> Option<i64> {
+#[cfg(target_os = "windows")]
+fn pasteboard_change_count() -> Option<ClipboardRevision> {
+    // Equality is sufficient, including counter wrap. Zero means the window
+    // station does not grant clipboard access, rather than a usable revision.
+    let sequence = unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+    (sequence != 0).then_some(ClipboardRevision::System(i64::from(sequence)))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn pasteboard_change_count() -> Option<ClipboardRevision> {
     None
 }
 
 #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), test))]
 const DIRECT_PASTE_PREFERRED_BUNDLE_IDS: &[&str] = &["com.openai.codex"];
-static CLIPBOARD_RESTORE_GENERATION: AtomicU64 = AtomicU64::new(0);
-
-fn clipboard_restore_delay_ms(_app_handle: &AppHandle) -> u64 {
-    150
-}
-
-#[derive(Clone, Copy)]
-enum ClipboardRestoreTarget {
-    PreviousContent,
-    DictatedText,
-}
-
-fn schedule_clipboard_restore(
-    app_handle: AppHandle,
-    restore_text: String,
-    delay_ms: u64,
-    expected_change_count: Option<i64>,
-    expected_current_text: String,
-    restore_generation: u64,
-) {
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(delay_ms));
-        if CLIPBOARD_RESTORE_GENERATION.load(Ordering::SeqCst) != restore_generation {
-            info!("Skipping clipboard restore because a newer Vox Jot paste superseded it");
-            return;
-        }
-        if let Some(expected) = expected_change_count {
-            if pasteboard_change_count() != Some(expected) {
-                info!("Skipping clipboard restore because the clipboard changed after paste");
-                return;
-            }
-        } else if app_handle.clipboard().read_text().ok().as_deref()
-            != Some(expected_current_text.as_str())
-        {
-            info!("Skipping clipboard restore because the clipboard changed after paste");
-            return;
-        }
-
-        let clipboard = app_handle.clipboard();
-
-        #[cfg(target_os = "linux")]
-        let result = if is_wayland() && is_wl_copy_available() {
-            write_clipboard_via_wl_copy(&restore_text)
-        } else {
-            clipboard
-                .write_text(&restore_text)
-                .map_err(|e| format!("Failed to restore clipboard: {}", e))
-        };
-
-        #[cfg(not(target_os = "linux"))]
-        let result = clipboard
-            .write_text(&restore_text)
-            .map_err(|e| format!("Failed to restore clipboard: {}", e));
-
-        if let Err(err) = result {
-            warn!("{}", err);
-        }
-    });
-}
 
 #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), test))]
 fn prefers_direct_paste_for_bundle_id(bundle_id: &str) -> bool {
@@ -203,7 +160,7 @@ fn prefers_direct_paste_for_bundle_id(bundle_id: &str) -> bool {
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn effective_paste_method(requested: PasteMethod) -> PasteMethod {
+pub(crate) fn effective_paste_method(requested: PasteMethod) -> PasteMethod {
     if !matches!(
         requested,
         PasteMethod::CtrlV | PasteMethod::CtrlShiftV | PasteMethod::ShiftInsert
@@ -227,131 +184,358 @@ fn effective_paste_method(requested: PasteMethod) -> PasteMethod {
 }
 
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-fn effective_paste_method(requested: PasteMethod) -> PasteMethod {
+pub(crate) fn effective_paste_method(requested: PasteMethod) -> PasteMethod {
     requested
 }
 
-/// Pastes text using the clipboard: saves current content, writes text, sends paste keystroke, restores clipboard.
-fn paste_via_clipboard(
-    enigo: &mut Enigo,
-    text: &str,
-    app_handle: &AppHandle,
-    paste_method: &PasteMethod,
-    paste_delay_ms: u64,
-    restore_target: ClipboardRestoreTarget,
-    guard: Option<&dyn Fn() -> bool>,
-) -> Result<(), String> {
-    let clipboard = app_handle.clipboard();
-    let clipboard_content = clipboard.read_text().unwrap_or_default();
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClipboardRevision {
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    System(i64),
+    #[cfg(any(target_os = "linux", all(test, unix)))]
+    Linux(crate::text_output::linux_clipboard::Receipt),
+}
 
-    // Write text to clipboard first
-    // On Wayland, prefer wl-copy for better compatibility (especially with umlauts)
+struct ClipboardSnapshot {
+    text: Option<String>,
+    revision: Option<ClipboardRevision>,
+}
+
+#[cfg(target_os = "linux")]
+fn linux_clipboard(
+    app: &AppHandle,
+) -> Result<&crate::text_output::linux_clipboard::Clipboard, String> {
+    app.state::<crate::text_output::OutputService>()
+        .inner()
+        .linux_clipboard
+        .get()
+        .ok_or_else(|| "The Linux clipboard service is not ready.".to_string())?
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+fn clipboard_snapshot(
+    app: &AppHandle,
+    cancellation: &crate::cancellation::Cancellation,
+) -> Result<ClipboardSnapshot, String> {
     #[cfg(target_os = "linux")]
-    let write_result = if is_wayland() && is_wl_copy_available() {
-        info!("Using wl-copy for clipboard write on Wayland");
-        write_clipboard_via_wl_copy(text)
-    } else {
-        clipboard
-            .write_text(text)
-            .map_err(|e| format!("Failed to write to clipboard: {}", e))
-    };
-
+    {
+        let snapshot = linux_clipboard(app)?.read(cancellation)?;
+        Ok(ClipboardSnapshot {
+            text: snapshot.text,
+            revision: Some(ClipboardRevision::Linux(snapshot.receipt)),
+        })
+    }
     #[cfg(not(target_os = "linux"))]
-    let write_result = clipboard
-        .write_text(text)
-        .map_err(|e| format!("Failed to write to clipboard: {}", e));
+    {
+        let _ = cancellation;
+        Ok(ClipboardSnapshot {
+            text: Some(
+                app.clipboard()
+                    .read_text()
+                    .map_err(|e| format!("Could not read clipboard text: {e}"))?,
+            ),
+            revision: pasteboard_change_count(),
+        })
+    }
+}
 
-    write_result?;
-    let restore_generation = CLIPBOARD_RESTORE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+pub(crate) fn write_clipboard_text(
+    app: &AppHandle,
+    text: &str,
+    _cancellation: &crate::cancellation::Cancellation,
+) -> Result<Option<ClipboardRevision>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_clipboard(app)?
+            .write(text.to_owned(), None, _cancellation)
+            .map(|receipt| Some(ClipboardRevision::Linux(receipt)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        app.clipboard()
+            .write_text(text)
+            .map_err(|e| e.to_string())?;
+        Ok(None)
+    }
+}
 
-    // Mark the pasteboard as transient so clipboard-history managers skip
-    // logging the dictated text. No-op on non-macOS.
-    mark_pasteboard_transient();
-    let restore_change_count = pasteboard_change_count();
-
-    std::thread::sleep(Duration::from_millis(paste_delay_ms));
-
-    // A guarded recovery must recheck after clipboard preparation and the
-    // configured delay, immediately before sending any keyboard input.
-    if guard.is_some_and(|valid| !valid()) {
-        schedule_clipboard_restore(
-            app_handle.clone(),
-            clipboard_content,
-            clipboard_restore_delay_ms(app_handle),
-            restore_change_count,
-            text.to_string(),
-            restore_generation,
-        );
-        return Err(PASTE_TARGET_CHANGED.into());
+/// A staged clipboard write. The service owns its transaction through input
+/// dispatch, and delayed restoration reacquires the same output resource.
+pub(crate) struct PreparedClipboard {
+    previous: String,
+    text: String,
+    change_count: Option<ClipboardRevision>,
+    generation: u64,
+    keep_text: AtomicBool,
+    purpose: ClipboardPurpose,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClipboardPurpose {
+    Output,
+    SelectionCapture,
+}
+impl PreparedClipboard {
+    fn inherited_target(
+        &self,
+        generation: u64,
+        count: Option<ClipboardRevision>,
+        text: Option<&str>,
+    ) -> Option<&str> {
+        // While Ctrl+C is being observed, logical clipboard reads expose the
+        // original. Native restoration still requires the exact receipt.
+        (self.purpose == ClipboardPurpose::SelectionCapture && generation == self.generation
+            || self.owned(generation, count, text))
+        .then(|| {
+            if self.keep_text.load(Ordering::Acquire) {
+                self.text.as_str()
+            } else {
+                self.previous.as_str()
+            }
+        })
+    }
+    fn owned(
+        &self,
+        current_generation: u64,
+        count: Option<ClipboardRevision>,
+        text: Option<&str>,
+    ) -> bool {
+        #[cfg(any(target_os = "linux", all(test, unix)))]
+        if let Some(ClipboardRevision::Linux(expected)) = self.change_count {
+            return current_generation == self.generation
+                && count == Some(ClipboardRevision::Linux(expected));
+        }
+        current_generation == self.generation
+            && (self.purpose == ClipboardPurpose::SelectionCapture
+                || match self.change_count {
+                    Some(expected) => count == Some(expected),
+                    None => text == Some(self.text.as_str()),
+                })
+    }
+    pub(crate) fn prepare(
+        app: &AppHandle,
+        text: String,
+        cancellation: &crate::cancellation::Cancellation,
+    ) -> Result<std::sync::Arc<Self>, String> {
+        Self::prepare_for(app, text, cancellation, ClipboardPurpose::Output)
+    }
+    fn prepare_for(
+        app: &AppHandle,
+        text: String,
+        cancellation: &crate::cancellation::Cancellation,
+        purpose: ClipboardPurpose,
+    ) -> Result<std::sync::Arc<Self>, String> {
+        let snapshot = clipboard_snapshot(app, cancellation);
+        // A non-text clipboard has historically restored as empty text. Native
+        // connection/transfer failures must instead stop output before mutation.
+        #[cfg(target_os = "linux")]
+        let snapshot = snapshot?;
+        #[cfg(not(target_os = "linux"))]
+        let snapshot = snapshot.unwrap_or(ClipboardSnapshot {
+            text: None,
+            revision: pasteboard_change_count(),
+        });
+        let mut previous = snapshot.text.unwrap_or_default();
+        let generation = app
+            .state::<crate::text_output::OutputService>()
+            .clipboard_generation();
+        let count = snapshot.revision;
+        // If the previous app paste is still staged, inherit its real restore
+        // target. Never restore one dictation's temporary text over the user's
+        // original clipboard when two outputs arrive less than 150 ms apart.
+        if let Some(pending) = app
+            .state::<crate::text_output::OutputService>()
+            .pending_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            if let Some(target) = pending.inherited_target(generation, count, Some(&previous)) {
+                previous = target.to_owned();
+            }
+        }
+        #[cfg(target_os = "linux")]
+        let revision = Some(ClipboardRevision::Linux(linux_clipboard(app)?.write(
+            text.clone(),
+            Some(previous.clone()),
+            cancellation,
+        )?));
+        #[cfg(not(target_os = "linux"))]
+        let revision = write_clipboard_text(app, &text, cancellation)?;
+        mark_pasteboard_transient();
+        let revision = revision.or_else(pasteboard_change_count);
+        let generation = app
+            .state::<crate::text_output::OutputService>()
+            .did_write_clipboard();
+        let pending = std::sync::Arc::new(Self {
+            previous,
+            text,
+            change_count: revision,
+            generation,
+            keep_text: AtomicBool::new(false),
+            purpose,
+        });
+        *app.state::<crate::text_output::OutputService>()
+            .pending_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(pending.clone());
+        Ok(pending)
+    }
+    pub(crate) fn restore(self: std::sync::Arc<Self>, app: AppHandle, keep_text: bool) {
+        self.keep_text.store(keep_text, Ordering::Release);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            let token = crate::cancellation::Cancellation::default();
+            let service = app.state::<crate::text_output::OutputService>();
+            let Ok(_lease) = service.acquire(&token) else {
+                return;
+            };
+            self.apply(&app);
+        });
     }
 
-    // Send paste key combo
+    pub(crate) fn apply(self: std::sync::Arc<Self>, app: &AppHandle) {
+        let apply = move |app: &AppHandle| self.apply_native(app);
+        #[cfg(target_os = "linux")]
+        let result = apply(app);
+        #[cfg(not(target_os = "linux"))]
+        let result = crate::text_output::on_main_cleanup(app, apply);
+        if let Err(error) = result {
+            warn!("Could not restore the owned clipboard: {error}");
+        }
+    }
+    pub(crate) fn apply_native(self: std::sync::Arc<Self>, app: &AppHandle) -> Result<(), String> {
+        let service = app.state::<crate::text_output::OutputService>();
+        if service.clipboard_generation() != self.generation {
+            return self.finish_restore(app, false, Ok(()));
+        }
+        let target = if self.keep_text.load(Ordering::Acquire) {
+            &self.text
+        } else {
+            &self.previous
+        };
+        #[cfg(target_os = "linux")]
+        if let Some(ClipboardRevision::Linux(receipt)) = self.change_count {
+            // The same native owner checks the receipt and performs restoration.
+            // It does not infer ownership from plaintext, including Ctrl+C.
+            return match linux_clipboard(app)?.restore(receipt, target.clone()) {
+                Ok(owned) => self.finish_restore(app, owned, Ok(())),
+                Err(error) => self.finish_restore(app, false, Err(error)),
+            };
+        }
+        let snapshot = clipboard_snapshot(app, &crate::cancellation::Cancellation::default())?;
+        let owned = self.owned(
+            service.clipboard_generation(),
+            snapshot.revision,
+            snapshot.text.as_deref(),
+        );
+        let result = if owned {
+            write_clipboard_text(app, target, &crate::cancellation::Cancellation::default())
+                .map(|_| ())
+        } else {
+            Ok(())
+        };
+        self.finish_restore(app, owned, result)
+    }
+
     #[cfg(target_os = "linux")]
-    let key_combo_sent = try_send_key_combo_linux(paste_method)?;
-
-    #[cfg(not(target_os = "linux"))]
-    let key_combo_sent = false;
-
-    // Fall back to enigo if no native tool handled it
-    if !key_combo_sent {
-        match paste_method {
-            PasteMethod::CtrlV => input::send_paste_ctrl_v(enigo)?,
-            PasteMethod::CtrlShiftV => input::send_paste_ctrl_shift_v(enigo)?,
-            PasteMethod::ShiftInsert => input::send_paste_shift_insert(enigo)?,
-            _ => return Err("Invalid paste method for clipboard paste".into()),
+    pub(crate) fn validate_dispatch(&self, app: &AppHandle) -> Result<(), String> {
+        let current_generation = app
+            .state::<crate::text_output::OutputService>()
+            .clipboard_generation();
+        if current_generation == self.generation
+            && matches!(self.change_count, Some(ClipboardRevision::Linux(receipt)) if linux_clipboard(app)?.is_owned(receipt))
+        {
+            Ok(())
+        } else {
+            Err("The clipboard changed before paste. The text was not inserted.".into())
         }
     }
 
-    // Restore the desired clipboard content in the background so the user-visible
-    // paste path does not block on a fixed delay after the key event is sent.
-    let restore_text = match restore_target {
-        ClipboardRestoreTarget::PreviousContent => clipboard_content,
-        ClipboardRestoreTarget::DictatedText => text.to_string(),
-    };
-    schedule_clipboard_restore(
-        app_handle.clone(),
-        restore_text,
-        clipboard_restore_delay_ms(app_handle),
-        restore_change_count,
-        text.to_string(),
-        restore_generation,
-    );
+    fn finish_restore(
+        self: std::sync::Arc<Self>,
+        app: &AppHandle,
+        owned: bool,
+        result: Result<(), String>,
+    ) -> Result<(), String> {
+        let service = app.state::<crate::text_output::OutputService>();
+        if owned && result.is_ok() {
+            service.did_write_clipboard();
+        }
+        let mut current = service
+            .pending_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if result.is_ok()
+            && current
+                .as_ref()
+                .is_some_and(|current| std::sync::Arc::ptr_eq(current, &self))
+        {
+            current.take();
+        }
+        result
+    }
 
-    Ok(())
+    /// After Ctrl+C has been observed, restoration owns that exact snapshot.
+    /// A failed restore keeps the original text recoverable without allowing a
+    /// later user clipboard write to be overwritten by a delayed cleanup.
+    fn observed_selection(
+        self: std::sync::Arc<Self>,
+        app: &AppHandle,
+        text: &str,
+        revision: Option<ClipboardRevision>,
+    ) -> std::sync::Arc<Self> {
+        let observed = std::sync::Arc::new(Self {
+            previous: self.previous.clone(),
+            text: text.to_owned(),
+            change_count: revision,
+            generation: self.generation,
+            keep_text: AtomicBool::new(false),
+            purpose: ClipboardPurpose::Output,
+        });
+        *app.state::<crate::text_output::OutputService>()
+            .pending_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(observed.clone());
+        observed
+    }
 }
 
 /// Attempts to send a key combination using Linux-native tools.
 /// Returns `Ok(true)` if a native tool handled it, `Ok(false)` to fall back to enigo.
 #[cfg(target_os = "linux")]
-fn try_send_key_combo_linux(paste_method: &PasteMethod) -> Result<bool, String> {
+pub(crate) fn try_send_key_combo_linux(
+    paste_method: &PasteMethod,
+    cancellation: &crate::cancellation::Cancellation,
+) -> Result<bool, String> {
     if is_wayland() {
         // Wayland: prefer wtype (but not on KDE), then dotool, then ydotool
         // Note: wtype doesn't work on KDE (no zwp_virtual_keyboard_manager_v1 support)
         if !is_kde_wayland() && is_wtype_available() {
             info!("Using wtype for key combo");
-            send_key_combo_via_wtype(paste_method)?;
+            send_key_combo_via_wtype(paste_method, cancellation)?;
             return Ok(true);
         }
         if is_dotool_available() {
             info!("Using dotool for key combo");
-            send_key_combo_via_dotool(paste_method)?;
+            send_key_combo_via_dotool(paste_method, cancellation)?;
             return Ok(true);
         }
         if is_ydotool_available() {
             info!("Using ydotool for key combo");
-            send_key_combo_via_ydotool(paste_method)?;
+            send_key_combo_via_ydotool(paste_method, cancellation)?;
             return Ok(true);
         }
     } else {
         // X11: prefer xdotool, then ydotool
         if is_xdotool_available() {
             info!("Using xdotool for key combo");
-            send_key_combo_via_xdotool(paste_method)?;
+            send_key_combo_via_xdotool(paste_method, cancellation)?;
             return Ok(true);
         }
         if is_ydotool_available() {
             info!("Using ydotool for key combo");
-            send_key_combo_via_ydotool(paste_method)?;
+            send_key_combo_via_ydotool(paste_method, cancellation)?;
             return Ok(true);
         }
     }
@@ -362,33 +546,37 @@ fn try_send_key_combo_linux(paste_method: &PasteMethod) -> Result<bool, String> 
 /// Attempts to type text directly using Linux-native tools.
 /// Returns `Ok(true)` if a native tool handled it, `Ok(false)` to fall back to enigo.
 #[cfg(target_os = "linux")]
-fn try_direct_typing_linux(text: &str, preferred_tool: TypingTool) -> Result<bool, String> {
+fn try_direct_typing_linux(
+    text: &str,
+    preferred_tool: TypingTool,
+    cancellation: &crate::cancellation::Cancellation,
+) -> Result<bool, String> {
     // If user specified a tool, try only that one
     if preferred_tool != TypingTool::Auto {
         return match preferred_tool {
             TypingTool::Wtype if is_wtype_available() => {
                 info!("Using user-specified wtype");
-                type_text_via_wtype(text)?;
+                type_text_via_wtype(text, cancellation)?;
                 Ok(true)
             }
             TypingTool::Kwtype if is_kwtype_available() => {
                 info!("Using user-specified kwtype");
-                type_text_via_kwtype(text)?;
+                type_text_via_kwtype(text, cancellation)?;
                 Ok(true)
             }
             TypingTool::Dotool if is_dotool_available() => {
                 info!("Using user-specified dotool");
-                type_text_via_dotool(text)?;
+                type_text_via_dotool(text, cancellation)?;
                 Ok(true)
             }
             TypingTool::Ydotool if is_ydotool_available() => {
                 info!("Using user-specified ydotool");
-                type_text_via_ydotool(text)?;
+                type_text_via_ydotool(text, cancellation)?;
                 Ok(true)
             }
             TypingTool::Xdotool if is_xdotool_available() => {
                 info!("Using user-specified xdotool");
-                type_text_via_xdotool(text)?;
+                type_text_via_xdotool(text, cancellation)?;
                 Ok(true)
             }
             _ => Err(format!(
@@ -403,36 +591,36 @@ fn try_direct_typing_linux(text: &str, preferred_tool: TypingTool) -> Result<boo
         // KDE Wayland: prefer kwtype (uses KDE Fake Input protocol, supports umlauts)
         if is_kde_wayland() && is_kwtype_available() {
             info!("Using kwtype for direct text input on KDE Wayland");
-            type_text_via_kwtype(text)?;
+            type_text_via_kwtype(text, cancellation)?;
             return Ok(true);
         }
         // Wayland: prefer wtype, then dotool, then ydotool
         // Note: wtype doesn't work on KDE (no zwp_virtual_keyboard_manager_v1 support)
         if !is_kde_wayland() && is_wtype_available() {
             info!("Using wtype for direct text input");
-            type_text_via_wtype(text)?;
+            type_text_via_wtype(text, cancellation)?;
             return Ok(true);
         }
         if is_dotool_available() {
             info!("Using dotool for direct text input");
-            type_text_via_dotool(text)?;
+            type_text_via_dotool(text, cancellation)?;
             return Ok(true);
         }
         if is_ydotool_available() {
             info!("Using ydotool for direct text input");
-            type_text_via_ydotool(text)?;
+            type_text_via_ydotool(text, cancellation)?;
             return Ok(true);
         }
     } else {
         // X11: prefer xdotool, then ydotool
         if is_xdotool_available() {
             info!("Using xdotool for direct text input");
-            type_text_via_xdotool(text)?;
+            type_text_via_xdotool(text, cancellation)?;
             return Ok(true);
         }
         if is_ydotool_available() {
             info!("Using ydotool for direct text input");
-            type_text_via_ydotool(text)?;
+            type_text_via_ydotool(text, cancellation)?;
             return Ok(true);
         }
     }
@@ -465,293 +653,183 @@ pub fn get_available_typing_tools() -> Vec<String> {
 
 /// Check if wtype is available (Wayland text input tool)
 #[cfg(target_os = "linux")]
-fn is_wtype_available() -> bool {
-    Command::new("which")
-        .arg("wtype")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+fn typing_tool_available(name: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| {
+        dir.join(name)
+            .metadata()
+            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+    })
 }
-
-/// Check if dotool is available (another Wayland text input tool)
+#[cfg(target_os = "linux")]
+fn is_wtype_available() -> bool {
+    typing_tool_available("wtype")
+}
 #[cfg(target_os = "linux")]
 fn is_dotool_available() -> bool {
-    Command::new("which")
-        .arg("dotool")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+    typing_tool_available("dotool")
 }
-
-/// Check if ydotool is available (uinput-based, works on both Wayland and X11)
 #[cfg(target_os = "linux")]
 fn is_ydotool_available() -> bool {
-    Command::new("which")
-        .arg("ydotool")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+    typing_tool_available("ydotool")
 }
-
 #[cfg(target_os = "linux")]
 fn is_xdotool_available() -> bool {
-    Command::new("which")
-        .arg("xdotool")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+    typing_tool_available("xdotool")
 }
-
-/// Check if kwtype is available (KDE Wayland virtual keyboard input tool)
 #[cfg(target_os = "linux")]
 fn is_kwtype_available() -> bool {
-    Command::new("which")
-        .arg("kwtype")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+    typing_tool_available("kwtype")
 }
 
-/// Check if wl-copy is available (Wayland clipboard tool)
 #[cfg(target_os = "linux")]
-fn is_wl_copy_available() -> bool {
-    Command::new("which")
-        .arg("wl-copy")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+fn type_text_via_wtype(
+    text: &str,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let mut command = Command::new("wtype");
+    command.args(["--", text]);
+    crate::text_output::input_tool::run(command, None, cancel, false)
 }
-
-/// Type text directly via wtype on Wayland.
 #[cfg(target_os = "linux")]
-fn type_text_via_wtype(text: &str) -> Result<(), String> {
-    let output = Command::new("wtype")
-        .arg("--") // Protect against text starting with -
-        .arg(text)
-        .output()
-        .map_err(|e| format!("Failed to execute wtype: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("wtype failed: {}", stderr));
-    }
-
-    Ok(())
+fn type_text_via_kwtype(
+    text: &str,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let mut command = Command::new("kwtype");
+    command.args(["--", text]);
+    crate::text_output::input_tool::run(command, None, cancel, false)
 }
-
-/// Type text directly via xdotool on X11.
 #[cfg(target_os = "linux")]
-fn type_text_via_xdotool(text: &str) -> Result<(), String> {
-    let output = Command::new("xdotool")
-        .arg("type")
-        .arg("--clearmodifiers")
-        .arg("--")
-        .arg(text)
-        .output()
-        .map_err(|e| format!("Failed to execute xdotool: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("xdotool failed: {}", stderr));
-    }
-
-    Ok(())
+fn type_text_via_xdotool(
+    text: &str,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let mut command = Command::new("xdotool");
+    command.args(["type", "--clearmodifiers", "--", text]);
+    crate::text_output::input_tool::run(command, None, cancel, false)
 }
-
-/// Type text directly via dotool (works on both Wayland and X11 via uinput).
 #[cfg(target_os = "linux")]
-fn type_text_via_dotool(text: &str) -> Result<(), String> {
-    use std::io::Write;
-    use std::process::Stdio;
-
-    let mut child = Command::new("dotool")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to spawn dotool: {}", e))?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        // dotool uses "type <text>" command
-        writeln!(stdin, "type {}", text)
-            .map_err(|e| format!("Failed to write to dotool stdin: {}", e))?;
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("Failed to wait for dotool: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("dotool failed: {}", stderr));
-    }
-
-    Ok(())
+fn type_text_via_ydotool(
+    text: &str,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let mut command = Command::new("ydotool");
+    command.args(["type", "--", text]);
+    crate::text_output::input_tool::run(command, None, cancel, false)
 }
-
-/// Type text directly via ydotool (uinput-based, requires ydotoold daemon).
 #[cfg(target_os = "linux")]
-fn type_text_via_ydotool(text: &str) -> Result<(), String> {
-    let output = Command::new("ydotool")
-        .arg("type")
-        .arg("--")
-        .arg(text)
-        .output()
-        .map_err(|e| format!("Failed to execute ydotool: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("ydotool failed: {}", stderr));
-    }
-
-    Ok(())
+fn type_text_via_dotool(
+    text: &str,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    crate::text_output::input_tool::run(
+        Command::new("dotool"),
+        Some(&crate::text_output::input_tool::dotool_text(text)),
+        cancel,
+        false,
+    )
 }
-
-/// Type text directly via kwtype (KDE Wayland virtual keyboard, uses KDE Fake Input protocol).
 #[cfg(target_os = "linux")]
-fn type_text_via_kwtype(text: &str) -> Result<(), String> {
-    let output = Command::new("kwtype")
-        .arg("--")
-        .arg(text)
-        .output()
-        .map_err(|e| format!("Failed to execute kwtype: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("kwtype failed: {}", stderr));
-    }
-
-    Ok(())
-}
-
-/// Write text to clipboard via wl-copy (Wayland clipboard tool).
-/// Uses Stdio::null() to avoid blocking on repeated calls — wl-copy forks a
-/// daemon that inherits piped fds, causing read_to_end to hang indefinitely.
-#[cfg(target_os = "linux")]
-fn write_clipboard_via_wl_copy(text: &str) -> Result<(), String> {
-    use std::process::Stdio;
-    let status = Command::new("wl-copy")
-        .arg("--")
-        .arg(text)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|e| format!("Failed to execute wl-copy: {}", e))?;
-
-    if !status.success() {
-        return Err("wl-copy failed".into());
-    }
-
-    Ok(())
-}
-
-/// Send a key combination (e.g., Ctrl+V) via wtype on Wayland.
-#[cfg(target_os = "linux")]
-fn send_key_combo_via_wtype(paste_method: &PasteMethod) -> Result<(), String> {
-    let args: Vec<&str> = match paste_method {
-        PasteMethod::CtrlV => vec!["-M", "ctrl", "-k", "v"],
-        PasteMethod::ShiftInsert => vec!["-M", "shift", "-k", "Insert"],
-        PasteMethod::CtrlShiftV => vec!["-M", "ctrl", "-M", "shift", "-k", "v"],
+fn send_key_combo_via_wtype(
+    method: &PasteMethod,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let args: &[&str] = match method {
+        PasteMethod::CtrlV => &["-M", "ctrl", "-k", "v"],
+        PasteMethod::ShiftInsert => &["-M", "shift", "-k", "Insert"],
+        PasteMethod::CtrlShiftV => &["-M", "ctrl", "-M", "shift", "-k", "v"],
         _ => return Err("Unsupported paste method".into()),
     };
-
-    let output = Command::new("wtype")
-        .args(&args)
-        .output()
-        .map_err(|e| format!("Failed to execute wtype: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("wtype failed: {}", stderr));
-    }
-
-    Ok(())
+    let mut command = Command::new("wtype");
+    command.args(args);
+    crate::text_output::input_tool::run(command, None, cancel, false)
 }
-
-/// Send a key combination (e.g., Ctrl+V) via dotool.
 #[cfg(target_os = "linux")]
-fn send_key_combo_via_dotool(paste_method: &PasteMethod) -> Result<(), String> {
-    let command = match paste_method {
-        PasteMethod::CtrlV => "echo key ctrl+v | dotool",
-        PasteMethod::ShiftInsert => "echo key shift+insert | dotool",
-        PasteMethod::CtrlShiftV => "echo key ctrl+shift+v | dotool",
-        _ => return Err("Unsupported paste method".into()),
-    };
-    use std::process::Stdio;
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|e| format!("Failed to execute dotool: {}", e))?;
-    if !status.success() {
-        return Err("dotool failed".into());
-    }
-
-    Ok(())
-}
-
-/// Send a key combination (e.g., Ctrl+V) via ydotool (requires ydotoold daemon).
-#[cfg(target_os = "linux")]
-fn send_key_combo_via_ydotool(paste_method: &PasteMethod) -> Result<(), String> {
-    // ydotool uses Linux input event keycodes with format <keycode>:<pressed>
-    // where pressed is 1 for down, 0 for up. Keycodes: ctrl=29, shift=42, v=47, insert=110
-    let args: Vec<&str> = match paste_method {
-        PasteMethod::CtrlV => vec!["key", "29:1", "47:1", "47:0", "29:0"],
-        PasteMethod::ShiftInsert => vec!["key", "42:1", "110:1", "110:0", "42:0"],
-        PasteMethod::CtrlShiftV => vec!["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"],
-        _ => return Err("Unsupported paste method".into()),
-    };
-
-    let output = Command::new("ydotool")
-        .args(&args)
-        .output()
-        .map_err(|e| format!("Failed to execute ydotool: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("ydotool failed: {}", stderr));
-    }
-
-    Ok(())
-}
-
-/// Send a key combination (e.g., Ctrl+V) via xdotool on X11.
-#[cfg(target_os = "linux")]
-fn send_key_combo_via_xdotool(paste_method: &PasteMethod) -> Result<(), String> {
-    let key_combo = match paste_method {
+fn send_key_combo_via_dotool(
+    method: &PasteMethod,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let key = match method {
         PasteMethod::CtrlV => "ctrl+v",
+        PasteMethod::ShiftInsert => "shift+insert",
         PasteMethod::CtrlShiftV => "ctrl+shift+v",
-        PasteMethod::ShiftInsert => "shift+Insert",
         _ => return Err("Unsupported paste method".into()),
     };
-
-    let output = Command::new("xdotool")
-        .arg("key")
-        .arg("--clearmodifiers")
-        .arg(key_combo)
-        .output()
-        .map_err(|e| format!("Failed to execute xdotool: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("xdotool failed: {}", stderr));
-    }
-
-    Ok(())
+    crate::text_output::input_tool::run(
+        Command::new("dotool"),
+        Some(&format!("key {key}\n")),
+        cancel,
+        false,
+    )
+}
+#[cfg(target_os = "linux")]
+fn send_key_combo_via_ydotool(
+    method: &PasteMethod,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let args: &[&str] = match method {
+        PasteMethod::CtrlV => &["29:1", "47:1", "47:0", "29:0"],
+        PasteMethod::CtrlShiftV => &["29:1", "42:1", "47:1", "47:0", "42:0", "29:0"],
+        PasteMethod::ShiftInsert => &["42:1", "110:1", "110:0", "42:0"],
+        _ => return Err("Unsupported paste method".into()),
+    };
+    let mut command = Command::new("ydotool");
+    command.arg("key").args(args);
+    crate::text_output::input_tool::run(command, None, cancel, false)
+}
+#[cfg(target_os = "linux")]
+fn send_key_combo_via_xdotool(
+    method: &PasteMethod,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    let key = match method {
+        PasteMethod::CtrlV => "ctrl+v",
+        PasteMethod::ShiftInsert => "shift+Insert",
+        PasteMethod::CtrlShiftV => "ctrl+shift+v",
+        _ => return Err("Unsupported paste method".into()),
+    };
+    let mut command = Command::new("xdotool");
+    command.args(["key", "--clearmodifiers", key]);
+    crate::text_output::input_tool::run(command, None, cancel, false)
 }
 
-/// Pastes text by invoking an external script.
-/// The script receives the text to paste as a single argument.
-fn paste_via_external_script(text: &str, script_path: &str) -> Result<(), String> {
-    paste_via_external_script_with_timeout(text, script_path, EXTERNAL_SCRIPT_TIMEOUT)
+/// External scripts have no destination acknowledgement. Cancellation/timeout
+/// stops and drains the process tree; callers conservatively retain uncertainty.
+pub(crate) fn run_external_script(
+    text: &str,
+    path: &Path,
+    cancellation: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    paste_via_external_script_with_control(text, path, EXTERNAL_SCRIPT_TIMEOUT, cancellation)
 }
 
+#[cfg(test)]
 fn paste_via_external_script_with_timeout(
     text: &str,
     script_path: &str,
     timeout: Duration,
 ) -> Result<(), String> {
     let script_path = validate_external_script_path(script_path)?;
+    paste_via_external_script_with_control(
+        text,
+        &script_path,
+        timeout,
+        &crate::cancellation::Cancellation::default(),
+    )
+}
+
+fn paste_via_external_script_with_control(
+    text: &str,
+    script_path: &Path,
+    timeout: Duration,
+    cancellation: &crate::cancellation::Cancellation,
+) -> Result<(), String> {
+    if cancellation.is_cancelled() {
+        return Err("External output cancelled.".into());
+    }
     info!("Pasting via external script: {}", script_path.display());
 
     let stdout_path = std::env::temp_dir().join(format!(
@@ -769,7 +847,13 @@ fn paste_via_external_script_with_timeout(
         format!("Failed to create external script stderr file: {err}")
     })?;
 
-    let mut child = Command::new(&script_path)
+    let mut command = Command::new(script_path);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let child = command
         .arg(text)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
@@ -783,6 +867,21 @@ fn paste_via_external_script_with_timeout(
             )
         })?;
 
+    let mut process = ScriptProcess {
+        child,
+        stdout_path: stdout_path.clone(),
+        stderr_path: stderr_path.clone(),
+        #[cfg(windows)]
+        job: None,
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        process.job = Some(crate::process_tree::WindowsTree::attach_raw(
+            process.child.as_raw_handle(),
+        )?);
+    }
+    let child = &mut process.child;
     let started_at = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|err| {
@@ -792,15 +891,24 @@ fn paste_via_external_script_with_timeout(
             break status;
         }
 
-        if started_at.elapsed() >= timeout {
+        if cancellation.is_cancelled() || started_at.elapsed() >= timeout {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            #[cfg(windows)]
+            if let Some(job) = process.job.as_ref() {
+                let _ = job.terminate();
+            }
             let _ = child.kill();
             let _ = child.wait();
             let stderr = read_limited_external_script_output(&stderr_path);
             let stdout = read_limited_external_script_output(&stdout_path);
             cleanup_external_script_output(&stdout_path, &stderr_path);
             return Err(format!(
-                "External script '{}' timed out after {} seconds. stderr: {}, stdout: {}",
+                "External script '{}' stopped or timed out (cancelled: {}, timeout {} seconds). stderr: {}, stdout: {}",
                 script_path.display(),
+                cancellation.is_cancelled(),
                 timeout.as_secs(),
                 stderr.trim(),
                 stdout.trim()
@@ -825,6 +933,31 @@ fn paste_via_external_script_with_timeout(
     }
 
     Ok(())
+}
+
+/// Stop/drain the owned process tree and remove private output files on every
+/// return, including polling errors, cancellation, successful exit and panic.
+struct ScriptProcess {
+    child: std::process::Child,
+    stdout_path: PathBuf,
+    stderr_path: PathBuf,
+    #[cfg(windows)]
+    job: Option<crate::process_tree::WindowsTree>,
+}
+impl Drop for ScriptProcess {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        if let Some(job) = self.job.as_ref() {
+            let _ = job.terminate();
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        cleanup_external_script_output(&self.stdout_path, &self.stderr_path);
+    }
 }
 
 pub(crate) fn validate_external_script_path(script_path: &str) -> Result<PathBuf, String> {
@@ -886,31 +1019,28 @@ fn read_limited_external_script_output(path: &Path) -> String {
 }
 
 fn cleanup_external_script_output(stdout_path: &Path, stderr_path: &Path) {
-    if let Err(err) = fs::remove_file(stdout_path) {
-        warn!(
-            "Failed to remove external script stdout file '{}': {}",
-            stdout_path.display(),
-            err
-        );
-    }
-    if let Err(err) = fs::remove_file(stderr_path) {
-        warn!(
-            "Failed to remove external script stderr file '{}': {}",
-            stderr_path.display(),
-            err
-        );
+    for path in [stdout_path, stderr_path] {
+        if let Err(error) = fs::remove_file(path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                warn!(
+                    "Failed to remove script output '{}': {error}",
+                    path.display()
+                );
+            }
+        }
     }
 }
 
 /// Types text directly by simulating individual key presses.
-fn paste_direct(
+pub(crate) fn paste_direct(
     enigo: &mut Enigo,
     text: &str,
     #[cfg(target_os = "linux")] typing_tool: TypingTool,
+    #[cfg(target_os = "linux")] cancellation: &crate::cancellation::Cancellation,
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        if try_direct_typing_linux(text, typing_tool)? {
+        if try_direct_typing_linux(text, typing_tool, cancellation)? {
             return Ok(());
         }
         info!("Falling back to enigo for direct text input");
@@ -919,62 +1049,20 @@ fn paste_direct(
     input::paste_text_direct(enigo, text)
 }
 
-fn send_return_key(enigo: &mut Enigo, key_type: AutoSubmitKey) -> Result<(), String> {
-    match key_type {
-        AutoSubmitKey::Enter => {
-            enigo
-                .key(Key::Return, Direction::Press)
-                .map_err(|e| format!("Failed to press Return key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Release)
-                .map_err(|e| format!("Failed to release Return key: {}", e))?;
-        }
-        AutoSubmitKey::CtrlEnter => {
-            enigo
-                .key(Key::Control, Direction::Press)
-                .map_err(|e| format!("Failed to press Control key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Press)
-                .map_err(|e| format!("Failed to press Return key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Release)
-                .map_err(|e| format!("Failed to release Return key: {}", e))?;
-            enigo
-                .key(Key::Control, Direction::Release)
-                .map_err(|e| format!("Failed to release Control key: {}", e))?;
-        }
-        AutoSubmitKey::CmdEnter => {
-            enigo
-                .key(Key::Meta, Direction::Press)
-                .map_err(|e| format!("Failed to press Meta/Cmd key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Press)
-                .map_err(|e| format!("Failed to press Return key: {}", e))?;
-            enigo
-                .key(Key::Return, Direction::Release)
-                .map_err(|e| format!("Failed to release Return key: {}", e))?;
-            enigo
-                .key(Key::Meta, Direction::Release)
-                .map_err(|e| format!("Failed to release Meta/Cmd key: {}", e))?;
-        }
-    }
-
-    Ok(())
-}
-
-fn should_send_auto_submit(auto_submit: bool, paste_method: PasteMethod) -> bool {
-    auto_submit && paste_method != PasteMethod::None
-}
-
-fn paste_method_requires_keyboard_automation(paste_method: PasteMethod) -> bool {
-    paste_method != PasteMethod::None
+pub(crate) fn send_return_key(enigo: &mut Enigo, key: AutoSubmitKey) -> Result<(), String> {
+    let modifiers: &[Key] = match key {
+        AutoSubmitKey::Enter => &[],
+        AutoSubmitKey::CtrlEnter => &[Key::Control],
+        AutoSubmitKey::CmdEnter => &[Key::Meta],
+    };
+    input::send_chord(enigo, modifiers, Key::Return, 0)
 }
 
 fn clipboard_copy_changed(
     selected_text: &str,
     sentinel: &str,
-    current_change_count: Option<i64>,
-    sentinel_change_count: Option<i64>,
+    current_change_count: Option<ClipboardRevision>,
+    sentinel_change_count: Option<ClipboardRevision>,
 ) -> bool {
     match (current_change_count, sentinel_change_count) {
         (Some(after_copy), Some(after_sentinel)) => after_copy != after_sentinel,
@@ -983,18 +1071,54 @@ fn clipboard_copy_changed(
 }
 
 /// Read current plain text from the system clipboard without altering clipboard state.
-pub fn get_clipboard_text(app_handle: &AppHandle) -> Option<String> {
-    app_handle
-        .clipboard()
-        .read_text()
-        .ok()
-        .filter(|s| !s.is_empty())
+pub fn get_clipboard_text(app: &AppHandle) -> Option<String> {
+    read_clipboard_text(app).ok().flatten()
+}
+
+pub(crate) fn read_clipboard_text(app: &AppHandle) -> Result<Option<String>, String> {
+    let snapshot = clipboard_snapshot(app, &crate::cancellation::Cancellation::default())?;
+    let current = snapshot.text.unwrap_or_default();
+    let service = app
+        .try_state::<crate::text_output::OutputService>()
+        .ok_or("The text output service is not ready.")?;
+    let pending = service
+        .pending_restore
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let content = pending
+        .as_ref()
+        .and_then(|ticket| {
+            ticket.inherited_target(
+                service.clipboard_generation(),
+                snapshot.revision,
+                Some(&current),
+            )
+        })
+        .unwrap_or(&current)
+        .to_owned();
+    Ok((!content.is_empty()).then_some(content))
 }
 
 pub fn passive_selection_app_pid() -> Option<i32> {
     #[cfg(target_os = "macos")]
     return crate::correction_tracker::field_monitor_macos::frontmost_application_pid();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        let window = unsafe { GetForegroundWindow() };
+        if window.0.is_null() {
+            return None;
+        }
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(window, Some(&mut pid));
+        }
+        return (pid > 0).then_some(pid as i32);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     None
 }
 
@@ -1024,232 +1148,102 @@ pub fn observe_selected_text_passive(
 }
 
 pub fn capture_selected_text(app_handle: &AppHandle) -> Result<Option<String>, String> {
-    let clipboard = app_handle.clipboard();
-    let previous_content = clipboard.read_text().unwrap_or_default();
+    let cancellation = app_handle
+        .state::<crate::text_output::OutputService>()
+        .cancellation();
+    capture_selected_text_owned(app_handle, cancellation)
+}
 
-    input::ensure_enigo_initialized(app_handle)?;
-    let enigo_state = app_handle
-        .try_state::<EnigoState>()
-        .ok_or("Enigo state not initialized")?;
-    let mut enigo = enigo_state
-        .0
-        .lock()
-        .map_err(|e| format!("Failed to lock Enigo: {}", e))?;
-
+pub(crate) fn capture_selected_text_owned(
+    app_handle: &AppHandle,
+    token: std::sync::Arc<crate::cancellation::Cancellation>,
+) -> Result<Option<String>, String> {
+    let service = app_handle.state::<crate::text_output::OutputService>();
+    let _lease = service.acquire(&token)?;
     let sentinel = format!("vox-jot-copy-sentinel-{}", uuid::Uuid::new_v4());
-    clipboard.write_text(&sentinel).map_err(|e| {
-        format!(
-            "Failed to prepare clipboard for selected text capture: {}",
-            e
+    #[cfg(target_os = "linux")]
+    crate::text_output::on_main(app_handle, token.clone(), input::ensure_enigo_initialized)?;
+    let sentinel_for_prepare = sentinel.clone();
+    let prepare_token = token.clone();
+    let prepare = move |app: &AppHandle| {
+        #[cfg(not(target_os = "linux"))]
+        input::ensure_enigo_initialized(app)?;
+        PreparedClipboard::prepare_for(
+            app,
+            sentinel_for_prepare,
+            &prepare_token,
+            ClipboardPurpose::SelectionCapture,
         )
-    })?;
-    mark_pasteboard_transient();
-    let sentinel_change_count = pasteboard_change_count();
-
-    if let Err(err) = input::send_copy_ctrl_c(&mut enigo) {
-        let _ = clipboard.write_text(&previous_content);
-        return Err(err);
-    }
-    std::thread::sleep(Duration::from_millis(120));
-
-    let selected_text = clipboard.read_text().unwrap_or_default();
-    let copied_selection = clipboard_copy_changed(
-        &selected_text,
-        &sentinel,
-        pasteboard_change_count(),
-        sentinel_change_count,
-    );
-    let _ = clipboard.write_text(&previous_content);
-
-    if !copied_selection || selected_text.trim().is_empty() {
-        Ok(None)
+    };
+    #[cfg(target_os = "linux")]
+    let pending = prepare(app_handle)?;
+    #[cfg(not(target_os = "linux"))]
+    let pending = crate::text_output::on_main(app_handle, token.clone(), prepare)?;
+    let _restore = SelectionClipboardRestore {
+        app: app_handle.clone(),
+        pending: pending.clone(),
+    };
+    let sentinel_count = pending.change_count;
+    let copied = if service.is_closed() || token.is_cancelled() {
+        Err("Selection capture cancelled.".to_string())
     } else {
-        Ok(Some(selected_text))
+        (|| {
+            let enigo = app_handle.state::<EnigoState>();
+            let mut enigo = enigo.0.lock().map_err(|e| e.to_string())?;
+            input::send_copy_ctrl_c(&mut enigo)
+        })()
+    };
+    if copied.is_ok() {
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    let observe = move |app: &AppHandle| {
+        let snapshot = clipboard_snapshot(app, &crate::cancellation::Cancellation::default())?;
+        let text = snapshot.text.unwrap_or_default();
+        let changed = clipboard_copy_changed(&text, &sentinel, snapshot.revision, sentinel_count);
+        pending
+            .observed_selection(app, &text, snapshot.revision)
+            .apply_native(app)?;
+        Ok(changed
+            .then_some(text)
+            .filter(|text| !text.trim().is_empty()))
+    };
+    #[cfg(target_os = "linux")]
+    let selected = observe(app_handle)?;
+    #[cfg(not(target_os = "linux"))]
+    let selected = crate::text_output::on_main_cleanup(app_handle, observe)?;
+    copied?;
+    if token.is_cancelled() || service.is_closed() {
+        Err("Selection capture cancelled.".into())
+    } else {
+        Ok(selected)
     }
 }
 
-pub fn paste(text: String, app_handle: AppHandle) -> Result<(), String> {
-    paste_with_submit_override(text, app_handle, None)
+struct SelectionClipboardRestore {
+    app: AppHandle,
+    pending: std::sync::Arc<PreparedClipboard>,
 }
-
-pub fn paste_with_submit_override(
-    text: String,
-    app_handle: AppHandle,
-    submit_override: Option<AutoSubmitKey>,
-) -> Result<(), String> {
-    let settings = get_settings(&app_handle);
-    paste_with_settings_and_submit_override(text, app_handle, &settings, submit_override)
-}
-
-pub fn paste_with_settings_and_submit_override(
-    text: String,
-    app_handle: AppHandle,
-    settings: &crate::settings::AppSettings,
-    submit_override: Option<AutoSubmitKey>,
-) -> Result<(), String> {
-    paste_with_settings_and_guard(text, app_handle, settings, submit_override, None)
+impl Drop for SelectionClipboardRestore {
+    fn drop(&mut self) {
+        let still_pending = self
+            .app
+            .state::<crate::text_output::OutputService>()
+            .pending_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|pending| std::sync::Arc::ptr_eq(pending, &self.pending));
+        if still_pending {
+            self.pending.clone().restore(self.app.clone(), false);
+        }
+    }
 }
 
 pub(crate) const PASTE_TARGET_CHANGED: &str = "The destination changed before paste.";
 
-#[cfg(all(target_os = "macos", not(vox_jot_app_store)))]
-pub(crate) fn paste_with_focus_guard(
-    text: String,
-    app_handle: AppHandle,
-    settings: &crate::settings::AppSettings,
-    guard: &dyn Fn() -> bool,
-) -> Result<(), String> {
-    let mut settings = settings.clone();
-    settings.paste_method = PasteMethod::CtrlV;
-    settings.append_trailing_space = false;
-    settings.auto_submit = false;
-    paste_with_settings_and_guard(text, app_handle, &settings, None, Some(guard))
-}
-
-fn paste_with_settings_and_guard(
-    text: String,
-    app_handle: AppHandle,
-    settings: &crate::settings::AppSettings,
-    submit_override: Option<AutoSubmitKey>,
-    guard: Option<&dyn Fn() -> bool>,
-) -> Result<(), String> {
-    let requested_paste_method = settings.paste_method;
-    let paste_method = effective_paste_method(requested_paste_method);
-    let paste_delay_ms = settings.paste_delay_ms;
-    let should_copy_after_output =
-        settings.clipboard_handling == ClipboardHandling::CopyToClipboard;
-
-    // Append trailing space if setting is enabled
-    let text = if settings.append_trailing_space {
-        format!("{} ", text)
-    } else {
-        text
-    };
-
-    info!(
-        "Using paste method: {:?} (requested: {:?}), delay: {}ms",
-        paste_method, requested_paste_method, paste_delay_ms
-    );
-
-    if !paste_method_requires_keyboard_automation(paste_method) {
-        info!("PasteMethod::None selected - skipping keyboard automation");
-        if should_copy_after_output {
-            let clipboard = app_handle.clipboard();
-            clipboard
-                .write_text(&text)
-                .map_err(|e| format!("Failed to copy to clipboard: {}", e))?;
-        }
-
-        return Ok(());
-    }
-
-    // Get the managed Enigo instance
-    input::ensure_enigo_initialized(&app_handle)?;
-    let enigo_state = app_handle
-        .try_state::<EnigoState>()
-        .ok_or("Enigo state not initialized")?;
-    let mut enigo = enigo_state
-        .0
-        .lock()
-        .map_err(|e| format!("Failed to lock Enigo: {}", e))?;
-
-    // Perform the paste operation
-    match paste_method {
-        PasteMethod::None => unreachable!("PasteMethod::None returns before keyboard automation"),
-        PasteMethod::Direct => {
-            paste_direct(
-                &mut enigo,
-                &text,
-                #[cfg(target_os = "linux")]
-                settings.typing_tool,
-            )?;
-        }
-        PasteMethod::CtrlV | PasteMethod::CtrlShiftV | PasteMethod::ShiftInsert => {
-            paste_via_clipboard(
-                &mut enigo,
-                &text,
-                &app_handle,
-                &paste_method,
-                paste_delay_ms,
-                if should_copy_after_output {
-                    ClipboardRestoreTarget::DictatedText
-                } else {
-                    ClipboardRestoreTarget::PreviousContent
-                },
-                guard,
-            )?
-        }
-        PasteMethod::ExternalScript => {
-            let script_path = settings
-                .external_script_path
-                .as_ref()
-                .filter(|p| !p.is_empty())
-                .ok_or("External script path is not configured")?;
-            paste_via_external_script(&text, script_path)?;
-        }
-    }
-
-    if let Some(submit_key) = submit_override {
-        if paste_method != PasteMethod::None {
-            std::thread::sleep(Duration::from_millis(50));
-            send_return_key(&mut enigo, submit_key)?;
-        }
-    } else if should_send_auto_submit(settings.auto_submit, paste_method) {
-        std::thread::sleep(Duration::from_millis(50));
-        send_return_key(&mut enigo, settings.auto_submit_key)?;
-    }
-
-    // After pasting, optionally copy to clipboard based on settings
-    if should_copy_after_output
-        && !matches!(
-            paste_method,
-            PasteMethod::CtrlV | PasteMethod::CtrlShiftV | PasteMethod::ShiftInsert
-        )
-    {
-        let clipboard = app_handle.clipboard();
-        clipboard
-            .write_text(&text)
-            .map_err(|e| format!("Failed to copy to clipboard: {}", e))?;
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn auto_submit_requires_setting_enabled() {
-        assert!(!should_send_auto_submit(false, PasteMethod::CtrlV));
-        assert!(!should_send_auto_submit(false, PasteMethod::Direct));
-    }
-
-    #[test]
-    fn auto_submit_skips_none_paste_method() {
-        assert!(!should_send_auto_submit(true, PasteMethod::None));
-    }
-
-    #[test]
-    fn auto_submit_runs_for_active_paste_methods() {
-        assert!(should_send_auto_submit(true, PasteMethod::CtrlV));
-        assert!(should_send_auto_submit(true, PasteMethod::Direct));
-        assert!(should_send_auto_submit(true, PasteMethod::CtrlShiftV));
-        assert!(should_send_auto_submit(true, PasteMethod::ShiftInsert));
-    }
-
-    #[test]
-    fn clipboard_only_does_not_require_keyboard_automation() {
-        assert!(!paste_method_requires_keyboard_automation(
-            PasteMethod::None
-        ));
-        assert!(paste_method_requires_keyboard_automation(
-            PasteMethod::CtrlV
-        ));
-        assert!(paste_method_requires_keyboard_automation(
-            PasteMethod::Direct
-        ));
-    }
 
     #[test]
     fn direct_paste_override_matches_bundle_id_case_insensitively() {
@@ -1264,8 +1258,8 @@ mod tests {
         assert!(!clipboard_copy_changed(
             "selected",
             "sentinel",
-            Some(42),
-            Some(42)
+            Some(ClipboardRevision::System(42)),
+            Some(ClipboardRevision::System(42))
         ));
     }
 
@@ -1274,8 +1268,8 @@ mod tests {
         assert!(clipboard_copy_changed(
             "previous text",
             "sentinel",
-            Some(43),
-            Some(42)
+            Some(ClipboardRevision::System(43)),
+            Some(ClipboardRevision::System(42))
         ));
         assert!(clipboard_copy_changed(
             "previous text",
@@ -1333,5 +1327,210 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("timed out"));
+    }
+
+    #[test]
+    fn restore_ownership_preserves_original_across_fast_outputs_and_newer_copies() {
+        let first = PreparedClipboard {
+            previous: "user clipboard".into(),
+            text: "first output".into(),
+            change_count: Some(ClipboardRevision::System(12)),
+            generation: 1,
+            keep_text: AtomicBool::new(false),
+            purpose: ClipboardPurpose::Output,
+        };
+        assert_eq!(
+            first.inherited_target(1, Some(ClipboardRevision::System(12)), Some("first output")),
+            Some("user clipboard")
+        );
+        let second = PreparedClipboard {
+            previous: first
+                .inherited_target(1, Some(ClipboardRevision::System(12)), Some("first output"))
+                .unwrap()
+                .into(),
+            text: "second output".into(),
+            change_count: Some(ClipboardRevision::System(13)),
+            generation: 2,
+            keep_text: AtomicBool::new(false),
+            purpose: ClipboardPurpose::Output,
+        };
+        assert!(!first.owned(
+            2,
+            Some(ClipboardRevision::System(13)),
+            Some("second output")
+        ));
+        assert!(second.owned(
+            2,
+            Some(ClipboardRevision::System(13)),
+            Some("second output")
+        ));
+        assert_eq!(second.previous, "user clipboard");
+        // A new user/app copy of identical text still invalidates the ticket.
+        assert!(!second.owned(
+            3,
+            Some(ClipboardRevision::System(13)),
+            Some("second output")
+        ));
+        assert!(!second.owned(
+            2,
+            Some(ClipboardRevision::System(14)),
+            Some("second output")
+        ));
+        let fallback = PreparedClipboard {
+            change_count: None,
+            ..second
+        };
+        assert!(!fallback.owned(2, None, Some("external copy")));
+    }
+
+    #[test]
+    fn selection_capture_exposes_the_original_until_its_temporary_copy_is_observed() {
+        let capture = PreparedClipboard {
+            previous: "user clipboard".into(),
+            text: "sentinel".into(),
+            change_count: Some(ClipboardRevision::System(10)),
+            generation: 2,
+            keep_text: AtomicBool::new(false),
+            purpose: ClipboardPurpose::SelectionCapture,
+        };
+        assert_eq!(
+            capture.inherited_target(
+                2,
+                Some(ClipboardRevision::System(11)),
+                Some("selected text")
+            ),
+            Some("user clipboard")
+        );
+        assert!(!capture.owned(
+            3,
+            Some(ClipboardRevision::System(11)),
+            Some("selected text")
+        ));
+        let observed = PreparedClipboard {
+            text: "selected text".into(),
+            change_count: Some(ClipboardRevision::System(11)),
+            purpose: ClipboardPurpose::Output,
+            ..capture
+        };
+        assert!(observed.owned(
+            2,
+            Some(ClipboardRevision::System(11)),
+            Some("selected text")
+        ));
+        assert!(!observed.owned(
+            2,
+            Some(ClipboardRevision::System(12)),
+            Some("new user copy")
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires an isolated X11 test display"]
+    fn native_x11_pending_tickets_use_receipts_for_restore_and_original_for_logical_capture() {
+        let display = std::env::var("VOX_JOT_X11_TEST_DISPLAY").unwrap();
+        assert_eq!(std::env::var("DISPLAY").unwrap(), display);
+        let source =
+            crate::text_output::x11_clipboard::Clipboard::start(Some(display.clone())).unwrap();
+        let external = crate::text_output::x11_clipboard::Clipboard::start(Some(display)).unwrap();
+        let receipt = source
+            .write(
+                "sentinel".into(),
+                &crate::cancellation::Cancellation::default(),
+            )
+            .unwrap();
+        source
+            .read(&crate::cancellation::Cancellation::default())
+            .unwrap();
+        assert!(source.is_owned(receipt));
+        let capture = PreparedClipboard {
+            previous: "original".into(),
+            text: "sentinel".into(),
+            change_count: Some(ClipboardRevision::Linux(
+                crate::text_output::linux_clipboard::Receipt::X11(receipt),
+            )),
+            generation: 2,
+            keep_text: AtomicBool::new(false),
+            purpose: ClipboardPurpose::SelectionCapture,
+        };
+        external
+            .write(
+                "selected text".into(),
+                &crate::cancellation::Cancellation::default(),
+            )
+            .unwrap();
+        external
+            .read(&crate::cancellation::Cancellation::default())
+            .unwrap();
+        let observed = source
+            .read(&crate::cancellation::Cancellation::default())
+            .unwrap();
+        assert!(!source.is_owned(receipt));
+        let revision = Some(ClipboardRevision::Linux(
+            crate::text_output::linux_clipboard::Receipt::X11(observed.receipt),
+        ));
+        assert!(!capture.owned(2, revision, observed.text.as_deref()));
+        assert_eq!(
+            capture.inherited_target(2, revision, observed.text.as_deref()),
+            Some("original")
+        );
+        let observed_ticket = PreparedClipboard {
+            text: "selected text".into(),
+            change_count: revision,
+            purpose: ClipboardPurpose::Output,
+            ..capture
+        };
+        assert!(observed_ticket.owned(2, revision, observed.text.as_deref()));
+        external
+            .write(
+                "selected text".into(),
+                &crate::cancellation::Cancellation::default(),
+            )
+            .unwrap();
+        external
+            .read(&crate::cancellation::Cancellation::default())
+            .unwrap();
+        let newer = source
+            .read(&crate::cancellation::Cancellation::default())
+            .unwrap();
+        assert!(!observed_ticket.owned(
+            2,
+            Some(ClipboardRevision::Linux(
+                crate::text_output::linux_clipboard::Receipt::X11(newer.receipt)
+            )),
+            newer.text.as_deref()
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelled_script_drains_descendants_before_releasing_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("script.sh");
+        let started = dir.path().join("started");
+        let late = dir.path().join("late");
+        fs::write(
+            &script,
+            "#!/bin/sh\n(sleep 0.25; echo late > \"$1/late\") &\necho started > \"$1/started\"\nwait\n",
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let token = std::sync::Arc::new(crate::cancellation::Cancellation::default());
+        let worker_token = token.clone();
+        let directory = dir.path().to_string_lossy().into_owned();
+        let worker =
+            std::thread::spawn(move || run_external_script(&directory, &script, &worker_token));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !started.exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        token.cancel();
+        assert!(worker.join().unwrap().is_err());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            !late.exists(),
+            "cancelled descendant wrote after the output lease could be released"
+        );
     }
 }

@@ -163,8 +163,6 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
     def test_openvoice_package_source_accepts_nested_download_layout(self):
         temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-openvoice-"))
         config = RuntimeConfig(
-            listen_host="127.0.0.1",
-            listen_port=0,
             model_store=temp_root / "store",
             state_dir=temp_root / "state",
             profiles_dir=None,
@@ -240,8 +238,6 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
     def test_chatterbox_turbo_installs_package_from_base_source(self):
         temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-install-"))
         config = RuntimeConfig(
-            listen_host="127.0.0.1",
-            listen_port=0,
             model_store=temp_root / "store",
             state_dir=temp_root / "state",
             profiles_dir=None,
@@ -259,8 +255,6 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
     def test_managed_runtime_readiness_checks_imported_synthesis_modules(self):
         temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-ready-"))
         config = RuntimeConfig(
-            listen_host="127.0.0.1",
-            listen_port=0,
             model_store=temp_root / "store",
             state_dir=temp_root / "state",
             profiles_dir=None,
@@ -285,8 +279,6 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
     def test_xtts_runtime_installs_coqui_package_not_weights_folder(self):
         temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-xtts-install-"))
         config = RuntimeConfig(
-            listen_host="127.0.0.1",
-            listen_port=0,
             model_store=temp_root / "store",
             state_dir=temp_root / "state",
             profiles_dir=None,

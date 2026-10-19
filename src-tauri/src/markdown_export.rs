@@ -29,7 +29,7 @@ struct MarkdownExportRecord {
     title: String,
     transcription: String,
     post_processed: Option<String>,
-    pasted: Option<String>,
+    output_text: Option<String>,
     duration_ms: Option<i64>,
 }
 
@@ -77,11 +77,13 @@ fn selected_content<'a>(
     source: MarkdownExportContentSource,
     transcription: &'a str,
     post_processed: Option<&'a str>,
-    pasted: Option<&'a str>,
+    output_text: Option<&'a str>,
 ) -> &'a str {
     match source {
         MarkdownExportContentSource::Raw => transcription,
-        MarkdownExportContentSource::Final => pasted.or(post_processed).unwrap_or(transcription),
+        MarkdownExportContentSource::Final => {
+            output_text.or(post_processed).unwrap_or(transcription)
+        }
     }
 }
 
@@ -365,7 +367,8 @@ pub fn maybe_export_markdown(
     timestamp: i64,
     transcription: &str,
     post_processed: Option<&str>,
-    pasted: Option<&str>,
+    output_text: Option<&str>,
+    output_succeeded: bool,
     duration_ms: Option<i64>,
     display_title: &str,
     is_rewrite_selection: bool,
@@ -410,7 +413,7 @@ pub fn maybe_export_markdown(
         snapshot.content_source,
         transcription,
         post_processed,
-        pasted,
+        output_text,
     );
     let skip_reason = if text.trim().is_empty() {
         Some("Skipped because the selected export text was empty.")
@@ -418,8 +421,8 @@ pub fn maybe_export_markdown(
         Some("Skipped because the dictation was below the minimum word count.")
     } else if is_rewrite_selection && !include_rewrites {
         Some("Skipped because selection rewrites are excluded by the export settings.")
-    } else if pasted.is_none() && !include_failed_paste {
-        Some("Skipped because the text was not delivered to another app.")
+    } else if !output_succeeded && !include_failed_paste {
+        Some("Skipped because automatic output was blocked, failed, cancelled or uncertain.")
     } else {
         None
     };
@@ -444,7 +447,7 @@ pub fn maybe_export_markdown(
         title: display_title.to_string(),
         transcription: transcription.to_string(),
         post_processed: post_processed.map(ToOwned::to_owned),
-        pasted: pasted.map(ToOwned::to_owned),
+        output_text: output_text.map(ToOwned::to_owned),
         duration_ms,
     };
     queue_export(history_manager, snapshot, record, Some(snapshot_json));
@@ -483,7 +486,7 @@ fn spawn_export(
             snapshot.content_source,
             &record.transcription,
             record.post_processed.as_deref(),
-            record.pasted.as_deref(),
+            record.output_text.as_deref(),
         );
         let content = format_markdown_content(
             &record.title,
@@ -583,7 +586,7 @@ pub fn retry_markdown_export(
         title: entry.display_title,
         transcription: entry.transcription_text,
         post_processed: entry.post_processed_text,
-        pasted: entry.pasted_text,
+        output_text: entry.output_text,
         duration_ms: entry.duration_ms,
     };
     let expected_path = snapshot.export_dir.join(&snapshot.filename);

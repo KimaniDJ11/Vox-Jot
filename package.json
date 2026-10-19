@@ -66,8 +66,8 @@
     "eval:test-bank:sanity": "bun scripts/run-test-bank-eval.ts --suite sanity",
     "eval:hard-model-plan": "bun scripts/validate-hard-model-plan.ts",
     "eval:methodology:validate": "bun scripts/validate-benchmark-methodology.ts",
-    "eval:speech-analysis-readiness": ".venv/bin/python scripts/validate_speech_analysis_models.py --output output/speech-analysis-validation.json",
-    "eval:speaker-isolation": ".venv/bin/python scripts/run-speaker-isolation-eval.py",
+    "eval:speech-analysis-readiness": "python3 scripts/validate_speech_analysis_models.py --output output/speech-analysis-validation.json",
+    "eval:speaker-isolation": "python3 scripts/run-speaker-isolation-eval.py",
     "eval:file-asr": "bun scripts/run-file-asr-model-eval.ts",
     "eval:tts": ".venv/bin/python scripts/run-tts-model-eval.py",
     "eval:tts:voice-clone": ".venv/bin/python scripts/run-tts-model-eval.py --suite voice_clone",
@@ -148,6 +148,7 @@
     "picomatch": "4.0.4",
     "rollup": "4.59.0",
     "undici": "7.29.1",
-    "yaml": "1.10.3"
+    "yaml": "1.10.3",
+    "source-map-js": "1.2.2"
   }
 }

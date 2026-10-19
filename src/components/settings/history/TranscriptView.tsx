@@ -1,3 +1,5 @@
+import { useAudioPlayback } from "@/hooks/useAudioPlayback";
+import { isPlaybackCancelled } from "@/lib/audioPlayback";
 import React, {
   useCallback,
   useEffect,
@@ -161,7 +163,24 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
   const audioRef = useRef<HTMLAudioElement>(null);
   const animationRef = useRef<number | undefined>(undefined);
 
+  const playbackGeneration = useRef(0);
+  const {
+    acquire,
+    release,
+    play: playAudio,
+    isActive,
+  } = useAudioPlayback(() => {
+    playbackGeneration.current += 1;
+    audioRef.current?.pause();
+    setIsPlaying(false);
+    setIsLoadingAudio(false);
+  });
+
   useEffect(() => {
+    playbackGeneration.current += 1;
+    release();
+    audioRef.current?.pause();
+    setIsLoadingAudio(false);
     setEditingIndex(null);
     setDraftValue("");
     setIsEditingTitle(false);
@@ -179,7 +198,7 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
       }
       return null;
     });
-  }, [entry?.id]);
+  }, [entry?.id, release]);
 
   useEffect(() => {
     setDuration(
@@ -235,40 +254,58 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
     };
   }, [isPlaying]);
 
-  const loadAudio = useCallback(async () => {
-    if (!entry) return null;
-    if (audioSrc) return audioSrc;
-    setIsLoadingAudio(true);
-    try {
-      const nextSrc = await getAudioUrl(entry.file_name);
-      if (nextSrc) {
-        setAudioSrc(nextSrc);
-      }
-      return nextSrc;
-    } finally {
-      setIsLoadingAudio(false);
-    }
-  }, [audioSrc, entry, getAudioUrl]);
-
   const togglePlayback = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !entry || isLoadingAudio) return;
     if (isPlaying) {
+      playbackGeneration.current += 1;
+      release();
       audio.pause();
       return;
     }
-    const src = await loadAudio();
-    if (!src) return;
-    if (audio.src !== src) {
-      audio.src = src;
-      audio.load();
-    }
+    const generation = ++playbackGeneration.current;
+    setIsLoadingAudio(true);
     try {
-      await audio.play();
+      const lease = await acquire();
+      if (generation !== playbackGeneration.current) return;
+      const source = audioSrc ?? (await getAudioUrl(entry.file_name));
+      if (generation !== playbackGeneration.current) {
+        if (source && source !== audioSrc && source.startsWith("blob:"))
+          URL.revokeObjectURL(source);
+        return;
+      }
+      lease.assertActive();
+      if (!source) throw new Error(t("storyAudio.errors.load"));
+      if (source !== audioSrc) setAudioSrc(source);
+      if (audio.src !== source) {
+        audio.src = source;
+        audio.load();
+      }
+      await playAudio(audio, lease);
     } catch (error) {
-      console.error("Transcript audio playback failed:", error);
+      if (
+        generation === playbackGeneration.current &&
+        !isPlaybackCancelled(error)
+      ) {
+        release();
+        toast.error(
+          error instanceof Error ? error.message : t("storyAudio.errors.play"),
+        );
+      }
+    } finally {
+      if (generation === playbackGeneration.current) setIsLoadingAudio(false);
     }
-  }, [entry, isLoadingAudio, isPlaying, loadAudio]);
+  }, [
+    acquire,
+    audioSrc,
+    entry,
+    getAudioUrl,
+    isLoadingAudio,
+    isPlaying,
+    playAudio,
+    release,
+    t,
+  ]);
 
   const handleScrub = (event: React.ChangeEvent<HTMLInputElement>) => {
     const nextTime = Number.parseFloat(event.target.value);
@@ -863,9 +900,19 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
           onAudioLoadedMetadata={(event) => {
             setDuration(event.currentTarget.duration || 0);
           }}
-          onAudioPlay={() => setIsPlaying(true)}
+          onAudioPlay={() => {
+            if (isActive()) setIsPlaying(true);
+            else audioRef.current?.pause();
+          }}
           onAudioPause={() => setIsPlaying(false)}
+          onAudioError={(error) => {
+            if (!isActive()) return;
+            release();
+            setIsPlaying(false);
+            toast.error(error.message || t("storyAudio.errors.play"));
+          }}
           onAudioEnded={() => {
+            release();
             setIsPlaying(false);
             setCurrentTime(duration || 0);
           }}

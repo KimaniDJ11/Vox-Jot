@@ -86,7 +86,9 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
     downloadProgress,
     downloadStats,
     extractingModels,
+    cancellingModels,
     loading,
+    error,
     downloadModel,
     cancelDownload,
     selectModel,
@@ -219,12 +221,9 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
     if (switchingModelId === modelId) {
       return "switching";
     }
-    if (modelId === currentModel) {
-      return "active";
-    }
     const model = models.find((m: ModelInfo) => m.id === modelId);
     if (model?.is_downloaded) {
-      return "available";
+      return modelId === currentModel ? "active" : "available";
     }
     return "downloadable";
   };
@@ -512,8 +511,16 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
   const modelList = (
     <div className="min-w-0 space-y-6">
       {portalTarget ? createPortal(filterAction, portalTarget) : null}
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-3 text-sm text-[var(--text)]"
+        >
+          {error}
+        </p>
+      ) : null}
 
-      {showActiveModelBanner && currentModelInfo ? (
+      {showActiveModelBanner && currentModelInfo?.is_downloaded ? (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 shadow-[var(--shadow-sm)]">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--muted)]">
             {t("settings.models.activeSpeechModel")}
@@ -615,6 +622,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
                       onDownload={handleModelDownload}
                       onDelete={handleModelDelete}
                       onCancel={handleModelCancel}
+                      cancelling={model.id in cancellingModels}
                       downloadProgress={getDownloadProgress(model.id)}
                       downloadSpeed={getDownloadSpeed(model.id)}
                       showRecommended={false}
@@ -686,6 +694,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
                       onDownload={handleModelDownload}
                       onDelete={handleModelDelete}
                       onCancel={handleModelCancel}
+                      cancelling={model.id in cancellingModels}
                       downloadProgress={getDownloadProgress(model.id)}
                       downloadSpeed={getDownloadSpeed(model.id)}
                       showRecommended={false}

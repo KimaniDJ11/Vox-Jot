@@ -91,6 +91,24 @@ public func processTextWithSystemPrompt(
     _ userContent: UnsafePointer<CChar>,
     maxTokens: Int32
 ) -> UnsafeMutablePointer<AppleLLMResponse> {
+    return executePrompt(systemPrompt, userContent, maxTokens: maxTokens, cleanup: true)
+}
+
+@_cdecl("answer_with_system_prompt_apple")
+public func answerWithSystemPrompt(
+    _ systemPrompt: UnsafePointer<CChar>,
+    _ userContent: UnsafePointer<CChar>,
+    maxTokens: Int32
+) -> UnsafeMutablePointer<AppleLLMResponse> {
+    return executePrompt(systemPrompt, userContent, maxTokens: maxTokens, cleanup: false)
+}
+
+private func executePrompt(
+    _ systemPrompt: UnsafePointer<CChar>,
+    _ userContent: UnsafePointer<CChar>,
+    maxTokens: Int32,
+    cleanup: Bool
+) -> UnsafeMutablePointer<AppleLLMResponse> {
     let swiftSystemPrompt = String(cString: systemPrompt)
     let swiftUserContent = String(cString: userContent)
     let responsePtr = ResponsePointer.allocate(capacity: 1)
@@ -130,19 +148,26 @@ public func processTextWithSystemPrompt(
             )
             var output: String
 
-            do {
-                let structured = try await session.respond(
+            if cleanup {
+                do {
+                    let structured = try await session.respond(
+                        to: swiftUserContent,
+                        generating: CleanedTranscript.self
+                    )
+                    output = structured.content.cleanedText
+                } catch {
+                    let fallbackGeneration = try await session.respond(to: swiftUserContent)
+                    output = fallbackGeneration.content
+                }
+                if tokenLimit > 0 {
+                    output = truncatedText(output, limit: tokenLimit)
+                }
+            } else {
+                let answer = try await session.respond(
                     to: swiftUserContent,
-                    generating: CleanedTranscript.self
+                    options: GenerationOptions(maximumResponseTokens: tokenLimit > 0 ? tokenLimit : nil)
                 )
-                output = structured.content.cleanedText
-            } catch {
-                let fallbackGeneration = try await session.respond(to: swiftUserContent)
-                output = fallbackGeneration.content
-            }
-
-            if tokenLimit > 0 {
-                output = truncatedText(output, limit: tokenLimit)
+                output = answer.content
             }
             box.response = output
         } catch {

@@ -240,10 +240,12 @@ struct StreamLingerState {
 
 /* ──────────────────────────────────────────────────────────────── */
 
-#[derive(Clone, Debug)]
 pub enum RecordingState {
     Idle,
-    Recording { binding_id: String },
+    Recording {
+        binding_id: String,
+        _audio_policy: crate::audio_policy::RecordingLease,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -372,6 +374,7 @@ fn handle_stream_failure(app_handle: &tauri::AppHandle, error_message: String) {
 #[derive(Clone)]
 pub struct AudioRecordingManager {
     state: Arc<Mutex<RecordingState>>,
+    audio_policy: Arc<crate::audio_policy::AudioPolicy>,
     mode: Arc<Mutex<MicrophoneMode>>,
     app_handle: tauri::AppHandle,
     vad_model_path: Arc<Mutex<Option<PathBuf>>>,
@@ -403,6 +406,10 @@ impl AudioRecordingManager {
 
         let manager = Self {
             state: Arc::new(Mutex::new(RecordingState::Idle)),
+            audio_policy: app
+                .state::<Arc<crate::audio_policy::AudioPolicy>>()
+                .inner()
+                .clone(),
             mode: Arc::new(Mutex::new(mode.clone())),
             app_handle: app.clone(),
             vad_model_path: Arc::new(Mutex::new(None)),
@@ -750,7 +757,15 @@ impl AudioRecordingManager {
 
     /* ---------- recording --------------------------------------------------- */
 
-    pub fn try_start_recording(&self, binding_id: &str) -> Result<(), String> {
+    pub fn try_start_recording(
+        &self,
+        binding_id: &str,
+        interrupt_playback: bool,
+    ) -> Result<(), String> {
+        if self.is_recording() {
+            return Err("Already recording".into());
+        }
+        let audio_policy = self.audio_policy.begin_recording(interrupt_playback)?;
         self.stream_epoch.fetch_add(1, Ordering::SeqCst);
 
         // Open the stream before taking the recording-state lock so start/mute
@@ -782,6 +797,7 @@ impl AudioRecordingManager {
                     self.is_recording.store(true, Ordering::SeqCst);
                     *state = RecordingState::Recording {
                         binding_id: binding_id.to_string(),
+                        _audio_policy: audio_policy,
                     };
                     debug!("Recording started for binding {binding_id}");
                     return Ok(());
@@ -858,8 +874,9 @@ impl AudioRecordingManager {
         match *state {
             RecordingState::Recording {
                 binding_id: ref active,
+                ..
             } if active == binding_id => {
-                *state = RecordingState::Idle;
+                let _recording = std::mem::replace(&mut *state, RecordingState::Idle);
                 drop(state);
 
                 let samples = if let Some(rec) = self
@@ -948,7 +965,7 @@ impl AudioRecordingManager {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
 
         if let RecordingState::Recording { .. } = *state {
-            *state = RecordingState::Idle;
+            let _recording = std::mem::replace(&mut *state, RecordingState::Idle);
             drop(state);
 
             if let Some(rec) = self

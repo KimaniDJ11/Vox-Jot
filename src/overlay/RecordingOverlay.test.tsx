@@ -30,6 +30,7 @@ const commandMocks = vi.hoisted(() => ({
   })),
   showDetailView: vi.fn(async () => ({ status: "ok", data: null })),
   ttsStop: vi.fn(async () => ({ status: "ok", data: null })),
+  cancelOperation: vi.fn(async () => ({ status: "ok", data: null })),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -84,6 +85,27 @@ describe("RecordingOverlay", () => {
     });
     container.remove();
   });
+
+  it.each(["recording", "transcribing", "processing"])(
+    "keeps Cancel accessible during %s",
+    async (state) => {
+      await act(async () => root.render(<RecordingOverlay />));
+      await act(async () =>
+        callbacks.get("show-overlay")?.({
+          payload: { state, style: "bubble" },
+        }),
+      );
+      const button = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Cancel"]',
+      );
+      expect(button).not.toBeNull();
+      expect(
+        container.querySelector(".recording-overlay.is-interactive"),
+      ).not.toBeNull();
+      await act(async () => button?.click());
+      expect(commandMocks.cancelOperation).toHaveBeenCalledTimes(1);
+    },
+  );
 
   // Regression: the overlay used to register its listeners only after
   // awaiting getSettingsSnapshot/getScreenContextDiagnostics, so a failing or

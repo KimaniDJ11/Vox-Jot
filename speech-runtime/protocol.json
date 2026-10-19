@@ -1,0 +1,6 @@
+{
+  "adapter": "vox-jot-managed-speech",
+  "adapter_version": "2026.10.12.1",
+  "protocol_version": 1,
+  "capabilities": ["catalog", "voices", "prepare", "selection", "synthesize", "voice-conversion"]
+}

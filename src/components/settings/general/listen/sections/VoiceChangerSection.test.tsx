@@ -7,9 +7,14 @@ import type {
   ProviderDescriptor,
 } from "@/lib/modelPlatform";
 import { VoiceChangerSection } from "./VoiceChangerSection";
+import { convertVoiceRecording } from "@/lib/voiceChanger";
+import { readFile } from "@tauri-apps/plugin-fs";
+import { pcmFixture } from "@/test/pcmFixture";
 
 const commandMocks = vi.hoisted(() => ({
-  convoStopAudioCapture: vi.fn(),
+  voiceSampleStart: vi.fn(),
+  voiceSampleStop: vi.fn(),
+  voiceSampleCancel: vi.fn().mockResolvedValue(undefined),
   downloadTtsPack: vi.fn(),
   cancelArtifactDownload: vi.fn(),
 }));
@@ -35,6 +40,17 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
 
 vi.mock("@/bindings", () => ({
   commands: commandMocks,
+}));
+
+vi.mock("@/lib/voiceChanger", () => ({
+  convertVoiceRecording: vi.fn(),
+  convertVoiceSample: vi.fn(),
+}));
+vi.mock("@/components/ui/AudioPlayer", () => ({
+  AudioPlayer: () => {
+    const label = "Converted audio player";
+    return <div>{label}</div>;
+  },
 }));
 
 function installLocalStorageMock() {
@@ -194,6 +210,93 @@ describe("VoiceChangerSection", () => {
     expect(view.container.textContent).toContain("Tone blend");
 
     await view.cleanup();
+  });
+
+  const captureSpeech = () => ({
+    profiles: [{ id: "profile-1", label: "Target", ready: true }],
+    visibleModels: [openVoiceModel],
+    visibleProviders: [provider],
+    packs: [{ id: "openvoice", installed: true }],
+    refreshAll: vi.fn(),
+  });
+
+  it("records decodable WAV bytes and converts them using canonical selected IDs", async () => {
+    const wav = pcmFixture();
+    commandMocks.voiceSampleStart.mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+    commandMocks.voiceSampleStop.mockResolvedValue({ status: "ok", data: wav });
+    vi.mocked(convertVoiceRecording).mockResolvedValue({
+      output_path: "/tmp/converted.wav",
+      source_path: "/tmp/source.wav",
+      target_profile_label: "Target",
+      provider_id: "openvoice",
+      model_id: "openvoice",
+    });
+    vi.mocked(readFile).mockResolvedValue(new Uint8Array(wav));
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:converted"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    const view = await render(
+      <VoiceChangerSection speech={captureSpeech() as never} />,
+    );
+    await act(async () =>
+      Array.from(view.container.querySelectorAll("button"))
+        .find((b) => b.textContent === "Record Mic")
+        ?.click(),
+    );
+    expect(view.container.textContent).toContain("Listening.");
+    await act(async () =>
+      Array.from(view.container.querySelectorAll("button"))
+        .find((b) => b.textContent === "Stop & Convert")
+        ?.click(),
+    );
+    expect(commandMocks.voiceSampleStop).toHaveBeenCalledExactlyOnceWith(
+      commandMocks.voiceSampleStart.mock.calls[0][0],
+    );
+    expect(convertVoiceRecording).toHaveBeenCalledExactlyOnceWith(
+      wav,
+      "profile-1",
+      0.3,
+      "openvoice",
+      "openvoice",
+    );
+    expect(view.container.textContent).toContain("Converted audio player");
+    await view.cleanup();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:converted");
+  });
+
+  it("leaving during native microphone startup cancels that operation and never converts its late result", async () => {
+    let ready!: (result: { status: "ok"; data: null }) => void;
+    commandMocks.voiceSampleStart.mockReturnValue(
+      new Promise((done) => {
+        ready = done;
+      }),
+    );
+    commandMocks.voiceSampleCancel.mockResolvedValue(undefined);
+    const view = await render(
+      <VoiceChangerSection speech={captureSpeech() as never} />,
+    );
+    await act(async () =>
+      Array.from(view.container.querySelectorAll("button"))
+        .find((b) => b.textContent === "Record Mic")
+        ?.click(),
+    );
+    expect(view.container.textContent).toContain(
+      "listen.voiceChanger.startingRecording",
+    );
+    await view.cleanup();
+    expect(commandMocks.voiceSampleCancel).toHaveBeenCalledWith(
+      commandMocks.voiceSampleStart.mock.calls[0][0],
+    );
+    await act(async () => ready({ status: "ok", data: null }));
+    expect(convertVoiceRecording).not.toHaveBeenCalled();
   });
 
   it("renders while voice changer models are still loading", async () => {

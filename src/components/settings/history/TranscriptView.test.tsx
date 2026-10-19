@@ -1,3 +1,5 @@
+import { AudioPlaybackProvider } from "@/hooks/useAudioPlayback";
+import { audioPlaybackFixture } from "@/test/audioPlaybackFixture";
 import React, { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,7 +67,8 @@ const baseEntry = (overrides: Partial<HistoryEntry> = {}): HistoryEntry => ({
   post_processed_text: null,
   post_process_prompt: null,
   dictionary_hits: [],
-  pasted_text: null,
+  output_text: null,
+  output_report: null,
   pinned_delivery: null,
   field_snapshot_text: null,
   field_snapshot_at: null,
@@ -113,7 +116,13 @@ const render = async (node: React.ReactNode) => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root?.render(node));
+  await act(async () =>
+    root?.render(
+      <AudioPlaybackProvider coordinator={audioPlaybackFixture().coordinator}>
+        {node}
+      </AudioPlaybackProvider>,
+    ),
+  );
   return container;
 };
 

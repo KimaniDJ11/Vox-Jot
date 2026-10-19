@@ -1,0 +1,382 @@
+{
+  "providers": {
+    "mlx_breeze_tts": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "instruct",
+        "ref_audio",
+        "ref_text",
+        "cfg_scale",
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "repetition_penalty",
+        "seed",
+        "stream",
+        "streaming_interval"
+      ],
+      "sha256": "0be0db0bb4e41040f54d5317ebbcfa1ce8d130aee6608c9946741e70834bd207",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/breeze_tts/breeze_tts.py"
+    },
+    "mlx_chatterbox": {
+      "parameters": [
+        "self",
+        "text",
+        "audio_prompt",
+        "audio_prompt_sr",
+        "conds",
+        "exaggeration",
+        "cfg_weight",
+        "temperature",
+        "repetition_penalty",
+        "min_p",
+        "top_p",
+        "max_new_tokens",
+        "ref_audio",
+        "voice",
+        "speed",
+        "lang_code",
+        "max_tokens",
+        "verbose",
+        "stream",
+        "streaming_interval"
+      ],
+      "sha256": "3b5f2cf6c422aa8e1e291e62fea86ab10ba4cb0ae78771f7741de056e7c775ee",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/chatterbox/chatterbox.py"
+    },
+    "mlx_dia": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "temperature",
+        "top_p",
+        "split_pattern",
+        "max_tokens",
+        "verbose",
+        "ref_audio",
+        "ref_text"
+      ],
+      "sha256": "ed333e0f4827949c87becfe4e622f158a02e77a4ce12f84c9469e7fc87b55dd8",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/dia/dia.py"
+    },
+    "mlx_fish_audio": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "ref_audio",
+        "ref_text",
+        "instruct",
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "repetition_penalty",
+        "stream",
+        "speed",
+        "chunk_length",
+        "verbose"
+      ],
+      "sha256": "bfc72ddfa410d284974de86663b84075b51b8231a19d7a4465fc3d4f9512123f",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/fish_qwen3_omni/fish_speech.py"
+    },
+    "mlx_higgs_audio": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "ref_audio",
+        "ref_text",
+        "max_new_frames",
+        "temperature",
+        "top_p",
+        "top_k",
+        "ras_win_len",
+        "ras_max_repeat",
+        "sampling_warmup_frames",
+        "fade_in_ms",
+        "fade_out_ms",
+        "verbose",
+        "stream",
+        "streaming_interval",
+        "overlap_ms"
+      ],
+      "sha256": "42cc106b7fd36b031aaaa49f43fbc94e2c8b652cb395f504443f4b8cdec61885",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/higgs_audio/model.py"
+    },
+    "mlx_irodori_tts": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "ref_audio",
+        "caption",
+        "stream"
+      ],
+      "sha256": "50d04d85d4f840186158609b22ad49f72fd2f2555c5a41cf813e0070b34776d4",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/irodori_tts/irodori_tts.py"
+    },
+    "mlx_kokoro": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "speed",
+        "lang_code",
+        "split_pattern"
+      ],
+      "sha256": "9f777b82e7b6b550b546af5d5338f10147154446fed85a039a8c2a86a6658b9f",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/kokoro/kokoro.py"
+    },
+    "mlx_lfm_audio": {
+      "parameters": [],
+      "sha256": "0180a0dfe98f8a28c7d9b5ad295092566adc3782a90d02cf00b56985d9c467d5",
+      "source": "src-tauri/resources/python/vox_jot_mlx_tts/generation.py"
+    },
+    "mlx_longcat_audiodit": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "speed",
+        "lang_code",
+        "ref_audio",
+        "ref_text",
+        "steps",
+        "cfg_strength",
+        "guidance_method",
+        "seed",
+        "stream",
+        "streaming_interval",
+        "chunk_seconds",
+        "overlap_seconds"
+      ],
+      "sha256": "f0bbc24b71a67d10f7257d2809e0301e00605c30ab9d0fdd74ed8dc5a392efcc",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/longcat_audiodit/longcat_audiodit.py"
+    },
+    "mlx_ming_omni": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "instruct",
+        "speed",
+        "lang_code",
+        "ref_audio",
+        "ref_text",
+        "cfg_scale",
+        "ddpm_steps",
+        "max_tokens",
+        "temperature",
+        "verbose",
+        "stream",
+        "streaming_interval"
+      ],
+      "sha256": "0f1cc3cb9d8baa8fdcdaea407983d96b9dc1a482c59f832d29175b0f59eac07a",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/bailingmm/bailingmm.py"
+    },
+    "mlx_moss_tts": {
+      "parameters": [
+        "self",
+        "text",
+        "ref_audio",
+        "ref_text",
+        "prompt_audio_codes",
+        "mode",
+        "stream",
+        "max_tokens"
+      ],
+      "sha256": "86b23083707e6026669e31360e5025b55afcdd402b93871e6b295518af653839",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/moss_tts_nano/moss_tts_nano.py"
+    },
+    "mlx_omnivoice": {
+      "parameters": [
+        "self",
+        "text",
+        "duration_s",
+        "language",
+        "lang_code",
+        "instruct",
+        "ref_audio",
+        "ref_text",
+        "ref_audio_max_duration_s",
+        "num_steps",
+        "guidance_scale",
+        "class_temperature",
+        "position_temperature",
+        "layer_penalty_factor",
+        "t_shift",
+        "tokenizer",
+        "text_tokenizer",
+        "ref_tokens",
+        "input_ids"
+      ],
+      "sha256": "78bc379a84f840411846978b6d0c9b24620891a249ea8b83e7e65b5470f2d706",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/omnivoice/omnivoice.py"
+    },
+    "mlx_orpheus": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "temperature",
+        "top_p",
+        "split_pattern",
+        "max_tokens",
+        "verbose",
+        "ref_audio",
+        "ref_text",
+        "stream",
+        "streaming_interval"
+      ],
+      "sha256": "8609195d15e547872394289a6c0f637886d5ba34a078b03b22ea6ddb9b97cff9",
+      "source": "src-tauri/resources/python/vox_jot_mlx_tts/models/llama.py"
+    },
+    "mlx_pocket_tts": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "ref_audio",
+        "temperature",
+        "verbose",
+        "stream",
+        "streaming_interval",
+        "frames_after_eos"
+      ],
+      "sha256": "426f7c1171b5c8437b9b565ae510646d9b28a49eb39b8b3f0500479f447cfb2b",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/pocket_tts/pocket_tts.py"
+    },
+    "mlx_qwen3tts": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "instruct",
+        "temperature",
+        "speed",
+        "lang_code",
+        "ref_audio",
+        "ref_text",
+        "split_pattern",
+        "max_tokens",
+        "verbose",
+        "stream",
+        "streaming_interval",
+        "streaming_context_size",
+        "top_k",
+        "top_p",
+        "repetition_penalty"
+      ],
+      "sha256": "0d9437e4f08680d7bf8cb7bf3b44c8e3de37ad9edf025f50dba37dface2e6902",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/qwen3_tts/qwen3_tts.py"
+    },
+    "mlx_soprano": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "temperature",
+        "top_p",
+        "split_pattern",
+        "max_tokens",
+        "verbose"
+      ],
+      "sha256": "06ab7ff3ac3c3e3e93f12b01de2ede20f9d0c495a7d0e73e99937203af1e5427",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/soprano/soprano.py"
+    },
+    "mlx_spark": {
+      "parameters": [
+        "self",
+        "text",
+        "ref_audio",
+        "ref_text",
+        "gender",
+        "pitch",
+        "speed",
+        "temperature",
+        "top_k",
+        "top_p",
+        "max_tokens",
+        "verbose",
+        "split_pattern"
+      ],
+      "sha256": "27c2bf3cf15ead6eb1a72e0fbce51747f6a9390daace4c4ec0a50a5194be040d",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/spark/spark.py"
+    },
+    "mlx_vibevoice": {
+      "parameters": [
+        "self",
+        "text",
+        "max_tokens",
+        "cfg_scale",
+        "ddpm_steps",
+        "voice",
+        "verbose",
+        "stream",
+        "streaming_interval"
+      ],
+      "sha256": "d02ceb27a9137e276ec73ef6f7f0693654df31cc5ebb68949d3a8d8858a5e6cc",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/vibevoice/vibevoice.py"
+    },
+    "mlx_voxcpm": {
+      "parameters": [],
+      "sha256": "0180a0dfe98f8a28c7d9b5ad295092566adc3782a90d02cf00b56985d9c467d5",
+      "source": "src-tauri/resources/python/vox_jot_mlx_tts/generation.py"
+    },
+    "mlx_voxtral_tts": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "temperature",
+        "top_k",
+        "top_p",
+        "max_tokens",
+        "verbose",
+        "stream",
+        "streaming_interval"
+      ],
+      "sha256": "9458aebac49ee17a9ad17c2d57d64fd2d40657cec0c37c18b9c1891074386488",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/voxtral_tts/voxtral_tts.py"
+    },
+    "mlx_zonos2": {
+      "parameters": [
+        "self",
+        "text",
+        "voice",
+        "speed",
+        "lang_code",
+        "ref_audio",
+        "ref_text",
+        "max_tokens",
+        "max_new_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "repetition_window",
+        "repetition_penalty",
+        "repetition_codebooks",
+        "seed",
+        "ignore_eos",
+        "speaking_rate_bucket",
+        "quality_buckets",
+        "speaker_embedding",
+        "clean_speaker_background",
+        "accurate_mode",
+        "text_normalization",
+        "stream",
+        "streaming_interval",
+        "verbose"
+      ],
+      "sha256": "a8593a6811e9f6f1dc52ecf3e659812e9b85d63ad5b944b40ecf8f8bd2bfc299",
+      "source": "https://raw.githubusercontent.com/Blaizzy/mlx-audio/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c/mlx_audio/tts/models/zonos2/model.py"
+    }
+  },
+  "revision": "6b54ec6ecd99d0ad77dfa33dd129707e31bf051c"
+}

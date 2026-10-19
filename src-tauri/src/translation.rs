@@ -295,6 +295,7 @@ pub async fn translate_text(
         crate::llm_client::send_chat_completion_with_schema(
             Some(app),
             &provider,
+            crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
             api_key,
             &model,
             user_prompt,

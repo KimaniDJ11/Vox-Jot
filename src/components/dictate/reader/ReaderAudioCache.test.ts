@@ -16,6 +16,35 @@ function deferred() {
 }
 
 describe("Reader audio ownership", () => {
+  it("cancels pending work without discarding usable audio and rejects its late URL", async () => {
+    const revoke = vi.fn();
+    const cache = new ReaderAudioCache(16, revoke);
+    await cache.load("ready", async () => audio("blob:ready"));
+    const pending = deferred();
+    const old = new AbortController();
+    const rendering = cache.load("unit", () => pending.promise, old.signal);
+    const cancelled = expect(rendering).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    old.abort();
+    const next = new AbortController();
+    const replacement = await cache.load(
+      "unit",
+      async () => audio("blob:next"),
+      next.signal,
+    );
+    pending.resolve(audio("blob:old"));
+    await cancelled;
+    expect(await cache.load("unit", vi.fn(), next.signal)).toBe(replacement);
+    expect((await cache.load("ready", vi.fn(), next.signal)).src).toBe(
+      "blob:ready",
+    );
+    expect(revoke.mock.calls).toEqual([["blob:old"]]);
+    await expect(
+      cache.load("ready", vi.fn(), old.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("shares a pending synthesis between prefetch and playback", async () => {
     const cache = new ReaderAudioCache(16, vi.fn());
     const request = deferred();

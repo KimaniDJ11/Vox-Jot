@@ -43,17 +43,16 @@ import {
   listTtsVoicePresets,
   type TtsVoicePreset,
 } from "@/lib/ttsVoicePresets";
-import type { VoiceInfo } from "@/bindings";
+import {
+  defaultVoiceTuning,
+  isDraftVoiceModelAvailable,
+} from "@/components/settings/general/listen/utils";
+import { useVoiceInventory } from "@/hooks/useVoiceInventory";
+import { openModelHub } from "@/components/model-hub/modelHubTabs";
 import {
   buildCreateVoiceHubRows,
   type CreateVoiceHubVoiceRow,
 } from "@/components/settings/general/listen/createVoiceVoiceHub";
-import { openModelHub } from "@/components/model-hub/modelHubTabs";
-import {
-  defaultVoiceTuning,
-  getTtsVoicesForSelection,
-  isDraftVoiceModelAvailable,
-} from "@/components/settings/general/listen/utils";
 import { CastBuilder } from "./CastBuilder";
 import {
   ScriptEditor,
@@ -160,13 +159,6 @@ export const StoryStudioSection: React.FC = () => {
   });
   const [ttsModels, setTtsModels] = useState<CatalogModelDescriptor[]>([]);
   const [isLoadingTtsModels, setIsLoadingTtsModels] = useState(true);
-  const [voicesByModelKey, setVoicesByModelKey] = useState<
-    Map<string, VoiceInfo[]>
-  >(() => new Map());
-  const [loadingVoiceKeys, setLoadingVoiceKeys] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const loadingVoiceKeysRef = useRef(new Set<string>());
   const expressionAnchorRef = useRef<HTMLDivElement | null>(null);
   const soundAnchorRef = useRef<HTMLDivElement | null>(null);
   const soundPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -356,52 +348,8 @@ export const StoryStudioSection: React.FC = () => {
     () => ttsModels.filter(isDraftVoiceModelAvailable),
     [ttsModels],
   );
-
-  // Lazy-load preset voices for each TTS model so they can populate the
-  // Cast voice picker alongside saved presets.
-  useEffect(() => {
-    const scheduledKeys: string[] = [];
-    for (const model of availableTtsModels) {
-      const key = `${model.provider_id}::${model.id}`;
-      if (voicesByModelKey.has(key) || loadingVoiceKeysRef.current.has(key)) {
-        continue;
-      }
-      loadingVoiceKeysRef.current.add(key);
-      scheduledKeys.push(key);
-      void getTtsVoicesForSelection(model.provider_id, model.id)
-        .then((voices) => {
-          setVoicesByModelKey((current) => {
-            const next = new Map(current);
-            next.set(key, voices);
-            return next;
-          });
-        })
-        .catch(() => {
-          setVoicesByModelKey((current) => {
-            const next = new Map(current);
-            next.set(key, []);
-            return next;
-          });
-        })
-        .finally(() => {
-          loadingVoiceKeysRef.current.delete(key);
-          setLoadingVoiceKeys((current) => {
-            const next = new Set(current);
-            next.delete(key);
-            return next;
-          });
-        });
-    }
-    if (scheduledKeys.length > 0) {
-      setLoadingVoiceKeys((current) => {
-        const next = new Set(current);
-        for (const key of scheduledKeys) {
-          next.add(key);
-        }
-        return next;
-      });
-    }
-  }, [availableTtsModels, voicesByModelKey]);
+  const { voicesByModelKey, loadingKeys: loadingVoiceKeys } =
+    useVoiceInventory(availableTtsModels);
 
   useEffect(() => {
     writeStoredStudioDraft({

@@ -440,8 +440,10 @@ impl Backend {
         app: &AppHandle,
         manager: &Arc<PinManager>,
         record: &mut DeliveryRecord,
+        mut settings: crate::settings::AppSettings,
+        parent: Arc<crate::cancellation::Cancellation>,
     ) -> WriteOutcome {
-        if !manager.valid(&record.target) {
+        if !manager.valid(&record.target) || parent.is_cancelled() {
             return WriteOutcome::deferred(PinFailure::Cancelled);
         }
         let prepare = (|| {
@@ -487,60 +489,66 @@ impl Backend {
         let target = record.target.clone();
         let text = record.text.clone();
         let valid = observer.valid.clone();
+        let scope = crate::cancellation::CancellationScope::child(&parent);
+        let cancellation = scope.token();
+        let worker_cancellation = cancellation.clone();
         let (tx, rx) = mpsc::channel();
-        if app
-            .run_on_main_thread(move || {
-                let result = if !manager.valid(&target)
-                    || !valid.load(Ordering::Acquire)
-                    || process(None).is_none_or(|p| p.0 != target.pid)
-                {
-                    Err(PinFailure::FocusChanged)
-                } else {
-                    let settings = crate::settings::get_settings(&app_for_paste);
-                    crate::clipboard::paste_with_focus_guard(
-                        text,
-                        app_for_paste,
-                        &settings,
-                        &|| {
-                            manager.valid(&target)
-                                && valid.load(Ordering::Acquire)
-                                && process(None).is_some_and(|p| p.0 == target.pid)
-                        },
-                    )
-                    .map_err(|error| {
-                        if error == crate::clipboard::PASTE_TARGET_CHANGED {
-                            PinFailure::FocusChanged
-                        } else {
-                            PinFailure::VerifyFailed
-                        }
-                    })
-                };
+        let worker = match std::thread::Builder::new()
+            .name("pinned-paste-output".into())
+            .spawn(move || {
+                settings.paste_method = crate::settings::PasteMethod::CtrlV;
+                settings.append_trailing_space = false;
+                settings.auto_submit = false;
+                let guard: crate::text_output::Guard = Arc::new(move || {
+                    manager.valid(&target)
+                        && valid.load(Ordering::Acquire)
+                        && process(None).is_some_and(|p| p.0 == target.pid)
+                });
+                let result = crate::text_output::execute_owned(
+                    &app_for_paste,
+                    text,
+                    &settings,
+                    None,
+                    worker_cancellation,
+                    Some(guard),
+                );
                 let _ = tx.send(result);
-            })
-            .is_err()
-        {
-            return WriteOutcome::deferred(PinFailure::FocusChanged);
-        }
-        let deadline = Instant::now() + Duration::from_secs(3);
+            }) {
+            Ok(worker) => worker,
+            Err(_) => return WriteOutcome::deferred(PinFailure::FocusChanged),
+        };
         let pasted = loop {
             observer.poll();
             match rx.try_recv() {
                 Ok(result) => break Some(result),
                 Err(mpsc::TryRecvError::Disconnected) => break None,
                 Err(mpsc::TryRecvError::Empty) => {
-                    if Instant::now() >= deadline {
+                    if parent.is_cancelled() {
                         observer.valid.store(false, Ordering::Release);
+                        cancellation.cancel();
                         break None;
                     }
                 }
             }
         };
-        // Keep the observer alive until the callback has completed; on timeout
-        // its shared flag prevents any later queued callback from pasting.
+        // Preserve the configured paste delay. Cancellation invalidates the
+        // observer, then drains the exact worker before admitting more output.
         observer.valid.store(false, Ordering::Release);
+        cancellation.cancel();
+        // Drain the exact worker before releasing the shared output lease.
+        let _ = worker.join();
         match pasted {
-            Some(Err(PinFailure::FocusChanged)) => WriteOutcome::deferred(PinFailure::FocusChanged),
-            Some(Ok(())) => {
+            Some(report)
+                if matches!(
+                    report.outcome,
+                    crate::text_output::OutputOutcome::Cancelled
+                        | crate::text_output::OutputOutcome::Failed
+                        | crate::text_output::OutputOutcome::Skipped
+                ) =>
+            {
+                WriteOutcome::deferred(PinFailure::FocusChanged)
+            }
+            Some(report) if report.dispatched() => {
                 field.verify_after_write = true;
                 if field
                     .value()
@@ -551,6 +559,7 @@ impl Backend {
                         reason: None,
                         confirmed_utf16: record.text.encode_utf16().count(),
                         may_have_written: true,
+                        copied: report.copied,
                     }
                 } else {
                     WriteOutcome {
@@ -558,14 +567,16 @@ impl Backend {
                         reason: Some(PinFailure::VerifyFailed),
                         confirmed_utf16: 0,
                         may_have_written: true,
+                        copied: report.copied,
                     }
                 }
             }
-            _ => WriteOutcome {
+            report => WriteOutcome {
                 state: DeliveryState::Uncertain,
                 reason: Some(PinFailure::Interrupted),
                 confirmed_utf16: 0,
                 may_have_written: true,
+                copied: report.is_some_and(|report| report.copied),
             },
         }
     }

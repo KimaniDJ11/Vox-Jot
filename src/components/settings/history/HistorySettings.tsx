@@ -1,3 +1,4 @@
+import { copyTextOutput } from "../../../lib/textOutput";
 import React, {
   useState,
   useEffect,
@@ -231,9 +232,14 @@ export const HistorySettings: React.FC = () => {
 
   const copyToClipboard = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextOutput(text);
     } catch (error) {
-      console.error("Failed to copy to clipboard:", error);
+      toast.error(
+        t("settings.history.copyFailed", {
+          defaultValue: "Could not copy the text. Please try again.",
+        }),
+      );
+      throw error;
     }
   };
 
@@ -512,7 +518,7 @@ interface HistoryEntryProps {
   displayTitle: string;
   snippet: string;
   onToggleSaved: () => void;
-  onCopyText: () => void;
+  onCopyText: () => Promise<void>;
   onRevealInFolder: () => void;
   onOpenTranscript: () => void;
   getAudioUrl: (fileName: string) => Promise<string | null>;
@@ -694,10 +700,14 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
     [getAudioUrl, entry.file_name],
   );
 
-  const handleCopyText = () => {
-    onCopyText();
-    setShowCopied(true);
-    setTimeout(() => setShowCopied(false), 2000);
+  const handleCopyText = async () => {
+    try {
+      await onCopyText();
+      setShowCopied(true);
+      setTimeout(() => setShowCopied(false), 2000);
+    } catch {
+      setShowCopied(false);
+    }
   };
 
   const handleDeleteEntry = async () => {
@@ -760,8 +770,9 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
   const durationLabel = formatHistoryDuration(entry.duration_ms);
   const rawText = entry.transcription_text.trim();
   const polishedText = entry.post_processed_text?.trim() || "";
-  const insertedText = entry.pasted_text?.trim() || "";
-  const pastedText = insertedText || polishedText || rawText || snippet.trim();
+  const outputCandidate = entry.output_text?.trim() || "";
+  const outputText =
+    outputCandidate || polishedText || rawText || snippet.trim();
   const observedText = entry.field_snapshot_text?.trim() || "";
   const dictionaryHits = entry.dictionary_hits ?? [];
   const dictionaryApplied = dictionaryHits.length > 0;
@@ -780,8 +791,8 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
   const fieldCheckChanged =
     fieldSnapshotStatus === "captured" &&
     Boolean(observedText) &&
-    pastedText.length > 0 &&
-    observedText !== pastedText;
+    outputText.length > 0 &&
+    observedText !== outputText;
   const fieldStatusLabel =
     fieldSnapshotStatus === "pending"
       ? t("settings.history.fieldObservation.pending", {
@@ -981,9 +992,9 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
           <div className="flex items-start gap-2 overflow-hidden text-sm leading-6 text-[var(--text)] select-text cursor-text">
             <span
               className="min-w-0 max-w-[45%] break-words font-mono-token"
-              title={pastedText}
+              title={outputText}
             >
-              {pastedText}
+              {outputText}
             </span>
             <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[var(--muted)]" />
             <span
@@ -1097,6 +1108,30 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
     metaParts.push(
       <span key="markdown" className={markdownToneClass}>
         {markdownStatusLabel}
+      </span>,
+    );
+  }
+
+  if (entry.output_report) {
+    const labels = {
+      skipped: "Insertion skipped",
+      saved: "Saved without insertion",
+      copied: "Copied to clipboard",
+      dispatched: "Input sent; insertion unconfirmed",
+      confirmed: "Insertion confirmed",
+      uncertain: "Check the destination before inserting again",
+      failed: "Output failed; saved text is available",
+      cancelled: "Output cancelled; saved text is available",
+    };
+    metaParts.push(
+      <span
+        key="output"
+        className="font-medium text-[var(--muted)]"
+        title={entry.output_report.message ?? undefined}
+      >
+        {t(`settings.history.output.${entry.output_report.outcome}`, {
+          defaultValue: labels[entry.output_report.outcome],
+        })}
       </span>,
     );
   }

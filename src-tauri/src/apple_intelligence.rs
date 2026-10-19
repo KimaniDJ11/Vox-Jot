@@ -262,6 +262,11 @@ extern "C" {
         user_content: *const c_char,
         max_tokens: i32,
     ) -> *mut AppleLLMResponse;
+    fn answer_with_system_prompt_apple(
+        system_prompt: *const c_char,
+        user_content: *const c_char,
+        max_tokens: i32,
+    ) -> *mut AppleLLMResponse;
 }
 
 /// Process text with Apple Intelligence using separate system prompt and user content
@@ -271,12 +276,38 @@ pub fn process_text_with_system_prompt(
     user_content: &str,
     max_tokens: i32,
 ) -> Result<String, String> {
+    call_prompt_bridge(
+        system_prompt,
+        user_content,
+        max_tokens,
+        process_text_with_system_prompt_apple,
+    )
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) fn answer_with_system_prompt(
+    system_prompt: &str,
+    user_content: &str,
+    max_tokens: i32,
+) -> Result<String, String> {
+    call_prompt_bridge(
+        system_prompt,
+        user_content,
+        max_tokens,
+        answer_with_system_prompt_apple,
+    )
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn call_prompt_bridge(
+    system_prompt: &str,
+    user_content: &str,
+    max_tokens: i32,
+    bridge: unsafe extern "C" fn(*const c_char, *const c_char, i32) -> *mut AppleLLMResponse,
+) -> Result<String, String> {
     let system_cstr = CString::new(system_prompt).map_err(|e| e.to_string())?;
     let user_cstr = CString::new(user_content).map_err(|e| e.to_string())?;
-
-    let response_ptr = unsafe {
-        process_text_with_system_prompt_apple(system_cstr.as_ptr(), user_cstr.as_ptr(), max_tokens)
-    };
+    let response_ptr = unsafe { bridge(system_cstr.as_ptr(), user_cstr.as_ptr(), max_tokens) };
 
     if response_ptr.is_null() {
         return Err("Null response from Apple LLM".to_string());
@@ -311,6 +342,13 @@ pub fn process_text_with_system_prompt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn prompt_bridges_reject_embedded_nul_without_entering_native_inference() {
+        assert!(process_text_with_system_prompt("bad\0prompt", "text", 10).is_err());
+        assert!(answer_with_system_prompt("instructions", "bad\0question", 10).is_err());
+    }
 
     #[test]
     fn test_availability() {

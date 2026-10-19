@@ -7,6 +7,8 @@ import { useApplyAppearanceSettings } from "@/hooks/useApplyAppearanceSettings";
 import { SectionLoading } from "@/components/app-sections/shared";
 import ModelHubSection from "@/components/model-hub/ModelHubSection";
 import { useDictationEncouragementTitle } from "@/hooks/useDictationEncouragementTitle";
+import { AppToaster } from "@/components/ui/AppToaster";
+import { AudioPlaybackProvider } from "@/hooks/useAudioPlayback";
 
 const DictateHistorySection = lazy(() =>
   import("@/components/app-sections/dictate").then((module) => ({
@@ -109,7 +111,7 @@ function getSectionFromUrl(): string {
   return hashSection || "history";
 }
 
-const DetailApp: React.FC = () => {
+const DetailAppContent: React.FC = () => {
   const { t } = useTranslation();
   const [sectionId, setSectionId] = useState(getSectionFromUrl);
   const { app_theme: appTheme, app_font_scale: appFontScale } =
@@ -171,6 +173,7 @@ const DetailApp: React.FC = () => {
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg)]">
+      <AppToaster />
       {/* Title bar drag region */}
       <div
         className={`flex shrink-0 items-center px-5 ${
@@ -224,5 +227,11 @@ const DetailApp: React.FC = () => {
     </div>
   );
 };
+
+const DetailApp: React.FC = () => (
+  <AudioPlaybackProvider>
+    <DetailAppContent />
+  </AudioPlaybackProvider>
+);
 
 export default DetailApp;

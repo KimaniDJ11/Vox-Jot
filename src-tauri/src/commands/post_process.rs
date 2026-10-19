@@ -187,7 +187,12 @@ pub async fn fetch_post_process_models(
         ));
     }
 
-    crate::llm_client::fetch_models(provider, api_key).await
+    crate::llm_client::fetch_models(
+        provider,
+        crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
+        api_key,
+    )
+    .await
 }
 
 #[tauri::command]

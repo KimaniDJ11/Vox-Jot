@@ -16,7 +16,6 @@ const createModel = (overrides: Partial<ModelInfo> = {}): ModelInfo =>
     size_mb: 540,
     is_downloaded: false,
     is_downloading: false,
-    partial_size: 0,
     is_directory: false,
     engine_type: "Parakeet",
     accuracy_score: 0.85,

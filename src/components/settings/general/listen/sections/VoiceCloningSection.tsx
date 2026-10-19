@@ -1,10 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -24,6 +18,7 @@ import {
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { commands } from "@/bindings";
+import { useVoiceSampleRecording } from "@/hooks/useVoiceSampleRecording";
 import ModelListControls from "@/components/model-hub/ModelListControls";
 import { downloadingModelFilesLabel } from "@/components/model-hub/downloadStatusLabels";
 import {
@@ -111,8 +106,13 @@ export const VoiceCloningSection: React.FC<{
   const [modelWindowOpen, setModelWindowOpen] = useState(false);
   const [profileDetailsWindowOpen, setProfileDetailsWindowOpen] =
     useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const isRecordingRef = useRef(false);
+  const {
+    phase: recordingPhase,
+    isActive: isRecording,
+    start: startRecording,
+    stop: stopRecording,
+    cancel: cancelRecording,
+  } = useVoiceSampleRecording();
   const [modelSearchQuery, setModelSearchQuery] = useState(
     initialDraft.modelSearchQuery,
   );
@@ -359,32 +359,18 @@ export const VoiceCloningSection: React.FC<{
     };
   }, [acceptReferenceAudioPath, modelWindowOpen]);
 
-  useEffect(() => {
-    isRecordingRef.current = isRecording;
-  }, [isRecording]);
-
-  useEffect(() => {
-    return () => {
-      if (isRecordingRef.current) {
-        void commands.convoStopAudioCapture();
-      }
-    };
-  }, []);
-
   const startMicCapture = useCallback(async () => {
     if (isRecording) return;
     try {
       setReferenceAudioPathDraft("");
-      speech.setStatusMessage(
-        t("listen.voiceCloning.listening", {
-          defaultValue: "Listening… tap stop when you are done speaking.",
-        }),
-      );
-      const result = await commands.convoStartAudioCapture();
-      if (result.status === "error") {
-        throw new Error(result.error);
+      speech.setStatusMessage(t("listen.voiceCloning.startingRecording"));
+      if (await startRecording()) {
+        speech.setStatusMessage(
+          t("listen.voiceCloning.listening", {
+            defaultValue: "Listening… tap stop when you are done speaking.",
+          }),
+        );
       }
-      setIsRecording(true);
     } catch (error) {
       speech.setStatusMessage(
         error instanceof Error
@@ -392,22 +378,20 @@ export const VoiceCloningSection: React.FC<{
           : "Could not start microphone recording.",
       );
     }
-  }, [isRecording, speech, t]);
+  }, [isRecording, speech, startRecording, t]);
 
   const stopMicCapture = useCallback(async () => {
-    if (!isRecording) return;
-    setIsRecording(false);
+    if (!isRecording || recordingPhase === "stopping") return;
     speech.setStatusMessage(
       t("listen.voiceCloning.savingRecording", {
         defaultValue: "Saving recording…",
       }),
     );
+    let sample: Awaited<ReturnType<typeof stopRecording>> = null;
     try {
-      const captureResult = await commands.convoStopAudioCapture();
-      if (captureResult.status === "error") {
-        throw new Error(captureResult.error);
-      }
-      if (captureResult.data.length === 0) {
+      sample = await stopRecording();
+      if (!sample) return;
+      if (sample.wavBytes.length === 0) {
         speech.setStatusMessage("No microphone audio was captured.");
         return;
       }
@@ -415,21 +399,19 @@ export const VoiceCloningSection: React.FC<{
         defaultPath: "voice-clone-reference.wav",
         filters: [{ name: "WAV audio", extensions: ["wav"] }],
       });
+      if (!sample.isCurrent()) return;
       if (!filePath) {
         speech.setStatusMessage(null);
         return;
       }
       // macOS save dialog doesn't always append the extension.
-      if (!filePath.toLowerCase().endsWith(".wav")) {
-        filePath += ".wav";
-      }
-      const saveResult = await commands.convoSaveAudioCapture(
+      if (!filePath.toLowerCase().endsWith(".wav")) filePath += ".wav";
+      const saveResult = await commands.voiceSampleSave(
         filePath,
-        captureResult.data,
+        sample.wavBytes,
       );
-      if (saveResult.status === "error") {
-        throw new Error(saveResult.error);
-      }
+      if (!sample.isCurrent()) return;
+      if (saveResult.status === "error") throw new Error(saveResult.error);
       setReferenceAudioPathDraft(saveResult.data);
       setProfileDetailsWindowOpen(true);
       speech.setStatusMessage(
@@ -438,21 +420,32 @@ export const VoiceCloningSection: React.FC<{
         }),
       );
     } catch (error) {
+      if (sample && !sample.isCurrent()) return;
       speech.setStatusMessage(
         error instanceof Error
           ? error.message
           : "Failed to save microphone recording.",
       );
     }
-  }, [isRecording, speech, t]);
+  }, [isRecording, recordingPhase, speech, stopRecording, t]);
 
   const toggleMicCapture = useCallback(async () => {
-    if (isRecording) {
+    if (recordingPhase === "starting") {
+      cancelRecording();
+      speech.setStatusMessage(null);
+    } else if (isRecording) {
       await stopMicCapture();
     } else {
       await startMicCapture();
     }
-  }, [isRecording, startMicCapture, stopMicCapture]);
+  }, [
+    cancelRecording,
+    isRecording,
+    recordingPhase,
+    speech,
+    startMicCapture,
+    stopMicCapture,
+  ]);
 
   const createPresetDisabled =
     !speech.ttsEnabled ||
@@ -1377,8 +1370,8 @@ export const VoiceCloningSection: React.FC<{
             </div>
 
             <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-              {/* Animated waveform during recording */}
-              {isRecording ? (
+              {/* Only show a waveform once the native microphone is ready. */}
+              {recordingPhase === "recording" ? (
                 <div
                   className="flex h-12 items-end gap-[3px]"
                   aria-label={t("listen.voiceCloning.recordingAudio")}
@@ -1424,10 +1417,14 @@ export const VoiceCloningSection: React.FC<{
                 {isRecording ? (
                   <>
                     <p className="text-sm font-semibold text-[var(--danger)]">
-                      {t("listen.voiceCloning.recordingActive", {
-                        defaultValue:
-                          "Recording… tap Stop when you are done speaking",
-                      })}
+                      {recordingPhase === "starting"
+                        ? t("listen.voiceCloning.startingRecording")
+                        : recordingPhase === "stopping"
+                          ? t("listen.voiceCloning.savingRecording")
+                          : t("listen.voiceCloning.recordingActive", {
+                              defaultValue:
+                                "Recording… tap Stop when you are done speaking",
+                            })}
                     </p>
                     <p className="text-xs leading-5 text-[var(--muted)]">
                       {t("listen.voiceCloning.recordingHint", {
@@ -1551,13 +1548,23 @@ export const VoiceCloningSection: React.FC<{
                     variant="danger"
                     size="icon"
                     onClick={() => void toggleMicCapture()}
-                    disabled={!speech.ttsEnabled}
-                    aria-label={t("listen.voiceCloning.stopRecording", {
-                      defaultValue: "Stop recording",
-                    })}
-                    title={t("listen.voiceCloning.stopRecording", {
-                      defaultValue: "Stop recording",
-                    })}
+                    disabled={recordingPhase === "stopping"}
+                    aria-label={t(
+                      recordingPhase === "starting"
+                        ? "common.cancel"
+                        : "listen.voiceCloning.stopRecording",
+                      {
+                        defaultValue: "Stop recording",
+                      },
+                    )}
+                    title={t(
+                      recordingPhase === "starting"
+                        ? "common.cancel"
+                        : "listen.voiceCloning.stopRecording",
+                      {
+                        defaultValue: "Stop recording",
+                      },
+                    )}
                   >
                     <Square className="h-3.5 w-3.5" aria-hidden />
                   </Button>

@@ -20,7 +20,8 @@ use crate::managers::history::{HistoryManager, TranslationHistoryContext};
 use crate::managers::transcription::TranscriptionManager;
 use crate::pinned_target::{DeliveryRecord, DeliverySource, PinManager, PinnedTarget};
 use crate::post_processing::{
-    apply_personal_dictionary, PostProcessPreviewPayload, PostProcessResult, PreviewManager,
+    apply_personal_dictionary, PostProcessPreviewPayload, PostProcessResult, PreviewError,
+    PreviewManager,
 };
 use crate::screen_context::{
     packet_age_ms, summarize_packet_for_prompt, ContextCaptureManager, ContextImpactMetadata,
@@ -36,8 +37,8 @@ use crate::translation::{
 };
 use crate::tray::{change_tray_icon, TrayIconState};
 use crate::tts::{
-    build_auto_speak_plan, choose_readback_locale, normalize_locale, speak_on_dedicated_thread,
-    SpeakRequest, TtsHistoryContext, TtsManager, TtsPlaybackOutcome,
+    build_auto_speak_plan, choose_readback_locale, normalize_locale, speak_request, SpeakRequest,
+    TtsHistoryContext, TtsManager, TtsPlaybackOutcome,
 };
 use crate::utils::{self, show_recording_overlay_with_mode};
 use crate::write_rules::apply_resolved_rule_to_settings;
@@ -45,10 +46,7 @@ use crate::TranscriptionCoordinator;
 use log::{debug, error, info, warn};
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
-};
+use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 use tauri::Manager;
@@ -60,6 +58,10 @@ mod post_process;
 mod prompt;
 mod route;
 mod sanitize;
+pub(crate) mod session;
+use crate::cancellation::Cancellation;
+use post_process::PostProcessOutcome;
+use session::{DictationSession, DictationSessions, SessionStage};
 
 pub(crate) use post_process::{
     maybe_convert_chinese_variant, post_process_transcription, preview_post_process,
@@ -119,24 +121,47 @@ use sanitize::*;
 
 /// Drop guard that notifies the [`TranscriptionCoordinator`] when the
 /// transcription pipeline finishes — whether it completes normally or panics.
-struct FinishGuard(AppHandle);
-impl Drop for FinishGuard {
-    fn drop(&mut self) {
-        if let Some(c) = self.0.try_state::<TranscriptionCoordinator>() {
-            c.notify_processing_finished();
+struct FinishGuard {
+    app: AppHandle,
+    session: Arc<DictationSession>,
+    coordinator_released: bool,
+}
+impl FinishGuard {
+    fn handoff_to_pinned_delivery(&mut self) {
+        if self.app.state::<DictationSessions>().detach(&self.session) {
+            shortcut::refresh_cancel_shortcut(&self.app);
+        }
+        self.release_coordinator();
+    }
+
+    fn release_coordinator(&mut self) {
+        if !self.coordinator_released {
+            self.coordinator_released = true;
+            if let Some(coordinator) = self.app.try_state::<TranscriptionCoordinator>() {
+                coordinator.notify_processing_finished();
+            }
         }
     }
 }
+impl Drop for FinishGuard {
+    fn drop(&mut self) {
+        self.session.cancellation.cancel();
+        if self
+            .app
+            .try_state::<DictationSessions>()
+            .is_some_and(|sessions| sessions.finish(&self.session))
+        {
+            shortcut::refresh_cancel_shortcut(&self.app);
+        }
+        self.release_coordinator();
+    }
+}
 
-fn dictation_run_cancelled(
-    manager: &Arc<TranscriptionManager>,
-    generation: u64,
-    stage: &str,
-) -> bool {
-    if manager.is_processing_cancelled(generation) {
+fn dictation_run_cancelled(session: &DictationSession, stage: &str) -> bool {
+    if session.cancellation.is_cancelled() {
         debug!(
-            "Skipping dictation pipeline step '{}' because processing run {} was cancelled",
-            stage, generation
+            "Skipping dictation step '{stage}': session {} was cancelled",
+            session.id
         );
         true
     } else {
@@ -151,9 +176,7 @@ pub trait ShortcutAction: Send + Sync {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum DictationMode {
-    Dictate { post_process: bool },
     RewriteSelection,
     Adaptive { post_process: bool },
 }
@@ -175,18 +198,6 @@ pub enum RewriteSelectionSource {
     ExplicitShortcut,
     AdaptiveShortcut,
 }
-
-#[derive(Debug, Clone)]
-struct ActiveDictationIntent {
-    run_id: u64,
-    intent: DictationIntent,
-    selection_probe_pending: bool,
-    pinned_target: Option<PinnedTarget>,
-}
-
-static NEXT_DICTATION_RUN_ID: AtomicU64 = AtomicU64::new(1);
-static ACTIVE_DICTATION_INTENTS: Lazy<Mutex<HashMap<String, ActiveDictationIntent>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
 
 struct PinRunGuard {
     app: AppHandle,
@@ -218,7 +229,7 @@ async fn save_pinned_dictation(
             / crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE as i64
     });
     let result = history
-        .save_transcription_with_delivery(
+        .save_transcription(
             request.audio_samples,
             request.transcription_text,
             request.post_processed_text,
@@ -230,6 +241,7 @@ async fn save_pinned_dictation(
             request.screen_context_metadata,
             duration,
             Some(record.clone()),
+            None,
         )
         .await
         .map_err(|e| e.to_string());
@@ -237,130 +249,6 @@ async fn save_pinned_dictation(
         app.state::<Arc<PinManager>>().retain_unsaved(app, record);
     }
     result
-}
-
-fn begin_active_dictation_intent(
-    binding_id: &str,
-    intent: DictationIntent,
-    selection_probe_pending: bool,
-    pinned_target: Option<PinnedTarget>,
-) -> u64 {
-    let run_id = NEXT_DICTATION_RUN_ID.fetch_add(1, Ordering::Relaxed);
-    let mut guard = ACTIVE_DICTATION_INTENTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    guard.insert(
-        binding_id.to_string(),
-        ActiveDictationIntent {
-            run_id,
-            intent,
-            selection_probe_pending,
-            pinned_target,
-        },
-    );
-    run_id
-}
-
-fn finish_selection_probe(binding_id: &str, run_id: u64, selected_text: Option<String>) -> bool {
-    finish_selection_probe_with_guard(binding_id, run_id, selected_text, None)
-}
-
-fn finish_selection_probe_with_guard(
-    binding_id: &str,
-    run_id: u64,
-    selected_text: Option<String>,
-    target_guard: Option<crate::clipboard::SelectionGuard>,
-) -> bool {
-    let mut guard = ACTIVE_DICTATION_INTENTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let Some(active) = guard.get_mut(binding_id) else {
-        return false;
-    };
-    if active.run_id != run_id || !active.selection_probe_pending {
-        return false;
-    }
-
-    if let Some(selected_text) = selected_text.filter(|text| !text.trim().is_empty()) {
-        active.intent = DictationIntent::RewriteSelection {
-            selected_text,
-            target_guard,
-            source: match &active.intent {
-                DictationIntent::RewriteSelection { source, .. } => *source,
-                DictationIntent::Dictate { .. } => RewriteSelectionSource::AdaptiveShortcut,
-            },
-        };
-    }
-    active.selection_probe_pending = false;
-    true
-}
-
-fn clear_active_dictation_intent(binding_id: &str, run_id: u64) {
-    let mut guard = ACTIVE_DICTATION_INTENTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    if guard
-        .get(binding_id)
-        .is_some_and(|active| active.run_id == run_id)
-    {
-        guard.remove(binding_id);
-    }
-}
-
-pub(crate) fn clear_all_active_dictation_intents() {
-    ACTIVE_DICTATION_INTENTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
-}
-
-fn take_active_dictation_intent(
-    binding_id: &str,
-    default_mode: &DictationMode,
-) -> (DictationIntent, Option<PinnedTarget>) {
-    let mut guard = ACTIVE_DICTATION_INTENTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-
-    guard
-        .remove(binding_id)
-        .map(|active| {
-            let intent = if active.selection_probe_pending {
-                // Never delay microphone stop for an unfinished selection probe.
-                // For adaptive dictation, fail closed: treating this as normal
-                // dictation could paste spoken edit instructions over a real
-                // selection discovered by the late probe.
-                match active.intent {
-                    DictationIntent::Dictate { .. } => DictationIntent::RewriteSelection {
-                        selected_text: String::new(),
-                        source: RewriteSelectionSource::AdaptiveShortcut,
-                        target_guard: None,
-                    },
-                    rewrite => rewrite,
-                }
-            } else {
-                active.intent
-            };
-            (intent, active.pinned_target)
-        })
-        .unwrap_or_else(|| {
-            (
-                match default_mode {
-                    DictationMode::Dictate { post_process } => DictationIntent::Dictate {
-                        post_process: *post_process,
-                    },
-                    DictationMode::Adaptive { post_process } => DictationIntent::Dictate {
-                        post_process: *post_process,
-                    },
-                    DictationMode::RewriteSelection => DictationIntent::RewriteSelection {
-                        selected_text: String::new(),
-                        source: RewriteSelectionSource::ExplicitShortcut,
-                        target_guard: None,
-                    },
-                },
-                None,
-            )
-        })
 }
 
 // Transcribe Action
@@ -469,6 +357,7 @@ async fn rewrite_selected_text(
     match crate::llm_client::send_chat_completion(
         Some(app),
         &provider,
+        crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
         api_key,
         &model,
         user_prompt,
@@ -500,7 +389,11 @@ async fn rewrite_selected_text(
 }
 
 async fn run_translate_selection(app: AppHandle) {
+    let cancellation = app
+        .state::<crate::text_output::OutputService>()
+        .cancellation();
     let settings = get_settings(&app);
+    let selection_pid = crate::clipboard::passive_selection_app_pid();
     let selected_text = match utils::capture_selected_text(&app) {
         Ok(Some(text)) => text,
         Ok(None) => {
@@ -518,6 +411,8 @@ async fn run_translate_selection(app: AppHandle) {
         }
     };
 
+    let selection_guard = crate::clipboard::SelectionGuard::snapshot(selection_pid, &selected_text)
+        .map(|guard| Arc::new(move || guard.is_valid()) as crate::text_output::Guard);
     let mut execution = match translate_text(
         &app,
         &settings,
@@ -546,6 +441,7 @@ async fn run_translate_selection(app: AppHandle) {
             &execution.final_text,
             destination_label,
             TranslationOrigin::Selection,
+            Some(cancellation.clone()),
         )
         .await
         {
@@ -560,12 +456,21 @@ async fn run_translate_selection(app: AppHandle) {
         execution.source_language_detected.as_deref(),
         execution.target_language.as_deref(),
     );
-    remember_last_output(&app, &execution.final_text, readback_locale.clone());
-
-    let mut pasted_text = Some(execution.final_text.clone());
-    if let Err(err) = utils::paste(execution.final_text.clone(), app.clone()) {
-        warn!("Failed to replace selected text with translation: {}", err);
-        pasted_text = None;
+    let report = crate::text_output::output(
+        &app,
+        execution.final_text.clone(),
+        settings.clone(),
+        None,
+        &cancellation,
+        selection_guard,
+    )
+    .await;
+    let output_text = Some(execution.final_text.clone());
+    if report.allows_readback() && !cancellation.is_cancelled() {
+        remember_last_output(&app, &execution.final_text, readback_locale.clone());
+    }
+    if let Some(message) = &report.message {
+        let _ = app.emit("translation-error", message);
     }
 
     let auto_speak_plan = build_auto_speak_plan(
@@ -585,7 +490,7 @@ async fn run_translate_selection(app: AppHandle) {
                 Some(execution.final_text.clone()),
                 None,
                 Vec::new(),
-                pasted_text,
+                output_text,
                 TranslationHistoryContext {
                     source_language_detected: execution.source_language_detected.clone(),
                     translation_target_language: execution.target_language.clone(),
@@ -596,14 +501,22 @@ async fn run_translate_selection(app: AppHandle) {
                     translation_origin: Some("selection".to_string()),
                     translation_destination: Some(destination_label.to_string()),
                 },
-                tts_history_context_from_plan(&auto_speak_plan),
+                if report.allows_readback() && !cancellation.is_cancelled() {
+                    tts_history_context_from_plan(&auto_speak_plan)
+                } else {
+                    TtsHistoryContext::default()
+                },
                 None,
                 None,
+                None,
+                Some(report.clone().saved()),
             )
             .await
         {
             Ok(history_id) => {
-                if auto_speak_plan.should_speak {
+                if auto_speak_plan.should_speak
+                    && (report.allows_readback() && !cancellation.is_cancelled())
+                {
                     spawn_tts_playback(
                         &app,
                         SpeakRequest {
@@ -621,7 +534,9 @@ async fn run_translate_selection(app: AppHandle) {
             }
             Err(err) => {
                 error!("Failed to save selection translation history: {}", err);
-                if auto_speak_plan.should_speak {
+                if auto_speak_plan.should_speak
+                    && (report.allows_readback() && !cancellation.is_cancelled())
+                {
                     spawn_tts_playback(
                         &app,
                         SpeakRequest {
@@ -638,7 +553,9 @@ async fn run_translate_selection(app: AppHandle) {
                 }
             }
         }
-    } else if auto_speak_plan.should_speak {
+    } else if auto_speak_plan.should_speak
+        && (report.allows_readback() && !cancellation.is_cancelled())
+    {
         spawn_tts_playback(
             &app,
             SpeakRequest {
@@ -655,55 +572,73 @@ async fn run_translate_selection(app: AppHandle) {
     }
 }
 
+async fn present_preview(
+    app: &AppHandle,
+    cancellation: Arc<Cancellation>,
+    mut payload: PostProcessPreviewPayload,
+) -> Option<String> {
+    let request = app.state::<PreviewManager>().create_request(cancellation);
+    payload.request_id = request.id.clone();
+    let request_id = request.id.clone();
+    let original_text = payload.preview_text.clone();
+    let resolution = request
+        .present_and_wait(
+            || {
+                crate::show_main_window(app);
+                app.emit("post-process-preview-request", payload)
+                    .map_err(|error| error.to_string())
+            },
+            Duration::from_secs(300),
+        )
+        .await;
+    // Request identity prevents a closing old preview from hiding a new one.
+    let _ = app.emit("post-process-preview-closed", &request_id);
+    match resolution {
+        Ok(resolution) if resolution.accepted => {
+            Some(resolution.final_text.unwrap_or(original_text))
+        }
+        Ok(_) => None,
+        Err(error) => {
+            warn!("Preview '{request_id}' did not authorize output: {error:?}");
+            let message = match error {
+                PreviewError::PresentationFailed(reason) => Some(format!(
+                    "The required preview could not be opened: {reason}. Nothing was pasted."
+                )),
+                PreviewError::TimedOut => {
+                    Some("The required preview timed out. Nothing was pasted.".to_string())
+                }
+                PreviewError::Cancelled | PreviewError::Closed => None,
+            };
+            if let Some(message) = message {
+                let _ = app.emit("recording-error", message);
+            }
+            None
+        }
+    }
+}
+
 async fn maybe_preview_post_process_result(
     app: &AppHandle,
     settings: &AppSettings,
     result: &PostProcessResult,
+    cancellation: Arc<Cancellation>,
 ) -> Option<String> {
     if !settings.show_preview_before_paste {
-        return Some(result.final_text.clone());
+        return (!cancellation.is_cancelled()).then(|| result.final_text.clone());
     }
-
-    let preview_manager = app.state::<PreviewManager>();
-    let (request_id, rx) = preview_manager.create_request();
-    let payload = PostProcessPreviewPayload {
-        request_id: request_id.clone(),
-        source_text: result.normalized_text.clone(),
-        preview_text: result.final_text.clone(),
-        translated_text: None,
-        destination_label: None,
-        origin: Some("post_process".to_string()),
-    };
-
-    crate::show_main_window(app);
-    if let Err(err) = app.emit("post-process-preview-request", payload) {
-        error!("Failed to emit post-process preview request: {}", err);
-        preview_manager.clear_request(&request_id);
-        return Some(result.final_text.clone());
-    }
-
-    match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
-        Ok(Ok(resolution)) => {
-            if resolution.accepted {
-                Some(
-                    resolution
-                        .final_text
-                        .unwrap_or_else(|| result.final_text.clone()),
-                )
-            } else {
-                None
-            }
-        }
-        Ok(Err(_)) => {
-            warn!("Preview request '{}' closed before resolution", request_id);
-            None
-        }
-        Err(_) => {
-            warn!("Preview request '{}' timed out", request_id);
-            preview_manager.clear_request(&request_id);
-            None
-        }
-    }
+    present_preview(
+        app,
+        cancellation,
+        PostProcessPreviewPayload {
+            request_id: String::new(),
+            source_text: result.normalized_text.clone(),
+            preview_text: result.final_text.clone(),
+            translated_text: None,
+            destination_label: None,
+            origin: Some("post_process".to_string()),
+        },
+    )
+    .await
 }
 
 async fn maybe_preview_translation_result(
@@ -713,56 +648,27 @@ async fn maybe_preview_translation_result(
     preview_text: &str,
     destination_label: &str,
     origin: TranslationOrigin,
+    cancellation: Option<Arc<Cancellation>>,
 ) -> Option<String> {
-    let preview_manager = app.state::<PreviewManager>();
-    let (request_id, rx) = preview_manager.create_request();
-    let payload = PostProcessPreviewPayload {
-        request_id: request_id.clone(),
-        source_text: source_text.to_string(),
-        preview_text: preview_text.to_string(),
-        translated_text: translated_text.map(|value| value.to_string()),
-        destination_label: Some(destination_label.to_string()),
-        origin: Some(
-            match origin {
-                TranslationOrigin::Dictation => "translation_dictation",
-                TranslationOrigin::Selection => "translation_selection",
-            }
-            .to_string(),
-        ),
-    };
-
-    crate::show_main_window(app);
-    if let Err(err) = app.emit("post-process-preview-request", payload) {
-        error!("Failed to emit translation preview request: {}", err);
-        preview_manager.clear_request(&request_id);
-        return Some(preview_text.to_string());
-    }
-
-    match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
-        Ok(Ok(resolution)) => {
-            if resolution.accepted {
-                Some(
-                    resolution
-                        .final_text
-                        .unwrap_or_else(|| preview_text.to_string()),
-                )
-            } else {
-                None
-            }
-        }
-        Ok(Err(_)) => {
-            warn!(
-                "Translation preview request '{}' closed before resolution",
-                request_id
-            );
-            None
-        }
-        Err(_) => {
-            warn!("Translation preview request '{}' timed out", request_id);
-            preview_manager.clear_request(&request_id);
-            None
-        }
-    }
+    present_preview(
+        app,
+        cancellation.unwrap_or_else(|| Arc::new(Cancellation::default())),
+        PostProcessPreviewPayload {
+            request_id: String::new(),
+            source_text: source_text.to_string(),
+            preview_text: preview_text.to_string(),
+            translated_text: translated_text.map(str::to_string),
+            destination_label: Some(destination_label.to_string()),
+            origin: Some(
+                match origin {
+                    TranslationOrigin::Dictation => "translation_dictation",
+                    TranslationOrigin::Selection => "translation_selection",
+                }
+                .to_string(),
+            ),
+        },
+    )
+    .await
 }
 
 fn remember_last_output(app: &AppHandle, text: &str, locale: Option<String>) {
@@ -789,7 +695,8 @@ struct DeferredHistorySave {
     post_processed_text: Option<String>,
     post_process_prompt: Option<String>,
     dictionary_hits: Vec<String>,
-    pasted_text: Option<String>,
+    output_text: Option<String>,
+    output_report: Option<crate::text_output::OutputReport>,
     translation_context: TranslationHistoryContext,
     tts_context: TtsHistoryContext,
     screen_context_metadata: Option<crate::managers::history::ScreenContextHistoryMetadata>,
@@ -803,7 +710,10 @@ fn spawn_history_save(
 ) {
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let pasted_text = request.pasted_text.clone();
+        let observe_field = request
+            .output_report
+            .as_ref()
+            .is_some_and(|report| report.dispatched());
         let field_snapshot_app_id = request.field_snapshot_app_id.clone();
 
         let duration_ms = if request.audio_samples.is_empty() {
@@ -822,18 +732,20 @@ fn spawn_history_save(
                 request.post_processed_text,
                 request.post_process_prompt,
                 request.dictionary_hits,
-                request.pasted_text,
+                request.output_text,
                 request.translation_context,
                 request.tts_context,
                 request.screen_context_metadata,
                 duration_ms,
+                None,
+                request.output_report,
             )
             .await
         {
             Ok(history_entry_id) => {
                 info!("Saved transcription to history (id={})", history_entry_id);
 
-                if pasted_text.is_some() {
+                if observe_field {
                     if let Err(err) = history_manager.mark_field_snapshot_pending(history_entry_id)
                     {
                         warn!("Failed to mark field snapshot pending: {}", err);
@@ -913,8 +825,7 @@ fn spawn_tts_playback(app: &AppHandle, request: SpeakRequest, history_entry_id: 
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = if let Some(tts_manager) = app_handle.try_state::<Arc<TtsManager>>() {
-            speak_on_dedicated_thread(Arc::clone(&*tts_manager), request, "tts-shortcut-playback")
-                .await
+            speak_request(Arc::clone(&*tts_manager), request, "tts-shortcut-playback").await
         } else {
             Err("TTS manager is unavailable.".to_string())
         };
@@ -995,10 +906,14 @@ fn translation_route_label(route: crate::translation::TranslationRoute) -> &'sta
 
 impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
+        if crate::app_shutdown_started() {
+            let _ = app.emit("recording-error", "Vox Jot is shutting down.");
+            return;
+        }
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
 
-        let settings = get_settings(app);
+        let settings = Arc::new(get_settings(app));
         if settings.pinned_paste_enabled && !matches!(self.mode, DictationMode::RewriteSelection) {
             if let Some(error) = app.state::<Arc<PinManager>>().snapshot().error {
                 let _=app.emit("pin-error",format!("{error} Clear the failed destination or pin another field before recording."));
@@ -1011,12 +926,6 @@ impl ShortcutAction for TranscribeAction {
                 binding_id
             );
             return;
-        }
-
-        if settings.tts_stop_on_record {
-            if let Some(tts_manager) = app.try_state::<Arc<TtsManager>>() {
-                tts_manager.stop();
-            }
         }
 
         // Load/capture context only after recording starts so auxiliary work
@@ -1037,7 +946,6 @@ impl ShortcutAction for TranscribeAction {
                 source: RewriteSelectionSource::ExplicitShortcut,
                 target_guard: None,
             },
-            DictationMode::Dictate { post_process } => DictationIntent::Dictate { post_process },
             DictationMode::Adaptive { post_process } => DictationIntent::Dictate { post_process },
         };
         let pinned_target = if settings.pinned_paste_enabled
@@ -1063,13 +971,14 @@ impl ShortcutAction for TranscribeAction {
                     && settings.post_process_enabled
                     && provider_allows_adaptive_selection
             }
-            DictationMode::Dictate { .. } => false,
         };
-        let dictation_run_id = begin_active_dictation_intent(
-            &binding_id,
+        let session = app.state::<DictationSessions>().begin(
+            binding_id.clone(),
             initial_intent,
             should_probe_selection,
             pinned_target.clone(),
+            settings.clone(),
+            tm.reserve_dictation(&settings.selected_model),
         );
 
         let rm = app.state::<Arc<AudioRecordingManager>>();
@@ -1091,7 +1000,7 @@ impl ShortcutAction for TranscribeAction {
                 rm_clone.apply_mute();
             });
 
-            if let Err(e) = rm.try_start_recording(&binding_id) {
+            if let Err(e) = rm.try_start_recording(&binding_id, settings.tts_stop_on_record) {
                 debug!("Recording failed: {}", e);
                 recording_error = Some(e);
             }
@@ -1100,7 +1009,7 @@ impl ShortcutAction for TranscribeAction {
             // This allows the microphone to be activated before playing the sound
             debug!("On-demand mode: Starting recording first, then audio feedback");
             let recording_start_time = Instant::now();
-            match rm.try_start_recording(&binding_id) {
+            match rm.try_start_recording(&binding_id, settings.tts_stop_on_record) {
                 Ok(()) => {
                     let recording_start_elapsed = recording_start_time.elapsed();
                     crate::product_architecture::record_dictation_latency(
@@ -1138,6 +1047,7 @@ impl ShortcutAction for TranscribeAction {
                 let target_pid = passive_probe
                     .then(crate::clipboard::passive_selection_app_pid)
                     .flatten();
+                let probe_session = session.clone();
                 std::thread::spawn(move || {
                     if passive_probe {
                         crate::clipboard::observe_selected_text_passive(target_pid, |result| {
@@ -1148,12 +1058,8 @@ impl ShortcutAction for TranscribeAction {
                                         None => (None, None),
                                     };
                                     let has_selection = selected.is_some();
-                                    if finish_selection_probe_with_guard(
-                                        &b_id_clone,
-                                        dictation_run_id,
-                                        selected,
-                                        guard,
-                                    ) && has_selection
+                                    if probe_session.finish_selection_probe(selected, guard)
+                                        && has_selection
                                     {
                                         crate::overlay::emit_overlay_mode(
                                             &app_clone,
@@ -1162,20 +1068,25 @@ impl ShortcutAction for TranscribeAction {
                                     }
                                 }
                                 Err(error) => {
-                                    // Keep this run unresolved so stop fails closed. Resolving an
-                                    // unreadable selection as "no selection" can turn the spoken edit
-                                    // instruction into an ordinary paste over the selected text.
-                                    warn!(
-                                        "Adaptive selection probe failed for binding '{}': {}",
-                                        b_id_clone, error
-                                    );
-                                    let _ = app_clone.emit("rewrite-error", error);
+                                    // A failed read blocks replacement; it is not "no selection".
+                                    // A late failure from an old run must not disturb a new run.
+                                    if probe_session.fail_selection_probe() {
+                                        warn!(
+                                            "Adaptive selection probe failed for binding '{}': {}",
+                                            b_id_clone, error
+                                        );
+                                        let _ = app_clone.emit("rewrite-error", error);
+                                    }
                                 }
                             }
                         });
                         return;
                     }
-                    let capture = crate::clipboard::capture_selected_text(&app_clone);
+                    let selection_pid = crate::clipboard::passive_selection_app_pid();
+                    let capture = crate::clipboard::capture_selected_text_owned(
+                        &app_clone,
+                        probe_session.selection_capture.clone(),
+                    );
                     let selected_text = match capture {
                         Ok(Some(selected_text)) if !selected_text.trim().is_empty() => {
                             debug!(
@@ -1189,17 +1100,20 @@ impl ShortcutAction for TranscribeAction {
                             None
                         }
                         Err(err) => {
-                            warn!("Selection probe failed: {}", err);
-                            let _ = app_clone.emit("rewrite-error", err);
-                            // Keep this run unresolved so stop fails closed instead
-                            // of turning an unreadable selection into ordinary paste.
+                            if probe_session.fail_selection_probe() {
+                                warn!("Selection probe failed: {}", err);
+                                let _ = app_clone.emit("rewrite-error", err);
+                            }
                             return;
                         }
                     };
 
                     let has_selection = selected_text.is_some();
+                    let guard = selected_text.as_ref().and_then(|text| {
+                        crate::clipboard::SelectionGuard::snapshot(selection_pid, text)
+                    });
                     let probe_was_accepted =
-                        finish_selection_probe(&b_id_clone, dictation_run_id, selected_text);
+                        probe_session.finish_selection_probe(selected_text, guard);
                     if has_selection && probe_was_accepted {
                         crate::overlay::emit_overlay_mode(&app_clone, "rewrite_selection");
                     }
@@ -1221,24 +1135,44 @@ impl ShortcutAction for TranscribeAction {
             } else {
                 capture_prepared_write_context(app, &settings)
             };
+            if session.cancellation.is_cancelled() {
+                return;
+            }
             let resolved_rule = resolve_active_write_rule(&settings, &prepared_context);
+            let effective_settings = Arc::new(apply_resolved_rule_to_settings(
+                &settings,
+                resolved_rule.as_ref(),
+            ));
+            let mute_override = resolved_rule
+                .as_ref()
+                .and_then(|rule| rule.overrides.mute_while_recording);
+            if !session.prepare(
+                prepared_context,
+                effective_settings.clone(),
+                resolved_rule.clone(),
+            ) {
+                return;
+            }
+            if !tm.retarget_dictation(
+                session.inference_priority(),
+                &effective_settings.selected_model,
+            ) {
+                return;
+            }
             emit_write_rule_resolution(app, resolved_rule.as_ref());
-            let effective_settings =
-                apply_resolved_rule_to_settings(&settings, resolved_rule.as_ref());
-            rm.set_temporary_mute_override(
-                resolved_rule
-                    .as_ref()
-                    .and_then(|rule| rule.overrides.mute_while_recording),
+            rm.set_temporary_mute_override(mute_override);
+            tm.preload_model(
+                &effective_settings.selected_model,
+                Some(&session.preparation),
             );
-            tm.initiate_model_load_for_model(effective_settings.selected_model.clone());
-            remember_prepared_active_app_context(&binding_id, prepared_context);
             tm.start_partial_provider(
                 &binding_id,
-                effective_settings.selected_model.clone(),
+                effective_settings,
+                session.clone(),
                 Arc::clone(&rm),
             );
             // Dynamically register the cancel shortcut in a separate task to avoid deadlock
-            shortcut::register_cancel_shortcut(app);
+            shortcut::refresh_cancel_shortcut(app);
         } else {
             // Starting failed (for example due to blocked microphone permissions).
             if let Some(target) = pinned_target.as_ref() {
@@ -1248,8 +1182,8 @@ impl ShortcutAction for TranscribeAction {
             }
             // Revert UI state so we don't stay stuck in the recording overlay.
             tm.stop_partial_provider();
-            clear_active_dictation_intent(&binding_id, dictation_run_id);
-            clear_prepared_active_app_context(&binding_id);
+            app.state::<DictationSessions>().finish(&session);
+            shortcut::refresh_cancel_shortcut(app);
             utils::hide_recording_overlay(app);
             change_tray_icon(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
@@ -1264,9 +1198,6 @@ impl ShortcutAction for TranscribeAction {
     }
 
     fn stop(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
-        // Unregister the cancel shortcut when transcription stops
-        shortcut::unregister_cancel_shortcut(app);
-
         let stop_time = Instant::now();
         debug!("TranscribeAction::stop called for binding: {}", binding_id);
 
@@ -1277,7 +1208,15 @@ impl ShortcutAction for TranscribeAction {
         let context_manager = Arc::clone(&app.state::<Arc<ContextCaptureManager>>());
 
         let binding_id = binding_id.to_string();
-        let (intent, pinned_target) = take_active_dictation_intent(&binding_id, &self.mode);
+        let Some(session) = app.state::<DictationSessions>().for_binding(&binding_id) else {
+            if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
+                coordinator.notify_processing_finished();
+            }
+            return;
+        };
+        let activation = session.begin_processing();
+        let intent = activation.intent.clone();
+        let pinned_target = session.pinned_target.clone();
         let overlay_mode = if matches!(&intent, DictationIntent::RewriteSelection { .. }) {
             "rewrite_selection"
         } else {
@@ -1291,8 +1230,6 @@ impl ShortcutAction for TranscribeAction {
 
         // Play audio feedback for recording stop
         play_feedback_sound(app, SoundType::Stop);
-
-        let processing_generation = tm.begin_processing_run();
 
         tauri::async_runtime::spawn(async move {
             let mut pin_guard = PinRunGuard {
@@ -1321,10 +1258,14 @@ impl ShortcutAction for TranscribeAction {
             // guard drops here and ProcessingFinished fires. If paste is scheduled,
             // the guard drops only after paste completes on the main thread,
             // preventing a new dictation from racing the in-flight paste.
-            let mut finish_guard = Some(FinishGuard(ah.clone()));
+            let mut finish_guard = Some(FinishGuard {
+                app: ah.clone(),
+                session: session.clone(),
+                coordinator_released: false,
+            });
             crate::overlay::emit_partial_transcription(&ah, "");
             let binding_id = binding_id.clone(); // Clone for the inner async task
-            let prepared_write_context = take_prepared_active_app_context(&binding_id);
+            let prepared_write_context = activation.context;
             debug!(
                 "Starting async transcription task for binding: {}",
                 binding_id
@@ -1343,7 +1284,7 @@ impl ShortcutAction for TranscribeAction {
                     samples.len()
                 );
 
-                if dictation_run_cancelled(&tm, processing_generation, "before transcription") {
+                if dictation_run_cancelled(&session, "before transcription") {
                     tm.stop_partial_provider();
                     return;
                 }
@@ -1353,24 +1294,10 @@ impl ShortcutAction for TranscribeAction {
                 // transcribe don't each pay a full Vec copy of the buffer.
                 let samples = Arc::new(samples);
                 let samples_for_history = Arc::clone(&samples);
-                let settings = get_settings(&ah);
-                let fallback_context = if prepared_write_context.active_app_context.is_some() {
-                    None
-                } else {
-                    capture_active_app_context(&ah, &settings)
-                };
-                let active_app_context = prepared_write_context
-                    .active_app_context
-                    .clone()
-                    .or(fallback_context);
-                let prepared_for_resolution = PreparedActiveAppContext {
-                    active_app_context: active_app_context.clone(),
-                    active_url: prepared_write_context.active_url.clone(),
-                };
-                let resolved_rule = resolve_active_write_rule(&settings, &prepared_for_resolution);
-                emit_write_rule_resolution(&ah, resolved_rule.as_ref());
-                let mut effective_settings =
-                    apply_resolved_rule_to_settings(&settings, resolved_rule.as_ref());
+                let settings = activation.settings;
+                let active_app_context = prepared_write_context.active_app_context.clone();
+                let resolved_rule = activation.resolved_rule;
+                let mut effective_settings = (*settings).clone();
                 if pinned_target.is_some() {
                     effective_settings.screen_context_enabled = false;
                     effective_settings.auto_submit = false;
@@ -1431,14 +1358,17 @@ impl ShortcutAction for TranscribeAction {
 
                 let transcription_result = {
                     let tm_for_transcription = Arc::clone(&tm);
+                    let session_id = session.id();
                     let transcribe_settings = effective_settings.clone();
                     let transcribe_model_id = transcribe_settings.selected_model.clone();
                     let transcribe_binding_id = binding_id.clone();
                     let samples_for_transcription = Arc::clone(&samples);
                     let asr_hints_for_worker = asr_hints.clone();
+                    let transcription_cancellation = session.cancellation.clone();
                     tokio::task::spawn_blocking(move || {
                         if let Some((streamed_text, streaming_finalize_ms)) = tm_for_transcription
                             .finish_partial_provider(
+                                session_id,
                                 &transcribe_binding_id,
                                 &transcribe_model_id,
                                 Arc::clone(&samples_for_transcription),
@@ -1455,6 +1385,7 @@ impl ShortcutAction for TranscribeAction {
                                 samples_for_transcription,
                                 transcribe_settings,
                                 asr_hints_for_worker.as_ref(),
+                                &transcription_cancellation,
                             )
                         }
                     })
@@ -1464,6 +1395,9 @@ impl ShortcutAction for TranscribeAction {
                     })
                 };
 
+                // Post-processing and preview use other resources. They must
+                // not keep independent speech jobs behind this recording.
+                session.release_inference_priority();
                 match transcription_result {
                     Ok(transcription_outcome) => {
                         let transcription_elapsed = transcription_time.elapsed();
@@ -1501,11 +1435,30 @@ impl ShortcutAction for TranscribeAction {
                         let has_meaningful_text =
                             transcription.chars().any(|c| c.is_alphanumeric());
                         if has_meaningful_text {
-                            if dictation_run_cancelled(
-                                &tm,
-                                processing_generation,
-                                "after transcription",
-                            ) {
+                            let history_app = ah.clone();
+                            let hm_for_history = Arc::clone(&hm);
+                            let mut history_save_guard = history_save::HistorySaveGuard::new(
+                                DeferredHistorySave {
+                                    audio_samples: samples_for_history.clone(),
+                                    transcription_text: transcription.clone(),
+                                    post_processed_text: None,
+                                    post_process_prompt: None,
+                                    dictionary_hits: Vec::new(),
+                                    output_text: None,
+                                    output_report: None,
+                                    translation_context: TranslationHistoryContext::default(),
+                                    tts_context: TtsHistoryContext::default(),
+                                    screen_context_metadata: None,
+                                    field_snapshot_app_id: active_app_context
+                                        .as_ref()
+                                        .map(|context| context.bundle_id.clone()),
+                                },
+                                move |request| {
+                                    spawn_history_save(&history_app, hm_for_history, request)
+                                },
+                            );
+                            session.set_stage(SessionStage::Processing);
+                            if dictation_run_cancelled(&session, "after transcription") {
                                 return;
                             }
                             let screen_context = context_manager.resolve_context_for_dictation(
@@ -1526,11 +1479,7 @@ impl ShortcutAction for TranscribeAction {
                                 final_text = converted_text;
                             }
 
-                            if dictation_run_cancelled(
-                                &tm,
-                                processing_generation,
-                                "after language conversion",
-                            ) {
+                            if dictation_run_cancelled(&session, "after language conversion") {
                                 return;
                             }
 
@@ -1708,11 +1657,7 @@ impl ShortcutAction for TranscribeAction {
                                 if rewrite_selection || paste_aborted_by_retraction {
                                     None
                                 } else {
-                                    if dictation_run_cancelled(
-                                        &tm,
-                                        processing_generation,
-                                        "before translation",
-                                    ) {
+                                    if dictation_run_cancelled(&session, "before translation") {
                                         return;
                                     }
                                     match translate_text(
@@ -1733,11 +1678,7 @@ impl ShortcutAction for TranscribeAction {
                                     }
                                 };
 
-                            if dictation_run_cancelled(
-                                &tm,
-                                processing_generation,
-                                "after translation",
-                            ) {
+                            if dictation_run_cancelled(&session, "after translation") {
                                 return;
                             }
 
@@ -1768,11 +1709,7 @@ impl ShortcutAction for TranscribeAction {
                                 .unwrap_or_else(|| final_text.clone());
 
                             let processed = if should_post_process && !paste_aborted_by_retraction {
-                                if dictation_run_cancelled(
-                                    &tm,
-                                    processing_generation,
-                                    "before post-processing",
-                                ) {
+                                if dictation_run_cancelled(&session, "before post-processing") {
                                     return;
                                 }
                                 post_process_transcription(
@@ -1782,18 +1719,24 @@ impl ShortcutAction for TranscribeAction {
                                     Some(context_impact.clone()),
                                     active_app_context.clone(),
                                     Some(&ah),
+                                    Some(session.cancellation.clone()),
                                 )
                                 .await
                             } else {
-                                None
+                                PostProcessOutcome::Skipped
                             };
-                            if dictation_run_cancelled(
-                                &tm,
-                                processing_generation,
-                                "after post-processing",
-                            ) {
+                            if dictation_run_cancelled(&session, "after post-processing") {
                                 return;
                             }
+                            let processed = match processed.into_execution() {
+                                Ok(execution) => execution,
+                                Err(reason) => {
+                                    text_to_paste = None;
+                                    let _ = ah.emit("recording-error", reason);
+                                    None
+                                }
+                            };
+                            let mut delivery_permitted = text_to_paste.is_some();
                             if let Some(processed) = processed {
                                 if let Some(impact) = processed.result.context_impact.clone() {
                                     context_impact = impact;
@@ -1805,27 +1748,24 @@ impl ShortcutAction for TranscribeAction {
                                 }
                                 let preview_text = if should_post_process {
                                     if dictation_run_cancelled(
-                                        &tm,
-                                        processing_generation,
+                                        &session,
                                         "before post-process preview",
                                     ) {
                                         return;
                                     }
+                                    session.set_stage(SessionStage::Preview);
                                     maybe_preview_post_process_result(
                                         &ah,
                                         &effective_settings,
                                         &processed.result,
+                                        session.cancellation.clone(),
                                     )
                                     .await
                                 } else {
                                     Some(processed.result.final_text.clone())
                                 };
 
-                                if dictation_run_cancelled(
-                                    &tm,
-                                    processing_generation,
-                                    "after post-process preview",
-                                ) {
+                                if dictation_run_cancelled(&session, "after post-process preview") {
                                     return;
                                 }
 
@@ -1856,6 +1796,7 @@ impl ShortcutAction for TranscribeAction {
                                     }
                                     text_to_paste = Some(final_text.clone());
                                 } else {
+                                    delivery_permitted = false;
                                     text_to_paste = None;
                                     final_text = processed.result.final_text.clone();
                                 }
@@ -1881,18 +1822,18 @@ impl ShortcutAction for TranscribeAction {
                                                 &effective_settings,
                                                 &execution.final_text,
                                             )
-                                            && !(should_post_process
-                                                && effective_settings.show_preview_before_paste);
+                                            && !preview_was_shown
+                                            && delivery_permitted;
 
                                     if should_preview_translation {
                                         preview_was_shown = true;
                                         if dictation_run_cancelled(
-                                            &tm,
-                                            processing_generation,
+                                            &session,
                                             "before translation preview",
                                         ) {
                                             return;
                                         }
+                                        session.set_stage(SessionStage::Preview);
                                         match maybe_preview_translation_result(
                                             &ah,
                                             &execution.source_text,
@@ -1900,6 +1841,7 @@ impl ShortcutAction for TranscribeAction {
                                             &execution.final_text,
                                             destination_label,
                                             TranslationOrigin::Dictation,
+                                            Some(session.cancellation.clone()),
                                         )
                                         .await
                                         {
@@ -1909,12 +1851,12 @@ impl ShortcutAction for TranscribeAction {
                                                 text_to_paste = Some(updated_text);
                                             }
                                             None => {
+                                                delivery_permitted = false;
                                                 text_to_paste = None;
                                             }
                                         }
                                         if dictation_run_cancelled(
-                                            &tm,
-                                            processing_generation,
+                                            &session,
                                             "after translation preview",
                                         ) {
                                             return;
@@ -1924,11 +1866,7 @@ impl ShortcutAction for TranscribeAction {
                             }
 
                             if rewrite_selection {
-                                if dictation_run_cancelled(
-                                    &tm,
-                                    processing_generation,
-                                    "before selection rewrite",
-                                ) {
+                                if dictation_run_cancelled(&session, "before selection rewrite") {
                                     return;
                                 }
                                 // Use only the activation-time snapshot. Re-reading the
@@ -1972,11 +1910,7 @@ impl ShortcutAction for TranscribeAction {
                                         text_to_paste = None;
                                     }
                                 }
-                                if dictation_run_cancelled(
-                                    &tm,
-                                    processing_generation,
-                                    "after selection rewrite",
-                                ) {
+                                if dictation_run_cancelled(&session, "after selection rewrite") {
                                     return;
                                 }
                             }
@@ -2071,6 +2005,11 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
 
+                            if !delivery_permitted {
+                                text_to_paste = None;
+                            }
+                            session.set_stage(SessionStage::Output);
+
                             let readback_locale = choose_readback_locale(
                                 &effective_settings,
                                 TranslationOrigin::Dictation,
@@ -2087,13 +2026,6 @@ impl ShortcutAction for TranscribeAction {
                             let spoken_output_text = text_to_paste
                                 .clone()
                                 .unwrap_or_else(|| cleaned_text.clone());
-                            if !spoken_output_text.trim().is_empty() {
-                                remember_last_output(
-                                    &ah,
-                                    &spoken_output_text,
-                                    readback_locale.clone(),
-                                );
-                            }
                             let auto_speak_plan = build_auto_speak_plan(
                                 &effective_settings,
                                 TranslationOrigin::Dictation,
@@ -2135,7 +2067,8 @@ impl ShortcutAction for TranscribeAction {
                                 post_processed_text: post_processed_text.clone(),
                                 post_process_prompt: post_process_prompt.clone(),
                                 dictionary_hits: dictionary_hits_for_history.clone(),
-                                pasted_text: text_to_paste.clone(),
+                                output_text: text_to_paste.clone(),
+                                output_report: None,
                                 translation_context: translation_history_context,
                                 tts_context: tts_history_context_from_plan(&auto_speak_plan),
                                 screen_context_metadata:
@@ -2190,9 +2123,14 @@ impl ShortcutAction for TranscribeAction {
                                     .as_ref()
                                     .map(|ctx| ctx.bundle_id.clone()),
                             };
-                            if let (Some(target), Some(text)) =
-                                (pinned_target.as_ref(), text_to_paste.as_ref())
-                            {
+                            history_save_guard.update(history_save_request);
+                            if let (Some(target), Some(text)) = (
+                                pinned_target.as_ref().filter(|_| {
+                                    effective_settings.paste_method
+                                        != crate::settings::PasteMethod::None
+                                }),
+                                text_to_paste.as_ref(),
+                            ) {
                                 let mut text = text.clone();
                                 if effective_settings.append_trailing_space {
                                     text.push(' ');
@@ -2204,40 +2142,72 @@ impl ShortcutAction for TranscribeAction {
                                     text.clone(),
                                 );
                                 let record_id = record.id.clone();
-                                let delivery_tm = Arc::clone(&tm);
+                                let delivery_session = session.clone();
                                 pin_guard.handed_off = true;
                                 // Saving and AX verification use the background
                                 // path; the recorder is free as soon as output is ready.
                                 utils::hide_recording_overlay(&ah);
                                 change_tray_icon(&ah, TrayIconState::Idle);
-                                drop(finish_guard.take());
+                                if let Some(guard) = finish_guard.as_mut() {
+                                    guard.handoff_to_pinned_delivery();
+                                }
                                 match save_pinned_dictation(
                                     &ah,
                                     Arc::clone(&hm),
-                                    history_save_request,
+                                    history_save_guard.into_request(),
                                     record,
                                 )
                                 .await
                                 {
                                     Ok(history_id) => {
-                                        if effective_settings.paste_method == crate::settings::PasteMethod::None
-                                            && effective_settings.clipboard_handling == crate::settings::ClipboardHandling::CopyToClipboard
-                                        {
-                                            use tauri_plugin_clipboard_manager::ClipboardExt;
-                                            if let Err(error) = ah.clipboard().write_text(text) {
-                                                let _ = ah.emit("pin-error", format!("The result is saved, but copying failed: {error}"));
-                                            }
-                                        }
                                         let manager = ah.state::<Arc<PinManager>>().inner().clone();
-                                        match manager.deliver(&ah,&record_id,Arc::new(move ||delivery_tm.is_processing_cancelled(processing_generation))).await {
-                                            Ok(record) if record.state==crate::pinned_target::DeliveryState::Delivered=>{
-                                                crate::telemetry::track_first_dictation_success();
-                                                if auto_speak_plan.should_speak {
-                                                    spawn_tts_playback(&ah,SpeakRequest{text:auto_speak_plan.text,locale:auto_speak_plan.locale,preferred_voice_id:None,preset_id:None,inline_preset:None,trigger:Some(auto_speak_plan.trigger),remember_last_output:false},Some(history_id));
-                                                }
+                                        let delivery = manager
+                                            .deliver(
+                                                &ah,
+                                                &record_id,
+                                                delivery_session.cancellation.clone(),
+                                                effective_settings.clone(),
+                                            )
+                                            .await;
+                                        let delivered = delivery.as_ref().is_ok_and(|record| record.state == crate::pinned_target::DeliveryState::Delivered);
+                                        if delivered
+                                            && !delivery_session.cancellation.is_cancelled()
+                                        {
+                                            remember_last_output(
+                                                &ah,
+                                                &spoken_output_text,
+                                                readback_locale.clone(),
+                                            );
+                                            crate::telemetry::track_first_dictation_success();
+                                            if auto_speak_plan.should_speak {
+                                                spawn_tts_playback(
+                                                    &ah,
+                                                    SpeakRequest {
+                                                        text: auto_speak_plan.text,
+                                                        locale: auto_speak_plan.locale,
+                                                        preferred_voice_id: None,
+                                                        preset_id: None,
+                                                        inline_preset: None,
+                                                        trigger: Some(auto_speak_plan.trigger),
+                                                        remember_last_output: false,
+                                                    },
+                                                    Some(history_id),
+                                                );
                                             }
-                                            Ok(_)=>{},
-                                            Err(error)=>{let _=ah.emit("recording-error",format!("Pinned delivery stopped: {error}. The result is saved in History."));}
+                                        } else if auto_speak_plan.should_speak {
+                                            let history = Arc::clone(&hm);
+                                            // Cancel the planned readback without making output
+                                            // wait for an additional history status write.
+                                            tauri::async_runtime::spawn_blocking(move || {
+                                                if let Err(error) = history
+                                                    .update_tts_status(history_id, "cancelled")
+                                                {
+                                                    warn!("Could not save cancelled readback status: {error}");
+                                                }
+                                            });
+                                        }
+                                        if let Err(error) = delivery {
+                                            let _ = ah.emit("recording-error", format!("Pinned delivery stopped: {error}. The result is saved in History."));
                                         }
                                     }
                                     Err(error) => {
@@ -2246,39 +2216,22 @@ impl ShortcutAction for TranscribeAction {
                                 }
                                 return;
                             }
-                            // Preserve history if cancellation or main-thread dispatch
-                            // drops the output callback. Saving remains
-                            // deferred and does not copy the shared audio buffer.
-                            let history_app = ah.clone();
-                            let hm_for_history = Arc::clone(&hm);
-                            let history_save_guard = history_save::HistorySaveGuard::new(
-                                history_save_request,
-                                move |request| {
-                                    spawn_history_save(&history_app, hm_for_history, request);
-                                },
-                            );
-
                             if let Some(ref text_to_paste) = text_to_paste {
-                                if dictation_run_cancelled(
-                                    &tm,
-                                    processing_generation,
-                                    "before paste setup",
-                                ) {
+                                if dictation_run_cancelled(&session, "before paste setup") {
                                     return;
                                 }
-                                // Revalidate the activation-time selection immediately before
-                                // scheduling the paste. Adaptive selection uses its AX observer
-                                // plus an exact text read; the explicit shortcut uses the same
-                                // clipboard snapshot mechanism it supports across otherwise
-                                // inaccessible fields. Any read failure fails closed.
+                                // Native selection validation happens once, after clipboard
+                                // preparation/delay and immediately before dispatch. Other
+                                // platforms retain their explicit clipboard capture check.
                                 let selection_changed_before_paste = match rewrite_source {
                                     Some(RewriteSelectionSource::AdaptiveShortcut) => {
-                                        let guard = selection_guard.clone();
-                                        tokio::task::spawn_blocking(move || {
-                                            guard.is_none_or(|guard| !guard.is_valid())
-                                        })
-                                        .await
-                                        .unwrap_or(true)
+                                        selection_guard.is_none()
+                                    }
+                                    Some(RewriteSelectionSource::ExplicitShortcut)
+                                        if cfg!(target_os = "macos")
+                                            && selection_guard.is_some() =>
+                                    {
+                                        false
                                     }
                                     Some(RewriteSelectionSource::ExplicitShortcut) => {
                                         let expected = captured_selection.clone();
@@ -2327,132 +2280,96 @@ impl ShortcutAction for TranscribeAction {
 
                                 // Paste the final text (either processed or original)
                                 let text_for_paste = text_to_paste.clone();
-                                let ah_clone = ah.clone();
-                                let paste_settings = effective_settings.clone();
                                 let paste_time = Instant::now();
-                                let stop_to_paste_started = stop_time;
-                                let submit_override = submit_override;
-                                let tm_for_paste = Arc::clone(&tm);
-                                let finish_guard_for_paste = finish_guard.take();
-                                let auto_speak_request = if auto_speak_plan.should_speak {
-                                    Some(SpeakRequest {
-                                        text: auto_speak_plan.text.clone(),
-                                        locale: auto_speak_plan.locale.clone(),
-                                        preferred_voice_id: None,
-                                        preset_id: None,
-                                        inline_preset: None,
-                                        trigger: Some(auto_speak_plan.trigger.clone()),
-                                        remember_last_output: false,
-                                    })
-                                } else {
-                                    None
-                                };
-                                ah.run_on_main_thread(move || {
-                                    // Hold the FinishGuard for the duration of the main-thread
-                                    // paste so ProcessingFinished only fires after paste actually
-                                    // completes.
-                                    let _finish_guard_for_paste = finish_guard_for_paste;
-                                    if dictation_run_cancelled(
-                                        &tm_for_paste,
-                                        processing_generation,
-                                        "before main-thread paste",
-                                    ) {
-                                        return;
-                                    }
-                                    let selection_changed = if rewrite_source == Some(RewriteSelectionSource::AdaptiveShortcut) {
-                                        selection_changed_before_paste
-                                            || selection_guard
-                                                .as_ref()
-                                                .is_none_or(|guard| !guard.is_observer_valid())
+                                let guard: Option<crate::text_output::Guard> =
+                                    if selection_changed_before_paste {
+                                        Some(Arc::new(|| false))
                                     } else {
-                                        selection_changed_before_paste
-                                            || selection_guard.as_ref().is_some_and(|guard| {
-                                                !guard.is_observer_valid()
-                                            })
+                                        selection_guard.map(|guard| {
+                                            Arc::new(move || guard.is_valid())
+                                                as crate::text_output::Guard
+                                        })
                                     };
-                                    let paste_result = if selection_changed {
-                                        let message = "Selection or focus changed while the rewrite was running. Nothing was replaced; the result is saved in History.".to_string();
-                                        let _ = ah_clone.emit("rewrite-error", &message);
-                                        Err(message)
-                                    } else if let Some(submit_key) = submit_override {
-                                        utils::paste_with_settings_and_submit_override(
-                                            text_for_paste,
-                                            ah_clone.clone(),
-                                            &paste_settings,
-                                            Some(submit_key),
-                                        )
-                                    } else {
-                                        utils::paste_with_settings_and_submit_override(
-                                            text_for_paste,
-                                            ah_clone.clone(),
-                                            &paste_settings,
+                                history_save_guard.begin_output();
+                                let report = crate::text_output::output(
+                                    &ah,
+                                    text_for_paste,
+                                    effective_settings.clone(),
+                                    submit_override,
+                                    &session.cancellation,
+                                    guard,
+                                )
+                                .await;
+                                if report.dispatched() {
+                                    crate::product_architecture::record_dictation_latency(
+                                        "paste",
+                                        paste_time.elapsed(),
+                                    );
+                                    crate::product_architecture::record_dictation_latency(
+                                        "stop_to_paste",
+                                        stop_time.elapsed(),
+                                    );
+                                    crate::telemetry::track_first_dictation_success();
+                                    if let Some((text, app_id, app_name, method)) =
+                                        correction_monitoring_request
+                                    {
+                                        schedule_correction_monitoring_after_paste(
+                                            ah.clone(),
+                                            text,
+                                            app_id,
+                                            app_name,
+                                            method,
+                                        );
+                                    }
+                                }
+                                if report.allows_readback() && !session.cancellation.is_cancelled()
+                                {
+                                    remember_last_output(
+                                        &ah,
+                                        &spoken_output_text,
+                                        readback_locale.clone(),
+                                    );
+                                    if auto_speak_plan.should_speak {
+                                        spawn_tts_playback(
+                                            &ah,
+                                            SpeakRequest {
+                                                text: auto_speak_plan.text,
+                                                locale: auto_speak_plan.locale,
+                                                preferred_voice_id: None,
+                                                preset_id: None,
+                                                inline_preset: None,
+                                                trigger: Some(auto_speak_plan.trigger),
+                                                remember_last_output: false,
+                                            },
                                             None,
-                                        )
-                                    };
-
-                                    match paste_result {
-                                        Ok(()) => {
-                                            crate::product_architecture::record_dictation_latency(
-                                                "paste",
-                                                paste_time.elapsed(),
-                                            );
-                                            crate::product_architecture::record_dictation_latency(
-                                                "stop_to_paste",
-                                                stop_to_paste_started.elapsed(),
-                                            );
-                                            debug!(
-                                                "Text pasted successfully in {:?}",
-                                                paste_time.elapsed()
-                                            );
-                                            crate::telemetry::track_first_dictation_success();
-                                            if let Some((
-                                                inserted_text,
-                                                app_id,
-                                                app_name,
-                                                insertion_method,
-                                            )) = correction_monitoring_request
-                                            {
-                                                schedule_correction_monitoring_after_paste(
-                                                    ah_clone.clone(),
-                                                    inserted_text,
-                                                    app_id,
-                                                    app_name,
-                                                    insertion_method,
-                                                );
-                                            }
-                                            history_save_guard.finish(true);
-
-                                            if let Some(auto_speak_request) =
-                                                auto_speak_request.clone()
-                                            {
-                                                spawn_tts_playback(
-                                                    &ah_clone,
-                                                    auto_speak_request,
-                                                    None,
-                                                );
-                                            }
-                                        }
-                                        Err(e) => {
-                                            error!("Failed to paste transcription: {}", e);
-                                            history_save_guard.finish(false);
-                                        }
+                                        );
                                     }
-                                    // Hide the overlay after transcription is complete
-                                    utils::hide_recording_overlay(&ah_clone);
-                                    change_tray_icon(&ah_clone, TrayIconState::Idle);
-                                })
-                                .unwrap_or_else(|e| {
-                                    error!("Failed to run paste on main thread: {:?}", e);
-                                    utils::hide_recording_overlay(&ah);
-                                    change_tray_icon(&ah, TrayIconState::Idle);
-                                });
+                                }
+                                if let Some(message) = &report.message {
+                                    let event = if rewrite_selection {
+                                        "rewrite-error"
+                                    } else {
+                                        "recording-error"
+                                    };
+                                    let _ = ah.emit(event, format!("{message} Check the destination before inserting again. The result will be kept in History if saving succeeds."));
+                                }
+                                if session.cancellation.is_cancelled() {
+                                    history_save_guard.suppress_readback();
+                                }
+                                history_save_guard.finish_output(report);
+                                utils::hide_recording_overlay(&ah);
+                                change_tray_icon(&ah, TrayIconState::Idle);
                             } else {
                                 debug!(
                                     "Paste was skipped (preview cancelled, rewrite-selection \
                                      failed, or output blocked); persisting transcription to \
                                      history so it is recoverable."
                                 );
-                                history_save_guard.finish(false);
+                                history_save_guard.finish_output(
+                                    crate::text_output::OutputReport::new(
+                                        crate::text_output::OutputOutcome::Skipped,
+                                    ),
+                                );
                                 utils::hide_recording_overlay(&ah);
                                 change_tray_icon(&ah, TrayIconState::Idle);
                             }
@@ -2465,11 +2382,7 @@ impl ShortcutAction for TranscribeAction {
                         error!("Dictation transcription failed: {}", err);
                         // A deliberate cancel also surfaces here; only treat
                         // genuine failures as recoverable losses.
-                        if !dictation_run_cancelled(
-                            &tm,
-                            processing_generation,
-                            "after transcription failure",
-                        ) {
+                        if !dictation_run_cancelled(&session, "after transcription failure") {
                             // Silently discarding the user's speech is the worst
                             // outcome for a dictation app: tell them what
                             // happened and keep the captured audio recoverable
@@ -2489,7 +2402,8 @@ impl ShortcutAction for TranscribeAction {
                                     post_processed_text: None,
                                     post_process_prompt: None,
                                     dictionary_hits: Vec::new(),
-                                    pasted_text: None,
+                                    output_text: None,
+                                    output_report: None,
                                     translation_context: TranslationHistoryContext::default(),
                                     tts_context: TtsHistoryContext::default(),
                                     screen_context_metadata: None,
@@ -2626,12 +2540,12 @@ impl ShortcutAction for TestAction {
 #[cfg(test)]
 mod tests {
     use super::{
-        analyze_post_process_route, apple_fallback_result, build_apple_system_prompt,
-        build_apple_user_content, build_model_system_prompt, build_model_user_content,
-        build_non_apple_tone_instruction, build_post_process_result, build_system_prompt,
-        choose_post_process_pass, extract_spoken_submit_command, has_ordinal_list_cues,
-        live_partial_config_for_model, looks_incomplete_utterance,
-        maybe_apply_verification_request_fallback, parse_transcription_field_from_json,
+        analyze_post_process_route, build_apple_system_prompt, build_apple_user_content,
+        build_model_system_prompt, build_model_user_content, build_non_apple_tone_instruction,
+        build_post_process_result, build_system_prompt, choose_post_process_pass,
+        extract_spoken_submit_command, has_ordinal_list_cues, live_partial_config_for_model,
+        looks_incomplete_utterance, maybe_apply_verification_request_fallback,
+        parse_transcription_field_from_json, post_process_failure,
         preview_app_context_from_override, prompt_profile_for_model, resolve_tone_context,
         sanitize_plain_model_output, should_block_paste_candidate,
         should_fallback_to_plain_text_candidate, should_fallback_to_plain_text_drift,
@@ -2642,129 +2556,6 @@ mod tests {
         WriteRuleOverrides,
     };
     use crate::settings::{get_default_settings, AutoSubmitKey};
-
-    #[test]
-    fn adaptive_selection_probe_is_bound_to_its_recording() {
-        let binding = "test-adaptive-selection-run";
-        let mode = super::DictationMode::Adaptive {
-            post_process: false,
-        };
-        let initial = super::DictationIntent::Dictate {
-            post_process: false,
-        };
-        let old_run = super::begin_active_dictation_intent(binding, initial.clone(), true, None);
-        let current_run = super::begin_active_dictation_intent(binding, initial, true, None);
-        assert!(!super::finish_selection_probe(
-            binding,
-            old_run,
-            Some("stale text".into())
-        ));
-        assert!(super::finish_selection_probe(
-            binding,
-            current_run,
-            Some("current text".into())
-        ));
-        assert!(!super::finish_selection_probe(
-            binding,
-            current_run,
-            Some("second result".into())
-        ));
-        assert_eq!(
-            super::take_active_dictation_intent(binding, &mode).0,
-            super::DictationIntent::RewriteSelection {
-                selected_text: "current text".into(),
-                source: super::RewriteSelectionSource::AdaptiveShortcut,
-                target_guard: None,
-            },
-        );
-        assert!(!super::finish_selection_probe(
-            binding,
-            current_run,
-            Some("late text".into())
-        ));
-    }
-
-    #[test]
-    fn adaptive_selection_probe_without_selection_resolves_to_dictate() {
-        let binding = "test-adaptive-no-selection";
-        let mode = super::DictationMode::Adaptive {
-            post_process: false,
-        };
-        let run = super::begin_active_dictation_intent(
-            binding,
-            super::DictationIntent::Dictate {
-                post_process: false,
-            },
-            true,
-            None,
-        );
-
-        assert!(super::finish_selection_probe(binding, run, None));
-        assert_eq!(
-            super::take_active_dictation_intent(binding, &mode).0,
-            super::DictationIntent::Dictate {
-                post_process: false,
-            },
-        );
-    }
-
-    #[test]
-    fn unfinished_adaptive_probe_fails_closed_without_waiting() {
-        let binding = "test-adaptive-selection-pending";
-        let mode = super::DictationMode::Adaptive {
-            post_process: false,
-        };
-        let run = super::begin_active_dictation_intent(
-            binding,
-            super::DictationIntent::Dictate {
-                post_process: false,
-            },
-            true,
-            None,
-        );
-        assert_eq!(
-            super::take_active_dictation_intent(binding, &mode).0,
-            super::DictationIntent::RewriteSelection {
-                selected_text: String::new(),
-                source: super::RewriteSelectionSource::AdaptiveShortcut,
-                target_guard: None,
-            },
-        );
-        assert!(!super::finish_selection_probe(
-            binding,
-            run,
-            Some("late text".into())
-        ));
-    }
-
-    #[test]
-    fn unfinished_explicit_rewrite_probe_fails_closed_without_waiting() {
-        let binding = "test-explicit-rewrite-pending";
-        let mode = super::DictationMode::RewriteSelection;
-        let run = super::begin_active_dictation_intent(
-            binding,
-            super::DictationIntent::RewriteSelection {
-                selected_text: String::new(),
-                source: super::RewriteSelectionSource::ExplicitShortcut,
-                target_guard: None,
-            },
-            true,
-            None,
-        );
-        assert_eq!(
-            super::take_active_dictation_intent(binding, &mode).0,
-            super::DictationIntent::RewriteSelection {
-                selected_text: String::new(),
-                source: super::RewriteSelectionSource::ExplicitShortcut,
-                target_guard: None,
-            },
-        );
-        assert!(!super::finish_selection_probe(
-            binding,
-            run,
-            Some("late text".into())
-        ));
-    }
 
     #[test]
     fn apple_prompt_uses_selected_mode_and_strength() {
@@ -3021,28 +2812,31 @@ mod tests {
     #[test]
     fn fallback_only_returns_result_when_enabled() {
         let mut settings = get_default_settings();
+        settings.post_process_provider_id = crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID.into();
         settings.fallback_to_raw_on_failure = true;
 
-        let fallback = apple_fallback_result(
+        let fallback = post_process_failure(
             &settings,
             "raw text",
             "normalized text".to_string(),
             vec!["SwiftUI".to_string()],
             None,
             None,
+            "Cleanup failed",
         );
-        assert!(fallback.is_some());
+        assert!(fallback.into_execution().unwrap().is_some());
 
         settings.fallback_to_raw_on_failure = false;
-        let no_fallback = apple_fallback_result(
+        let no_fallback = post_process_failure(
             &settings,
             "raw text",
             "normalized text".to_string(),
             vec![],
             None,
             None,
+            "Cleanup failed",
         );
-        assert!(no_fallback.is_none());
+        assert_eq!(no_fallback.into_execution().err(), Some("Cleanup failed"));
     }
 
     fn slack_casual_rule() -> WriteRule {

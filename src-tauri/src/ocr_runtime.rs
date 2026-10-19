@@ -20,12 +20,12 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs;
 use std::future::Future;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -286,86 +286,120 @@ pub fn runtime_prerequisites_available(app: &AppHandle, backend: OcrBackendKind)
 pub async fn ensure_managed_ocr_runtime_installed(
     app: &AppHandle,
     progress_catalog_id: Option<&str>,
+    cancel: Arc<AtomicBool>,
 ) -> Result<PathBuf, String> {
-    serialized_managed_runtime_install(async {
-        ensure_managed_ocr_runtime_installed_locked(app, progress_catalog_id).await
+    serialized_managed_runtime_install(Some(&cancel), async {
+        ensure_managed_ocr_runtime_installed_locked(app, progress_catalog_id, cancel.clone()).await
     })
     .await
 }
 
 async fn serialized_managed_runtime_install<T>(
+    cancel: Option<&Arc<AtomicBool>>,
     transaction: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
-    // Different OCR model jobs share one managed runtime archive/install path.
-    // Serialise the complete check/download/extract/validate transaction so two
-    // concurrent model downloads cannot truncate each other's partial archive
-    // or remove an install while the peer is validating it.
-    let _install_guard = MANAGED_RUNTIME_INSTALL_LOCK.lock().await;
+    // This is admission to the one shared OCR runtime, not an inference lock.
+    // Recheck readiness after a peer commits; a cancelled waiter exits promptly.
+    let _install_guard =
+        crate::artifact_download::cancellable(cancel, MANAGED_RUNTIME_INSTALL_LOCK.lock()).await?;
     transaction.await
 }
 
 async fn ensure_managed_ocr_runtime_installed_locked(
     app: &AppHandle,
     progress_catalog_id: Option<&str>,
+    cancel: Arc<AtomicBool>,
 ) -> Result<PathBuf, String> {
+    crate::artifact_download::ensure_download_not_cancelled(Some(&cancel))?;
     let definition = managed_ocr_runtime_definition().ok_or_else(|| {
         "The managed OCR runtime is not available on this platform yet.".to_string()
     })?;
     let install_dir = managed_ocr_runtime_install_dir(app, definition.platform_id)?;
-
     if let Some(root) = resolve_extracted_root(&install_dir) {
         if managed_runtime_matches_definition(&root, &definition) {
             clear_prerequisite_cache();
             return Ok(root);
         }
-        // Stale, incomplete, or mislabelled managed install: remove it before
-        // the one allowed repair download. Validation after download fails
-        // closed instead of recursively re-entering this function.
-        warn!(
-            "rejecting incompatible managed OCR runtime at {} for {}",
-            root.display(),
-            definition.platform_id
-        );
-        fs::remove_dir_all(&install_dir).map_err(|err| {
-            format!(
-                "Failed to remove incompatible OCR runtime at {}: {err}",
-                install_dir.display()
-            )
-        })?;
+        warn!("Preparing replacement for incompatible OCR runtime at {}; prior files retained until validation/commit", root.display());
     }
+    let downloads = crate::storage_paths::ocr_runtime_dir(app)
+        .map_err(|e| e.to_string())?
+        .join("downloads");
+    let progress_app = app.clone();
+    let catalog_id = progress_catalog_id.map(str::to_string);
+    let progress = Arc::new(move |p: crate::artifact_download::ArtifactProgress| {
+        crate::artifact_download::emit_artifact_progress(&progress_app, p.clone());
+        if let Some(id) = &catalog_id {
+            crate::ocr_models::emit_progress(
+                &progress_app,
+                id,
+                if p.phase == "downloading" {
+                    "runtime-downloading"
+                } else {
+                    "runtime-installing"
+                },
+                p.downloaded_bytes,
+                p.total_bytes,
+                p.file.as_deref(),
+                p.file_index,
+                p.file_count,
+                p.error.as_deref(),
+                None,
+            );
+        }
+    });
+    install_managed_runtime_archive(&install_dir, &downloads, definition, cancel, Some(progress))
+        .await?;
+    clear_prerequisite_cache();
+    resolve_extracted_root(&install_dir).ok_or("Installed OCR runtime has no payload.".into())
+}
 
-    let archive_url = format!(
-        "https://huggingface.co/{}/resolve/main/{}",
-        definition.hf_repo_id, definition.archive_name
-    );
-    let checksum_url = format!(
-        "https://huggingface.co/{}/resolve/main/{}",
-        definition.hf_repo_id, definition.checksum_name
-    );
-    download_and_extract_runtime_archive(
-        app,
-        progress_catalog_id,
-        &archive_url,
-        &checksum_url,
+async fn install_managed_runtime_archive(
+    target: &Path,
+    downloads: &Path,
+    definition: ManagedOcrRuntimeDefinition,
+    cancel: Arc<AtomicBool>,
+    progress: Option<crate::artifact_download::ProgressCallback>,
+) -> Result<(), String> {
+    let token = crate::speech_analysis::hugging_face_token_for_runtime();
+    let (source, checksum) = crate::artifact_download::archive::hf_sources(
+        definition.hf_repo_id,
         definition.archive_name,
-        &install_dir,
+        definition.checksum_name,
+        token.clone(),
+        Some(&cancel),
     )
     .await?;
-
-    let root_result = resolve_extracted_root(&install_dir)
-        .ok_or_else(|| "OCR runtime extraction did not produce any files.".to_string())
-        .and_then(|root| {
-            // Fail closed after a single download attempt — never loop
-            // re-fetching a still-incompatible or mislabelled archive.
-            require_managed_runtime_compatible(&root, &definition).map(|()| root)
-        });
-    let root = root_result.map_err(|err| {
-        let _ = fs::remove_dir_all(&install_dir);
-        format!("Downloaded OCR runtime failed compatibility checks: {err}")
-    })?;
-
-    clear_prerequisite_cache();
-    Ok(root)
+    crate::artifact_download::archive::install(
+        crate::artifact_download::archive::ArchiveInstall {
+            domain: "ocr_runtime".into(),
+            id: format!(
+                "ocr-runtime:{}:{EXPECTED_OCR_RUNTIME_VERSION}",
+                definition.platform_id
+            ),
+            target: target.to_path_buf(),
+            downloads: downloads.to_path_buf(),
+            source,
+            checksum: Some(checksum),
+            local_archive: None,
+            token,
+            cancel: Some(cancel),
+            progress,
+            contents: crate::artifact_download::archive::Contents::RelocatableRuntime,
+        },
+        move |stage| {
+            let root = resolve_extracted_root(stage).ok_or("OCR archive has no payload.")?;
+            require_managed_runtime_compatible(&root, &definition)?;
+            let python = root.join(if definition.manifest_platform == "windows" {
+                ".python/python.exe"
+            } else {
+                ".python/bin/python3"
+            });
+            crate::artifact_install::prepare_executable(stage, &python)
+        },
+    )
+    .await
+    .map(|_| ())
 }
 
 fn clear_prerequisite_cache() {
@@ -476,305 +510,8 @@ fn resolve_extracted_root(base_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-async fn download_and_extract_runtime_archive(
-    app: &AppHandle,
-    progress_catalog_id: Option<&str>,
-    url: &str,
-    checksum_url: &str,
-    archive_name: &str,
-    install_dir: &Path,
-) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
-    let download_dir = crate::storage_paths::ocr_runtime_dir(app)
-        .map_err(|err| format!("Failed to resolve OCR runtime dir: {err}"))?
-        .join("downloads");
-    fs::create_dir_all(&download_dir)
-        .map_err(|err| format!("Failed to create OCR runtime download dir: {err}"))?;
-
-    let expected_sha256 = fetch_runtime_sha256(&client, checksum_url).await?;
-    let archive_path = download_dir.join(archive_name);
-    let partial_path = download_dir.join(format!("{archive_name}.partial"));
-    if archive_path.exists() {
-        fs::remove_file(&archive_path)
-            .map_err(|err| format!("Failed to clear previous OCR runtime archive: {err}"))?;
-    }
-
-    let progress_app = app.clone();
-    let progress_catalog_id = progress_catalog_id.map(str::to_string);
-    let progress_catalog_id_for_progress = progress_catalog_id.clone();
-    let archive_name_for_progress = archive_name.to_string();
-    let progress = std::sync::Arc::new(
-        move |progress: crate::artifact_download::ArtifactProgress| {
-            crate::artifact_download::emit_artifact_progress(&progress_app, progress.clone());
-            if let Some(catalog_id) = progress_catalog_id_for_progress.as_deref() {
-                crate::ocr_models::emit_progress(
-                    &progress_app,
-                    catalog_id,
-                    "runtime-downloading",
-                    progress.downloaded_bytes,
-                    progress.total_bytes,
-                    progress
-                        .file
-                        .as_deref()
-                        .or(Some(&archive_name_for_progress)),
-                    progress.file_index,
-                    progress.file_count,
-                    progress.error.as_deref(),
-                );
-            }
-        },
-    );
-
-    let report =
-        crate::artifact_download::download_file(crate::artifact_download::FileDownloadOptions {
-            domain: "ocr_runtime".to_string(),
-            artifact_id: archive_name.to_string(),
-            url: url.to_string(),
-            partial_path,
-            final_path: archive_path.clone(),
-            expected_sha256: Some(expected_sha256),
-            expected_size: None,
-            bearer_token: None,
-            cancel_flag: None,
-            progress: Some(progress),
-        })
-        .await?;
-
-    if let Some(catalog_id) = progress_catalog_id.as_deref() {
-        crate::ocr_models::emit_progress(
-            app,
-            catalog_id,
-            "runtime-installing",
-            report.downloaded_bytes,
-            report.total_bytes,
-            Some(archive_name),
-            None,
-            None,
-            None,
-        );
-    }
-
-    let extract_result = extract_archive_cleanly(&archive_path, install_dir);
-    let _ = fs::remove_file(&archive_path);
-    extract_result
-}
-
-async fn fetch_runtime_sha256(
-    client: &reqwest::Client,
-    checksum_url: &str,
-) -> Result<String, String> {
-    let response = client
-        .get(checksum_url)
-        .send()
-        .await
-        .map_err(|err| format!("Failed to download OCR runtime checksum: {err}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "Failed to download OCR runtime checksum: HTTP {} ({checksum_url})",
-            response.status()
-        ));
-    }
-    let body = response
-        .text()
-        .await
-        .map_err(|err| format!("Failed to read OCR runtime checksum: {err}"))?;
-    let checksum = body
-        .split_whitespace()
-        .next()
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if checksum.len() == 64 && checksum.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        Ok(checksum)
-    } else {
-        Err("OCR runtime checksum file did not contain a valid SHA-256 digest.".to_string())
-    }
-}
-
-fn extract_archive(archive_path: &Path, install_dir: &Path) -> Result<(), String> {
-    if install_dir.exists() {
-        fs::remove_dir_all(install_dir)
-            .map_err(|err| format!("Failed to clear OCR runtime destination: {err}"))?;
-    }
-    fs::create_dir_all(install_dir)
-        .map_err(|err| format!("Failed to create OCR runtime destination: {err}"))?;
-
-    let file = File::open(archive_path)
-        .map_err(|err| format!("Failed to open OCR runtime archive: {err}"))?;
-    let archive_name = archive_path.to_string_lossy();
-    if archive_name.ends_with(".tar.gz") {
-        let decoder = flate2::read::GzDecoder::new(file);
-        let mut archive = tar::Archive::new(decoder);
-        for entry in archive
-            .entries()
-            .map_err(|err| format!("Failed to read OCR runtime archive: {err}"))?
-        {
-            let mut entry =
-                entry.map_err(|err| format!("Failed to read OCR runtime archive entry: {err}"))?;
-            let relative_path =
-                sanitize_archive_path(entry.path().map_err(|err| {
-                    format!("Failed to read OCR runtime archive entry path: {err}")
-                })?)?;
-            if relative_path.as_os_str().is_empty() {
-                continue;
-            }
-            if is_macos_metadata_path(&relative_path) {
-                continue;
-            }
-            let destination = install_dir.join(&relative_path);
-            if let Some(parent) = destination.parent() {
-                fs::create_dir_all(parent).map_err(|err| {
-                    format!("Failed to create OCR runtime extraction directory: {err}")
-                })?;
-            }
-            let entry_type = entry.header().entry_type();
-            if entry_type.is_symlink() {
-                extract_safe_symlink(&mut entry, &relative_path, &destination)?;
-            } else if entry_type.is_hard_link() {
-                extract_safe_hard_link(&mut entry, install_dir, &relative_path, &destination)?;
-            } else {
-                entry
-                    .unpack(&destination)
-                    .map_err(|err| format!("Failed to extract OCR runtime archive: {err}"))?;
-            }
-        }
-        Ok(())
-    } else {
-        Err(format!(
-            "Unsupported OCR runtime archive format: {}",
-            archive_path.display()
-        ))
-    }
-}
-
-fn extract_archive_cleanly(archive_path: &Path, install_dir: &Path) -> Result<(), String> {
-    let result = extract_archive(archive_path, install_dir);
-    if result.is_err() {
-        // Never leave a partially unpacked directory looking like an install.
-        // The resumable download partial is separate; extraction is retried
-        // from a newly verified archive on the next repair attempt.
-        let _ = fs::remove_dir_all(install_dir);
-    }
-    result
-}
-
-fn extract_safe_symlink<R: std::io::Read>(
-    entry: &mut tar::Entry<'_, R>,
-    relative_path: &Path,
-    destination: &Path,
-) -> Result<(), String> {
-    let link_name = entry_link_name(entry)?;
-    validate_archive_link_target(relative_path, &link_name)?;
-
-    #[cfg(unix)]
-    {
-        if destination.exists() || destination.symlink_metadata().is_ok() {
-            fs::remove_file(destination)
-                .map_err(|err| format!("Failed to replace OCR runtime symlink: {err}"))?;
-        }
-        std::os::unix::fs::symlink(&link_name, destination)
-            .map_err(|err| format!("Failed to extract OCR runtime symlink: {err}"))?;
-        Ok(())
-    }
-
-    #[cfg(not(unix))]
-    {
-        let _ = (link_name, destination);
-        Err("OCR runtime archive contains symlinks that are not supported on this platform.".into())
-    }
-}
-
-fn extract_safe_hard_link<R: std::io::Read>(
-    entry: &mut tar::Entry<'_, R>,
-    install_dir: &Path,
-    relative_path: &Path,
-    destination: &Path,
-) -> Result<(), String> {
-    let link_name = entry_link_name(entry)?;
-    let resolved_link = validate_archive_link_target(relative_path, &link_name)?;
-    let source = install_dir.join(resolved_link);
-    fs::hard_link(&source, destination)
-        .map_err(|err| format!("Failed to extract OCR runtime hard link: {err}"))
-}
-
-fn entry_link_name<R: std::io::Read>(entry: &mut tar::Entry<'_, R>) -> Result<PathBuf, String> {
-    entry
-        .link_name()
-        .map_err(|err| format!("Failed to read OCR runtime archive link target: {err}"))?
-        .map(|target| target.into_owned())
-        .ok_or_else(|| "OCR runtime archive link entry is missing its target.".to_string())
-}
-
-fn validate_archive_link_target(relative_path: &Path, link_name: &Path) -> Result<PathBuf, String> {
-    if link_name.is_absolute() {
-        return Err(format!(
-            "OCR runtime archive contains unsafe link target: {}",
-            link_name.display()
-        ));
-    }
-
-    let destination_parent = relative_path
-        .parent()
-        .ok_or_else(|| "OCR runtime archive link destination has no parent.".to_string())?;
-    let mut resolved = PathBuf::from(destination_parent);
-    resolved.push(link_name);
-    normalize_relative_to_install_root(&resolved)
-}
-
-fn normalize_relative_to_install_root(path: &Path) -> Result<PathBuf, String> {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => normalized.push(part),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !normalized.pop() {
-                    return Err(format!(
-                        "OCR runtime archive contains unsafe link target: {}",
-                        path.display()
-                    ));
-                }
-            }
-            Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "OCR runtime archive contains unsafe link target: {}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(normalized)
-}
-
-fn sanitize_archive_path(path: std::borrow::Cow<'_, Path>) -> Result<PathBuf, String> {
-    let mut sanitized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => sanitized.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "OCR runtime archive contains unsafe path: {}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(sanitized)
-}
-
-fn is_macos_metadata_path(path: &Path) -> bool {
-    path.components()
-        .any(|component| matches!(component, Component::Normal(part) if part == "__MACOSX"))
-        || path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(|name| name.starts_with("._"))
-            .unwrap_or(false)
-}
+#[cfg(test)]
+mod installation_tests;
 
 #[cfg(test)]
 mod tests {
@@ -787,6 +524,7 @@ mod tests {
         OcrRuntimeResolutionMode, EXPECTED_OCR_RUNTIME_VERSION,
     };
     use std::io::{BufRead, BufReader};
+    use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc, Barrier, Mutex};
@@ -906,7 +644,12 @@ for line in sys.stdin:
             self.spawn_count.fetch_add(1, Ordering::SeqCst);
             self.catalogs.lock().unwrap().push(catalog_id.to_string());
             self.children.lock().unwrap().push(Arc::clone(&child));
-            Ok(super::RunningChild { child, stdin, rx })
+            Ok(super::RunningChild {
+                child,
+                stdin,
+                rx,
+                model_lease: None,
+            })
         }
 
         fn install(self: &Arc<Self>, manager: &OcrRuntimeManager) {
@@ -927,7 +670,7 @@ for line in sys.stdin:
     }
 
     fn run_test_probe(manager: &OcrRuntimeManager, catalog_id: &str) -> Result<bool, String> {
-        manager.probe(
+        manager.probe_test(
             catalog_id,
             super::OcrBackendKind::TransformersVl,
             Path::new("/unused-test-model"),
@@ -941,7 +684,7 @@ for line in sys.stdin:
     ) -> Result<Vec<super::NativeScreenContextSnippet>, String> {
         let pixels = [0_u8, 0, 0, 255];
         let frame = super::OcrFrame::new_packed(1, 1, &pixels, super::PixelFormat::Bgra8);
-        manager.run_ocr(
+        manager.run_ocr_test(
             catalog_id,
             super::OcrBackendKind::TransformersVl,
             Path::new("/unused-test-model"),
@@ -1276,7 +1019,7 @@ for line in sys.stdin:
             marker: PathBuf,
             transactions: Arc<AtomicUsize>,
         ) -> Result<PathBuf, String> {
-            serialized_managed_runtime_install(async move {
+            serialized_managed_runtime_install(None, async move {
                 if marker.is_file() {
                     return Ok(marker);
                 }
@@ -1309,33 +1052,37 @@ for line in sys.stdin:
             request_id: 7,
             catalog_id: "jina-ocr-v1".into(),
             op: ActiveOp::Probe,
+            generation: None,
         });
-        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr));
-        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Probe));
+        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr, None));
+        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Probe, None));
         // OCR→OCR same model: latest-wins (no coalesce)
         *manager.active_meta.lock().unwrap() = Some(super::ActiveRequestMeta {
             request_id: 7,
             catalog_id: "jina-ocr-v1".into(),
             op: ActiveOp::Ocr,
+            generation: None,
         });
-        assert!(!manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr));
-        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Probe));
+        assert!(!manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr, None));
+        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Probe, None));
         // Different-model probe may be superseded by OCR (no coalesce)
         *manager.active_meta.lock().unwrap() = Some(super::ActiveRequestMeta {
             request_id: 7,
             catalog_id: "other-model".into(),
             op: ActiveOp::Probe,
+            generation: None,
         });
-        assert!(!manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr));
+        assert!(!manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr, None));
         // Different-model OCR must not be killed by a probe (coalesce/wait)
         *manager.active_meta.lock().unwrap() = Some(super::ActiveRequestMeta {
             request_id: 7,
             catalog_id: "other-model".into(),
             op: ActiveOp::Ocr,
+            generation: None,
         });
-        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Probe));
+        assert!(manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Probe, None));
         // OCR A→B latest-wins
-        assert!(!manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr));
+        assert!(!manager.should_coalesce_locked("jina-ocr-v1", ActiveOp::Ocr, None));
     }
 
     #[test]
@@ -2236,6 +1983,7 @@ for line in sys.stdin:
             child: Arc::new(Mutex::new(child)),
             stdin,
             rx,
+            model_lease: None,
         }
     }
 
@@ -2495,97 +2243,106 @@ for line in sys.stdin:
         reap(&proc_a);
         reap(&proc_b);
     }
-
-    use super::{
-        extract_archive_cleanly, is_macos_metadata_path, sanitize_archive_path,
-        validate_archive_link_target,
-    };
-    use std::borrow::Cow;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn sanitize_archive_path_keeps_safe_relative_entries() {
-        let path = sanitize_archive_path(Cow::Borrowed(Path::new("./runtime/bin/tool")))
-            .expect("safe relative path should sanitize");
-
-        assert_eq!(path, PathBuf::from("runtime/bin/tool"));
+    fn leased_route(id: &str, root: &str, generation: u64) -> crate::ocr_backend::NeuralRoute {
+        crate::ocr_backend::NeuralRoute {
+            catalog_id: id.into(),
+            backend: super::OcrBackendKind::TransformersVl,
+            install_dir: root.into(),
+            lease: crate::ocr_models::ReadLease::fixture(generation),
+        }
     }
-
     #[test]
-    fn sanitize_archive_path_rejects_traversal_entries() {
-        let error = sanitize_archive_path(Cow::Borrowed(Path::new("../outside")))
-            .expect_err("parent traversal should be rejected");
-
-        assert!(error.contains("unsafe path"));
+    fn production_leased_worker_identity_includes_root_and_epoch_and_reaps_only_matching_idle_model(
+    ) {
+        let manager = OcrRuntimeManager::new();
+        let harness = Arc::new(ScriptedRuntimeHarness::default());
+        harness.install(&manager);
+        let first = leased_route("same-id", "/first-root", 1);
+        assert!(manager.probe(&first, Duration::from_secs(2)).unwrap());
+        assert!(manager.probe(&first, Duration::from_secs(2)).unwrap());
+        assert_eq!(harness.spawn_count.load(Ordering::SeqCst), 1);
+        let next = leased_route("same-id", "/first-root", 2);
+        assert!(manager.probe(&next, Duration::from_secs(2)).unwrap());
+        assert_eq!(harness.spawn_count.load(Ordering::SeqCst), 2);
+        let root_change = leased_route("same-id", "/second-root", 2);
+        assert!(manager.probe(&root_change, Duration::from_secs(2)).unwrap());
+        assert_eq!(harness.spawn_count.load(Ordering::SeqCst), 3);
+        assert!(manager.release_idle_model_if("same-id", |_| false).is_err());
+        manager.release_idle_model("another-id").unwrap();
+        assert!(process_alive(
+            harness.children.lock().unwrap().last().unwrap()
+        ));
+        manager.release_idle_model("same-id").unwrap();
+        harness.assert_all_children_reaped();
+        root_change.lease.invalidate_fixture();
+        assert!(manager.probe(&root_change, Duration::from_secs(2)).is_err());
+        assert_eq!(harness.spawn_count.load(Ordering::SeqCst), 3);
     }
-
     #[test]
-    fn failed_runtime_extraction_removes_partial_install() {
-        let dir = tempfile::tempdir().unwrap();
-        let archive = dir.path().join("runtime.tar.gz");
-        let install = dir.path().join("installed-runtime");
-        std::fs::write(&archive, b"not a gzip archive").unwrap();
-
-        assert!(extract_archive_cleanly(&archive, &install).is_err());
-        assert!(
-            !install.exists(),
-            "failed extraction must not leave a partial managed runtime"
-        );
+    fn invalid_old_model_intent_cannot_cancel_a_valid_coalescing_capture_or_mutate_active_files() {
+        let manager = Arc::new(OcrRuntimeManager::new());
+        let harness = Arc::new(ScriptedRuntimeHarness::default());
+        harness.install(&manager);
+        let route = leased_route("current", "/model", 2);
+        let barrier = Arc::new(Barrier::new(2));
+        manager.set_block_before_finalize(Some(barrier.clone()));
+        let first = manager.clone();
+        let probe_route = route.clone();
+        let probe = thread::spawn(move || first.probe(&probe_route, Duration::from_secs(2)));
+        barrier.wait();
+        manager.set_block_before_finalize(None);
+        assert!(manager
+            .release_idle_model("current")
+            .unwrap_err()
+            .contains("in use"));
+        manager.release_idle_model("unrelated").unwrap();
+        let (tx, rx) = mpsc::channel();
+        manager.set_coalesce_wait_observer(Some(tx));
+        let second = manager.clone();
+        let capture_route = route.clone();
+        let capture = thread::spawn(move || {
+            let pixels = [0, 0, 0, 255];
+            let frame = super::OcrFrame::new_packed(1, 1, &pixels, super::PixelFormat::Bgra8);
+            second.run_ocr(&capture_route, &frame, 32, Duration::from_secs(2))
+        });
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let old = leased_route("current", "/model", 1);
+        old.lease.invalidate_fixture();
+        assert!(manager.probe(&old, Duration::from_secs(2)).is_err());
+        barrier.wait();
+        assert!(probe.join().unwrap().unwrap());
+        // Scripted transport intentionally returns no OCR text; ownership and
+        // completion, rather than model accuracy, are the assertions here.
+        assert!(capture.join().unwrap().is_ok());
+        assert_eq!(harness.spawn_count.load(Ordering::SeqCst), 1);
+        manager.shutdown();
+        harness.assert_all_children_reaped();
     }
-
     #[test]
-    fn macos_metadata_path_detection_skips_appledouble_files() {
-        assert!(is_macos_metadata_path(Path::new(
-            "runtime/.python/lib/python3.11/site-packages/matplotlib/._style.mplstyle"
-        )));
-        assert!(is_macos_metadata_path(Path::new(
-            "__MACOSX/runtime/.python/lib/._style.mplstyle"
-        )));
-        assert!(!is_macos_metadata_path(Path::new(
-            "runtime/.python/lib/python3.11/site-packages/matplotlib/style.mplstyle"
-        )));
-    }
-
-    #[test]
-    fn validate_archive_link_target_allows_relative_links_inside_archive_root() {
-        let target = validate_archive_link_target(
-            Path::new("runtime/.venv/bin/python"),
-            Path::new("python3.11"),
-        )
-        .expect("relative link within the runtime should be allowed");
-
-        assert_eq!(target, PathBuf::from("runtime/.venv/bin/python3.11"));
-    }
-
-    #[test]
-    fn validate_archive_link_target_allows_parent_segments_inside_archive_root() {
-        let target = validate_archive_link_target(
-            Path::new("runtime/bin/python"),
-            Path::new("../.python/bin/python3"),
-        )
-        .expect("relative link that stays inside the runtime should be allowed");
-
-        assert_eq!(target, PathBuf::from("runtime/.python/bin/python3"));
-    }
-
-    #[test]
-    fn validate_archive_link_target_rejects_links_outside_install_root() {
-        let error = validate_archive_link_target(
-            Path::new("runtime/bin/python"),
-            Path::new("../../../outside"),
-        )
-        .expect_err("link target escaping the install root should be rejected");
-
-        assert!(error.contains("unsafe link target"));
-    }
-
-    #[test]
-    fn validate_archive_link_target_rejects_absolute_links() {
-        let error =
-            validate_archive_link_target(Path::new("runtime/bin/python"), Path::new("/tmp/python"))
-                .expect_err("absolute link target should be rejected");
-
-        assert!(error.contains("unsafe link target"));
+    fn newer_model_epoch_supersedes_old_same_catalog_probe_without_waiting_for_its_load() {
+        let manager = Arc::new(OcrRuntimeManager::new());
+        let harness = Arc::new(ScriptedRuntimeHarness::default());
+        harness.install(&manager);
+        let old = leased_route("same-id", "/model", 1);
+        let barrier = Arc::new(Barrier::new(2));
+        manager.set_block_before_finalize(Some(barrier.clone()));
+        let first = manager.clone();
+        let probe_route = old.clone();
+        let probe = thread::spawn(move || first.probe(&probe_route, Duration::from_secs(2)));
+        barrier.wait();
+        manager.set_block_before_finalize(None);
+        old.lease.invalidate_fixture();
+        let next = leased_route("same-id", "/model", 2);
+        let pixels = [0, 0, 0, 255];
+        let frame = super::OcrFrame::new_packed(1, 1, &pixels, super::PixelFormat::Bgra8);
+        let capture = manager.run_ocr(&next, &frame, 32, Duration::from_secs(2));
+        barrier.wait();
+        let old_probe = probe.join().unwrap();
+        assert!(capture.is_ok());
+        assert!(old_probe.is_err());
+        assert_eq!(harness.spawn_count.load(Ordering::SeqCst), 2);
+        manager.shutdown();
+        harness.assert_all_children_reaped();
     }
 }
 
@@ -2638,6 +2395,7 @@ struct ActiveRequestMeta {
     request_id: u64,
     catalog_id: String,
     op: ActiveOp,
+    generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2663,6 +2421,9 @@ pub struct OcrRuntimeManager {
     /// public API boundary (before frame encoding) and may start only while it
     /// remains the newest queued intent.
     intent_sequence: AtomicU64,
+    /// Latest eligible arrival admitted under the existing transition gate.
+    /// An invalid old model lease must not supersede a valid queued request.
+    admitted_intent: AtomicU64,
     /// Highest arrival sequence invalidated by Escape/shutdown/supersession.
     /// Kept separate from `intent_sequence` so a request that arrives after a
     /// cancellation linearises is not accidentally cancelled by that older
@@ -2686,6 +2447,7 @@ struct ManagerState {
     /// Catalog id of the model currently loaded in the child. We respawn
     /// when this no longer matches the request.
     current_catalog_id: Option<String>,
+    current_identity: Option<(PathBuf, u64)>,
     next_request_id: u64,
 }
 
@@ -2694,6 +2456,7 @@ struct RunningChild {
     child: Arc<Mutex<Child>>,
     stdin: ChildStdin,
     rx: mpsc::Receiver<String>,
+    model_lease: Option<crate::ocr_models::ReadLease>,
 }
 
 impl Drop for RunningChild {
@@ -2753,6 +2516,7 @@ impl OcrRuntimeManager {
             inner: Mutex::new(ManagerState {
                 child: None,
                 current_catalog_id: None,
+                current_identity: None,
                 next_request_id: 1,
             }),
             transition_gate: Mutex::new(()),
@@ -2760,6 +2524,7 @@ impl OcrRuntimeManager {
             latest_started_request_id: AtomicU64::new(0),
             epoch: AtomicU64::new(1),
             intent_sequence: AtomicU64::new(0),
+            admitted_intent: AtomicU64::new(0),
             cancelled_through_intent: AtomicU64::new(0),
             kill_target: Mutex::new(None),
             active_meta: Mutex::new(None),
@@ -2775,9 +2540,33 @@ impl OcrRuntimeManager {
     /// `OcrModelDescriptor.runnable` for VL families.
     pub fn probe(
         &self,
+        route: &crate::ocr_backend::NeuralRoute,
+        timeout: Duration,
+    ) -> Result<bool, String> {
+        self.probe_inner(
+            &route.catalog_id,
+            route.backend,
+            &route.install_dir,
+            Some(route.lease.clone()),
+            timeout,
+        )
+    }
+    #[cfg(test)]
+    fn probe_test(
+        &self,
         catalog_id: &str,
         backend: OcrBackendKind,
         model_root: &Path,
+        timeout: Duration,
+    ) -> Result<bool, String> {
+        self.probe_inner(catalog_id, backend, model_root, None, timeout)
+    }
+    fn probe_inner(
+        &self,
+        catalog_id: &str,
+        backend: OcrBackendKind,
+        model_root: &Path,
+        model_lease: Option<crate::ocr_models::ReadLease>,
         timeout: Duration,
     ) -> Result<bool, String> {
         let intent = self.issue_intent();
@@ -2786,6 +2575,7 @@ impl OcrRuntimeManager {
             catalog_id,
             backend,
             model_root,
+            model_lease,
             "probe",
             serde_json::json!({}),
             timeout,
@@ -2807,9 +2597,41 @@ impl OcrRuntimeManager {
     /// matching `OcrFrame`.
     pub fn run_ocr(
         &self,
+        route: &crate::ocr_backend::NeuralRoute,
+        frame: &OcrFrame,
+        max_words: usize,
+        timeout: Duration,
+    ) -> Result<Vec<NativeScreenContextSnippet>, String> {
+        self.run_ocr_inner(
+            &route.catalog_id,
+            route.backend,
+            &route.install_dir,
+            Some(route.lease.clone()),
+            frame,
+            max_words,
+            timeout,
+        )
+    }
+    #[cfg(test)]
+    fn run_ocr_test(
+        &self,
         catalog_id: &str,
         backend: OcrBackendKind,
         model_root: &Path,
+        frame: &OcrFrame,
+        max_words: usize,
+        timeout: Duration,
+    ) -> Result<Vec<NativeScreenContextSnippet>, String> {
+        self.run_ocr_inner(
+            catalog_id, backend, model_root, None, frame, max_words, timeout,
+        )
+    }
+    fn run_ocr_inner(
+        &self,
+        catalog_id: &str,
+        backend: OcrBackendKind,
+        model_root: &Path,
+        model_lease: Option<crate::ocr_models::ReadLease>,
         frame: &OcrFrame,
         max_words: usize,
         timeout: Duration,
@@ -2834,7 +2656,14 @@ impl OcrRuntimeManager {
             "max_words": max_words,
         });
         let response = self.request_inner(
-            intent, catalog_id, backend, model_root, "ocr", body, timeout,
+            intent,
+            catalog_id,
+            backend,
+            model_root,
+            model_lease,
+            "ocr",
+            body,
+            timeout,
         )?;
         if let Some(err) = response.error {
             return Err(err);
@@ -2859,6 +2688,7 @@ impl OcrRuntimeManager {
         catalog_id: &str,
         backend: OcrBackendKind,
         model_root: &Path,
+        model_lease: Option<crate::ocr_models::ReadLease>,
         op: &str,
         body: serde_json::Value,
         timeout: Duration,
@@ -2872,13 +2702,24 @@ impl OcrRuntimeManager {
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner());
 
-            if !self.intent_is_current(intent) {
+            if model_lease.as_ref().is_some_and(|lease| !lease.valid()) {
+                return Err("The OCR model generation was replaced or is being changed.".into());
+            }
+            if self.cancelled_through_intent.load(Ordering::SeqCst) >= intent.sequence
+                || self.admitted_intent.load(Ordering::SeqCst) > intent.sequence
+            {
                 return Err("ocr-runtime request cancelled".to_string());
             }
+            self.admitted_intent
+                .store(intent.sequence, Ordering::SeqCst);
 
             let incoming_op = ActiveOp::from_op(op);
             loop {
-                if !self.should_coalesce_locked(catalog_id, incoming_op) {
+                if !self.should_coalesce_locked(
+                    catalog_id,
+                    incoming_op,
+                    model_lease.as_ref().map(|lease| lease.generation()),
+                ) {
                     break;
                 }
                 // Same-model probe↔OCR (or OCR→probe): wait for the active
@@ -2890,6 +2731,9 @@ impl OcrRuntimeManager {
                     .idle_cv
                     .wait(gate)
                     .unwrap_or_else(|poison| poison.into_inner());
+                if model_lease.as_ref().is_some_and(|lease| !lease.valid()) {
+                    return Err("The OCR model generation was replaced or is being changed.".into());
+                }
                 if !self.intent_is_current(intent) {
                     return Err("ocr-runtime request cancelled".to_string());
                 }
@@ -2905,13 +2749,21 @@ impl OcrRuntimeManager {
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner());
 
-            if state.current_catalog_id.as_deref() != Some(catalog_id) {
+            let identity = (
+                model_root.to_path_buf(),
+                model_lease.as_ref().map_or(0, |l| l.generation()),
+            );
+            if state.current_catalog_id.as_deref() != Some(catalog_id)
+                || state.current_identity.as_ref() != Some(&identity)
+            {
                 kill_child_in_place(&mut state);
                 state.current_catalog_id = Some(catalog_id.to_string());
+                state.current_identity = Some(identity);
             }
 
             if state.child.is_none() {
-                let spawned = self.spawn_for_request(catalog_id, backend, model_root)?;
+                let mut spawned = self.spawn_for_request(catalog_id, backend, model_root)?;
+                spawned.model_lease = model_lease.clone();
                 state.child = Some(spawned);
             }
 
@@ -2955,6 +2807,7 @@ impl OcrRuntimeManager {
                     request_id,
                     catalog_id: catalog_id.to_string(),
                     op: incoming_op,
+                    generation: model_lease.as_ref().map(|lease| lease.generation()),
                 });
             }
             let epoch_at_start = self.epoch.load(Ordering::SeqCst);
@@ -2990,7 +2843,7 @@ impl OcrRuntimeManager {
     }
 
     fn intent_is_current(&self, intent: RequestIntent) -> bool {
-        self.intent_sequence.load(Ordering::SeqCst) == intent.sequence
+        self.admitted_intent.load(Ordering::SeqCst) == intent.sequence
             && self.cancelled_through_intent.load(Ordering::SeqCst) < intent.sequence
     }
 
@@ -3018,7 +2871,12 @@ impl OcrRuntimeManager {
     /// True when the incoming request should wait for the active one instead
     /// of cancelling it (same-model probe↔OCR coalesce; don't kill OCR for a
     /// different-model probe). Precondition: `transition_gate` held.
-    fn should_coalesce_locked(&self, catalog_id: &str, incoming: ActiveOp) -> bool {
+    fn should_coalesce_locked(
+        &self,
+        catalog_id: &str,
+        incoming: ActiveOp,
+        generation: Option<u64>,
+    ) -> bool {
         if self.active_request_id.load(Ordering::SeqCst) == 0 {
             return false;
         }
@@ -3029,7 +2887,7 @@ impl OcrRuntimeManager {
         let Some(active) = meta.as_ref() else {
             return false;
         };
-        if active.catalog_id == catalog_id {
+        if active.catalog_id == catalog_id && active.generation == generation {
             // Same model: coalesce whenever a probe is involved. OCR→OCR on
             // the same catalog still latest-wins (rapid capture refresh).
             !matches!((active.op, incoming), (ActiveOp::Ocr, ActiveOp::Ocr))
@@ -3422,6 +3280,51 @@ impl OcrRuntimeManager {
         self.idle_cv.notify_all();
     }
 
+    /// Model preparation may reap its own idle worker, never unrelated or
+    /// active inference. The caller has already closed cached model admission.
+    #[cfg(test)]
+    fn release_idle_model(&self, catalog_id: &str) -> Result<(), String> {
+        self.release_idle_model_if(catalog_id, |_| true)
+    }
+    pub(crate) fn release_idle_model_if(
+        &self,
+        catalog_id: &str,
+        can_reap: impl FnOnce(Option<&crate::ocr_models::ReadLease>) -> bool,
+    ) -> Result<(), String> {
+        let _gate = self
+            .transition_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.active_request_id.load(Ordering::SeqCst) != 0
+            && self
+                .active_meta
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_none_or(|meta| meta.catalog_id == catalog_id)
+        {
+            return Err("This OCR model is in use. Wait for the current capture or preview to finish, then retry; prior files were preserved.".into());
+        }
+        let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let matching = state.current_catalog_id.as_deref() == Some(catalog_id);
+        let warm = if matching {
+            state
+                .child
+                .as_ref()
+                .and_then(|child| child.model_lease.as_ref())
+        } else {
+            None
+        };
+        if !can_reap(warm) {
+            return Err("This OCR model still has an admitted reader. Wait for it to finish, then retry; the warm worker and prior files were preserved.".into());
+        }
+        if matching {
+            kill_child_in_place(&mut state);
+            state.current_catalog_id = None;
+        }
+        Ok(())
+    }
+
     pub fn shutdown(&self) {
         let _gate = self
             .transition_gate
@@ -3460,6 +3363,7 @@ fn kill_running_child(running: &mut RunningChild) {
 }
 
 fn kill_child_in_place(state: &mut ManagerState) {
+    state.current_identity = None;
     if let Some(mut running) = state.child.take() {
         kill_running_child(&mut running);
     }
@@ -3554,6 +3458,7 @@ fn spawn_child(
         child: Arc::new(Mutex::new(child)),
         stdin,
         rx,
+        model_lease: None,
     })
 }
 

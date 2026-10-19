@@ -1785,69 +1785,14 @@
     "speed": "속도"
   },
   "convo": {
-    "title": "대화",
-    "selection": {
-      "label": "선택",
-      "title": "선택",
-      "emptyState": "앱에서 텍스트를 강조표시한 다음 이에 대해 대화를 시작하세요.",
-      "pastePrompt": "또는 아래에 텍스트를 붙여넣어 논의하세요.",
-      "refreshSelection": "선택 새로 고침",
-      "copyLastReply": "마지막 답글 복사",
-      "refreshFailed": "지금은 선택 항목이나 클립보드 스니펫을 캡처할 수 없습니다.",
-      "copiedReply": "마지막 답변을 복사했습니다.",
-      "starterPrompts": [
-        "선택한 텍스트 요약",
-        "좀 더 명확하게 다시 작성해 보세요",
-        "액션 아이템 꺼내기"
-      ]
-    },
     "settingsCoach": {
-      "label": "설정 코치",
       "title": "설정 코치",
-      "emptyState": "Vox Jot의 기능과 설정에 대해 무엇이든 물어보세요.",
-      "openFailed": "해당 설정 섹션을 열 수 없습니다.",
-      "starterPrompts": [
-        "받아쓰기 대기 시간을 줄이는 데 도움을 주세요",
-        "후처리 설정 설명",
-        "개인 정보 보호 관련 설정 표시"
-      ],
       "description": "Vox Jot 설정의 위치를 물어보고 추천 패널로 바로 이동하세요.",
       "placeholder": "푸시 투 토크를 어떻게 켜나요?",
       "inputAriaLabel": "설정 코치에게 질문",
       "ask": "질문",
       "asking": "질문 중...",
       "failed": "설정 코치를 실행하지 못했습니다."
-    },
-    "filesContext": {
-      "label": "파일 및 컨텍스트",
-      "title": "파일 및 컨텍스트",
-      "emptyState": "텍스트를 붙여넣거나, 파일을 첨부하거나, 토론할 폴더를 선택하세요.",
-      "attachFiles": "파일 첨부",
-      "attachFolder": "폴더 첨부",
-      "pasteText": "텍스트 붙여넣기",
-      "cancel": "취소",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "첨부된 컨텍스트 요약",
-        "주요 내용 비교",
-        "이 맥락에서 응답 초안 작성"
-      ]
-    },
-    "common": {
-      "speakReplies": "답장 말하기",
-      "resetConversation": "대화 재설정",
-      "typeMessage": "메시지를 입력하세요...",
-      "send": "보내기",
-      "holdToSpeak": "길게 눌러 말하세요",
-      "recording": "녹음 중...",
-      "thinking": "생각하다...",
-      "unavailable": "PersonaPlex 대화에는 Apple Silicon(M1 이상)가 필요합니다.",
-      "helperNotRunning": "PersonaPlex 도우미가 실행되고 있지 않습니다. 포트 8765에서 오디오 서버를 시작합니다.",
-      "helperStarting": "PersonaPlex 도우미를 시작하는 중...",
-      "helperStartFailed": "PersonaPlex 오디오 도우미를 시작할 수 없습니다.",
-      "sendFailed": "어시스턴트는 해당 메시지에 응답할 수 없습니다.",
-      "audioCaptureFailed": "오디오 캡처를 시작할 수 없습니다. 마이크 권한을 확인하세요.",
-      "audioTurnFailed": "오디오 회전에 실패했습니다. 다시 시도하거나 대신 입력하세요."
     }
   },
   "listen": {
@@ -1917,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "마이크 시작 중…",
       "cloneProfiles": "프로필 복제",
       "cloneProfilesDescription": "재사용 가능한 음성 복제 소스 프로필을 생성한 다음 준비된 프로필을 저장된 음성 사전 설정으로 전환하세요.",
       "refresh": "새로고침",
@@ -1958,6 +1904,7 @@
       "profiles": "프로필"
     },
     "voiceChanger": {
+      "startingRecording": "마이크 시작 중…",
       "title": "보이스 체인저",
       "downloadingOpenVoice": "오프라인 음성 변경을 위해 OpenVoice를 준비 중입니다.",
       "preparing": "오프라인 보이스 체인저를 준비 중입니다.",
@@ -2060,6 +2007,8 @@
       "tunedVoice": "조정됨",
       "unavailableVoiceModel": "모델을 사용할 수 없음",
       "loadingVoices": "사용 가능한 음성을 불러오는 중...",
+      "voiceLoadFailed": "일부 음성을 불러오지 못했습니다.",
+      "retryVoiceLoad": "다시 시도",
       "noVoiceSearchResults": "이 필터와 일치하는 설치된 음성 프리셋이 없습니다.",
       "tuning": "조정",
       "saveTunedVoice": "조정한 음성 저장",
@@ -2452,7 +2401,8 @@
         "playbackFailed": "리더 재생에 실패했습니다.",
         "copyFailed": "문서 텍스트를 복사하지 못했습니다.",
         "audioPrepareFailed": "리더 오디오를 준비하지 못했습니다.",
-        "audioExportFailed": "리더 오디오를 내보내지 못했습니다."
+        "audioExportFailed": "리더 오디오를 내보내지 못했습니다.",
+        "removeFailed": "문서를 제거하지 못했습니다."
       },
       "title": "리더",
       "description": "문서를 가져와 소리내어 읽고 로컬 읽기 라이브러리에 보관합니다.",
@@ -2655,7 +2605,8 @@
       "empty": "현재 필터와 일치하는 OCR 엔진이 없습니다.",
       "download": {
         "preparing": "다운로드 준비 중…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "모델 파일 가져오는 중..."
       }
     },
     "tts": {
@@ -2687,7 +2638,8 @@
       "failed": "다운로드 실패",
       "retry": "다시 시도",
       "dismiss": "닫기",
-      "cancel": "다운로드 취소"
+      "cancel": "다운로드 취소",
+      "cancelling": "다운로드 취소 중..."
     },
     "creativeAudio": {
       "title": "크리에이티브 오디오",

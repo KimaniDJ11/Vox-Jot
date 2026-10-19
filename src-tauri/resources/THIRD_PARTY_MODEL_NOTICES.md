@@ -94,9 +94,10 @@ directly or mirrors/converts assets for app-managed installation.
   https://huggingface.co/mlx-community/diar_sortformer_4spk-v1-fp16.
 - Rev.ai Reverb Diarization V2 - custom/gated terms; gated before download.
   Source: https://huggingface.co/Revai/reverb-diarization-v2.
-- Polyvoice ONNX diarization binary - MIT, Copyright (c) 2026 Evgeny
-  Khodzitsky. Its exact upstream license is bundled next to the executable as
-  `LICENSE.polyvoice.txt`. Source: https://github.com/ekhodzitsky/polyvoice.
+- Polyvoice 0.5.2 native diarization library and derived cancellation-aware
+  pipeline - MIT, Copyright (c) 2026 Evgeny Khodzitsky. The exact upstream
+  license is included in `THIRD_PARTY_NOTICES.txt`. Source:
+  https://github.com/ekhodzitsky/polyvoice/tree/cb764ff088d5c720c569d8cf12e4d6eb38002702.
   Polyvoice uses WeSpeaker embeddings and Silero VAD model assets under their
   respective upstream terms. WeSpeaker source:
   https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34.

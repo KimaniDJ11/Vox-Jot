@@ -1,343 +1,211 @@
-//! TTS asset transfers. Catalog selection and engine preparation stay in TtsManager.
-use super::{runtime::extract_archive, TtsManager};
-use futures_util::StreamExt;
+//! All TTS asset transfers use the shared verified installation transaction.
+use super::{
+    install::{speech_bundle_source, Validation},
+    TtsManager,
+};
+use crate::artifact_download::{
+    hf::{HfInstallFile, HfSource},
+    ArtifactProgress, ProgressCallback,
+};
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
-    time::Duration,
 };
 use tauri::Emitter;
-use uuid::Uuid;
 
-mod snapshot;
-use snapshot::{SnapshotRequest, SnapshotSource};
-
-/// Packs keep their archive-compatible inner directory; MLX uses the destination itself.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum SnapshotLayout {
     RepositorySubdirectory,
     ExactDirectory,
 }
 
-fn hf_get(client: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
-    let request = client.get(url);
-    if let Some(token) = crate::speech_analysis::hugging_face_token_for_runtime() {
-        request.bearer_auth(token)
-    } else {
-        request
-    }
-}
-
-fn hf_access_error(repo_id: &str) -> String {
-    format!(
-        "{repo_id} requires Hugging Face access. Open https://huggingface.co/{repo_id}, accept the model terms, save a Hugging Face read token in Vox Jot, then download again."
-    )
+fn progress_callback(app: tauri::AppHandle, repo: String) -> ProgressCallback {
+    Arc::new(move |p: ArtifactProgress| {
+        crate::artifact_download::emit_artifact_progress(&app, p.clone());
+        let _ = app.emit("tts-hf-download-progress", serde_json::json!({
+            "repo_id": repo, "stage": p.phase, "file": p.file,
+            "file_index": p.file_index, "file_count": p.file_count,
+            "downloaded_bytes": p.downloaded_bytes, "total_bytes": p.total_bytes, "error": p.error,
+        }));
+    })
 }
 
 impl TtsManager {
-    pub(super) async fn download_hf_file_set_into_dir(
-        &self,
-        repo_id: &str,
-        files: &[(&str, &str)],
-        install_dir: &Path,
-        label: &str,
-    ) -> Result<(), String> {
-        use tokio::fs as tokio_fs;
-        use tokio::io::AsyncWriteExt;
-
-        if files.is_empty() {
-            return Err(format!("No files configured for {label}."));
-        }
-
-        let parent = install_dir
-            .parent()
-            .ok_or_else(|| format!("Invalid install directory '{}'.", install_dir.display()))?;
-        tokio_fs::create_dir_all(parent)
-            .await
-            .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
-        let staging_dir = parent.join(format!(
-            ".staging-{}-{}",
-            install_dir
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("tts-model"),
-            Uuid::new_v4()
-        ));
-        tokio_fs::create_dir_all(&staging_dir)
-            .await
-            .map_err(|err| format!("Failed to create staging dir for {label}: {err}"))?;
-
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(900))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-
-        for (source, destination) in files {
-            let encoded = source
-                .split('/')
-                .map(|segment| segment.replace(' ', "%20"))
-                .collect::<Vec<_>>()
-                .join("/");
-            let url = format!("https://huggingface.co/{repo_id}/resolve/main/{encoded}");
-            let target = staging_dir.join(destination);
-            if let Some(parent) = target.parent() {
-                tokio_fs::create_dir_all(parent)
-                    .await
-                    .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
-            }
-
-            let response = hf_get(&client, &url)
-                .send()
-                .await
-                .map_err(|err| format!("Failed to fetch {source} for {label}: {err}"))?;
-            if !response.status().is_success() {
-                let _ = tokio_fs::remove_dir_all(&staging_dir).await;
-                if response.status().as_u16() == 401 || response.status().as_u16() == 403 {
-                    return Err(hf_access_error(repo_id));
-                }
-                return Err(format!(
-                    "Failed to download {source} for {label}: HTTP {}",
-                    response.status()
-                ));
-            }
-
-            let mut output = tokio_fs::File::create(&target)
-                .await
-                .map_err(|err| format!("Failed to create {}: {err}", target.display()))?;
-            let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream.next().await {
-                let chunk =
-                    chunk.map_err(|err| format!("Download stream failed for {source}: {err}"))?;
-                output
-                    .write_all(&chunk)
-                    .await
-                    .map_err(|err| format!("Failed to write {source}: {err}"))?;
-            }
-            output
-                .flush()
-                .await
-                .map_err(|err| format!("Failed to flush {source}: {err}"))?;
-        }
-
-        if install_dir.exists() {
-            tokio_fs::remove_dir_all(install_dir)
-                .await
-                .map_err(|err| format!("Failed to clear existing {label}: {err}"))?;
-        }
-        tokio_fs::rename(&staging_dir, install_dir)
-            .await
-            .map_err(|err| {
-                format!(
-                    "Failed to install {label} ({} -> {}): {err}",
-                    staging_dir.display(),
-                    install_dir.display()
-                )
-            })?;
-        Ok(())
-    }
-
     pub(super) async fn download_and_extract_archive(
         &self,
         candidate_urls: &[String],
+        local_archive: Option<PathBuf>,
         install_dir: &Path,
-        label: &str,
-        cancel_flag: Option<Arc<AtomicBool>>,
+        artifact_id: &str,
+        validation: Validation,
+        cancel: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
-        let download_dir = crate::storage_paths::tts_downloads_dir(&self.app_handle)
-            .map_err(|err| format!("TTS dir error: {err}"))?;
-        fs::create_dir_all(&download_dir)
-            .map_err(|err| format!("Failed to create TTS download dir: {err}"))?;
-
-        let mut last_error = None;
-        for url in candidate_urls {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            match self
-                .download_archive(url, &download_dir, label, cancel_flag.clone())
-                .await
-            {
-                Ok(archive_path) => {
-                    let extract_result = extract_archive(&archive_path, install_dir);
-                    let _ = fs::remove_file(&archive_path);
-                    return extract_result;
-                }
-                Err(err) => last_error = Some(err),
-            }
-        }
-
-        Err(last_error.unwrap_or_else(|| format!("Failed to download {label}.")))
-    }
-
-    async fn download_archive(
-        &self,
-        url: &str,
-        download_dir: &Path,
-        label: &str,
-        cancel_flag: Option<Arc<AtomicBool>>,
-    ) -> Result<PathBuf, String> {
-        let file_name = url
-            .split('/')
-            .next_back()
-            .filter(|name| !name.is_empty())
-            .unwrap_or("tts-asset.tar.gz");
-        let archive_path = download_dir.join(file_name);
-        let partial_path = download_dir.join(format!("{file_name}.partial"));
-        if archive_path.exists() {
-            fs::remove_file(&archive_path)
-                .map_err(|err| format!("Failed to clear previous {label} archive: {err}"))?;
-        }
-
-        let progress_app = self.app_handle.clone();
-        let artifact_id = label.to_string();
-        let progress = std::sync::Arc::new(move |progress| {
-            crate::artifact_download::emit_artifact_progress(&progress_app, progress);
-        });
-
-        crate::artifact_download::download_file(crate::artifact_download::FileDownloadOptions {
-            domain: "tts".to_string(),
-            artifact_id,
-            url: url.to_string(),
-            partial_path,
-            final_path: archive_path.clone(),
-            expected_sha256: None,
-            expected_size: None,
-            bearer_token: None,
-            cancel_flag,
-            progress: Some(progress),
-        })
-        .await
-        .map(|report| report.final_path)
-    }
-
-    pub(super) async fn download_hf_files_into_existing_dir(
-        &self,
-        repo_id: &str,
-        files: &[(&str, &str)],
-        install_dir: &Path,
-        label: &str,
-        cancel_flag: Option<Arc<AtomicBool>>,
-    ) -> Result<(), String> {
-        use tokio::fs as tokio_fs;
-        use tokio::io::AsyncWriteExt;
-
-        fs::create_dir_all(install_dir)
-            .map_err(|err| format!("Failed to create install dir for {label}: {err}"))?;
-
-        let client = reqwest::Client::new();
-        for (idx, (source, destination)) in files.iter().enumerate() {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            let file_url = format!("https://huggingface.co/{repo_id}/resolve/main/{source}");
-            let target = install_dir.join(destination);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|err| {
-                    format!("Failed to create directory for {}: {err}", target.display())
-                })?;
-            }
-
-            self.emit_tts_hf_download_progress(
-                repo_id,
-                "downloading",
-                Some(source),
-                Some(idx),
-                Some(files.len()),
-                None,
-                None,
-                None,
-            );
-
-            let response = hf_get(&client, &file_url)
-                .send()
-                .await
-                .map_err(|err| format!("Failed to fetch {source} for {label}: {err}"))?;
-            if response.status().as_u16() == 401 || response.status().as_u16() == 403 {
-                return Err(hf_access_error(repo_id));
-            }
-            if !response.status().is_success() {
-                return Err(format!(
-                    "Failed to download {source} for {label}: HTTP {}",
-                    response.status()
-                ));
-            }
-
-            let mut output = tokio_fs::File::create(&target)
-                .await
-                .map_err(|err| format!("Failed to create {}: {err}", target.display()))?;
-            let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream.next().await {
-                crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-                let chunk =
-                    chunk.map_err(|err| format!("Download stream failed for {source}: {err}"))?;
-                output
-                    .write_all(&chunk)
+        let mut scope = crate::artifact_download::DownloadScope::new(cancel);
+        let flag = scope.flag();
+        let result = async {
+            let downloads = crate::storage_paths::tts_downloads_dir(&self.app_handle)
+                .map_err(|e| e.to_string())?;
+            let mut last_error = "No verified archive source is configured.".to_string();
+            for url in candidate_urls {
+                crate::artifact_download::ensure_download_not_cancelled(Some(&flag))?;
+                let source = if matches!(validation, Validation::SpeechRuntime) {
+                    speech_bundle_source(url.clone())
+                } else {
+                    crate::artifact_download::resolve_publisher_source(
+                        url,
+                        crate::speech_analysis::hugging_face_token_for_runtime().as_deref(),
+                        Some(&flag),
+                    )
                     .await
-                    .map_err(|err| format!("Failed to write {source}: {err}"))?;
+                };
+                let source = match source {
+                    Ok(source) => source,
+                    Err(error) => {
+                        last_error = error;
+                        continue;
+                    }
+                };
+                let token = crate::speech_analysis::hugging_face_token_for_runtime();
+                let contents = match validation {
+                    Validation::SpeechRuntime
+                    | Validation::SherpaRuntime
+                    | Validation::QwenRuntime => {
+                        crate::artifact_download::archive::Contents::RelocatableRuntime
+                    }
+                    _ => crate::artifact_download::archive::Contents::RegularFiles,
+                };
+                let check = validation.clone();
+                let result = crate::artifact_download::archive::install(
+                    crate::artifact_download::archive::ArchiveInstall {
+                        domain: "tts".into(),
+                        id: artifact_id.into(),
+                        target: install_dir.to_path_buf(),
+                        downloads: downloads.clone(),
+                        source,
+                        checksum: None,
+                        local_archive: local_archive.clone(),
+                        token,
+                        cancel: Some(flag.clone()),
+                        progress: Some(progress_callback(
+                            self.app_handle.clone(),
+                            artifact_id.into(),
+                        )),
+                        contents,
+                    },
+                    move |stage| check.check(stage),
+                )
+                .await;
+                match result {
+                    Ok(_) => return Ok(()),
+                    Err(error) => last_error = error,
+                }
             }
-            output
-                .flush()
-                .await
-                .map_err(|err| format!("Failed to flush {source}: {err}"))?;
+            crate::artifact_download::ensure_download_not_cancelled(Some(&flag))?;
+            Err(last_error)
         }
-
-        self.emit_tts_hf_download_progress(
-            repo_id,
-            "complete",
-            None,
-            Some(files.len()),
-            Some(files.len()),
-            None,
-            None,
-            None,
-        );
-        Ok(())
+        .await;
+        scope.finish();
+        result
     }
 
-    fn emit_tts_hf_download_progress(
+    pub(super) async fn download_hf_file_set_into_dir(
         &self,
-        repo_id: &str,
-        stage: &str,
-        file: Option<&str>,
-        file_index: Option<usize>,
-        file_count: Option<usize>,
-        downloaded_bytes: Option<u64>,
-        total_bytes: Option<u64>,
-        error: Option<&str>,
-    ) {
-        let payload = serde_json::json!({
-            "repo_id": repo_id,
-            "stage": stage,
-            "file": file,
-            "file_index": file_index,
-            "file_count": file_count,
-            "downloaded_bytes": downloaded_bytes,
-            "total_bytes": total_bytes,
-            "error": error,
-        });
-        let _ = self.app_handle.emit("tts-hf-download-progress", payload);
+        repo: &str,
+        files: &[(&str, &str)],
+        install: &Path,
+        id: &str,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> Result<(), String> {
+        let source = HfSource::managed(crate::speech_analysis::hugging_face_token_for_runtime())?;
+        let plan = selected_files(&source, repo, files, cancel.as_ref()).await?;
+        let validation =
+            Validation::RequiredFiles(files.iter().map(|(_, dest)| dest.to_string()).collect());
+        source
+            .install(
+                install,
+                "tts",
+                id,
+                plan,
+                cancel,
+                Some(progress_callback(self.app_handle.clone(), id.to_string())),
+                move |stage| validation.check(stage),
+            )
+            .await
+            .map(|_| ())
     }
 
     pub(super) async fn download_hf_snapshot(
         &self,
-        repo_id: &str,
-        install_dir: &Path,
-        label: &str,
+        repo: &str,
+        install: &Path,
+        id: &str,
         layout: SnapshotLayout,
-        cancel_flag: Option<Arc<AtomicBool>>,
+        validation: Validation,
+        cancel: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
-        let source =
-            SnapshotSource::hugging_face(crate::speech_analysis::hugging_face_token_for_runtime());
+        let source = HfSource::managed(crate::speech_analysis::hugging_face_token_for_runtime())?;
+        let mut files = source.files(repo, cancel.as_ref(), |_| true).await?;
+        if matches!(layout, SnapshotLayout::RepositorySubdirectory) {
+            let dirname = repo.rsplit('/').next().ok_or("Invalid model repository.")?;
+            for file in &mut files {
+                file.relative = format!("{dirname}/{}", file.relative);
+            }
+        }
+        // A model and its required tokenizer sidecar activate as one generation.
+        if id == "kugel-audio-7b" {
+            let sidecars = selected_files(
+                &source,
+                super::KUGEL_AUDIO_TOKENIZER_HF_REPO_ID,
+                super::KUGEL_AUDIO_TOKENIZER_HF_FILES,
+                cancel.as_ref(),
+            )
+            .await?;
+            for sidecar in sidecars {
+                files.retain(|f| f.relative != sidecar.relative);
+                files.push(sidecar);
+            }
+        }
         source
-            .download(
-                SnapshotRequest {
-                    repo_id,
-                    install_dir,
-                    label,
-                    layout,
-                    cancel_flag: cancel_flag.as_ref(),
-                },
-                |progress| {
-                    let _ = self.app_handle.emit("tts-hf-download-progress", progress);
-                },
+            .install(
+                install,
+                "tts",
+                id,
+                files,
+                cancel,
+                Some(progress_callback(self.app_handle.clone(), id.to_string())),
+                move |stage| validation.check(stage),
             )
             .await
+            .map(|_| ())
     }
+}
+
+async fn selected_files(
+    source: &HfSource,
+    repo: &str,
+    wanted: &[(&str, &str)],
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<Vec<HfInstallFile>, String> {
+    if wanted.is_empty() {
+        return Err("No model files are configured.".into());
+    }
+    let available = source
+        .files(repo, cancel, |path| {
+            wanted.iter().any(|(src, _)| *src == path)
+        })
+        .await?;
+    wanted
+        .iter()
+        .map(|(src, dest)| {
+            let mut file = available
+                .iter()
+                .find(|f| f.relative == *src)
+                .ok_or_else(|| {
+                    format!("Required model file is missing from the publisher manifest: {src}")
+                })?
+                .clone();
+            file.relative = dest.to_string();
+            Ok(file)
+        })
+        .collect()
 }

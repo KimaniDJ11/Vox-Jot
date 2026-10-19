@@ -1,0 +1,78 @@
+{
+  "linux-x64": {
+    "adapter": "vox-jot-managed-speech",
+    "adapter_version": "2026.10.12.1",
+    "archive_name": "speech-runtime-2026.10.12.1-linux-x64.tar.gz",
+    "bytes": 57494185,
+    "capabilities": [
+      "catalog",
+      "voices",
+      "prepare",
+      "selection",
+      "synthesize",
+      "voice-conversion"
+    ],
+    "files": 2504,
+    "platform_id": "linux-x64",
+    "protocol_version": 1,
+    "sha256": "1b09dcae7e02aced89e0b3f2bb6feb4e906dbdc0239ab05dc11a50f8b2d310d6",
+    "verified_macho_files": 0
+  },
+  "macos-aarch64": {
+    "adapter": "vox-jot-managed-speech",
+    "adapter_version": "2026.10.12.1",
+    "archive_name": "speech-runtime-2026.10.12.1-macos-aarch64.tar.gz",
+    "bytes": 44118144,
+    "capabilities": [
+      "catalog",
+      "voices",
+      "prepare",
+      "selection",
+      "synthesize",
+      "voice-conversion"
+    ],
+    "files": 2504,
+    "platform_id": "macos-aarch64",
+    "protocol_version": 1,
+    "sha256": "7f1fd47804c0b81ef8d450cd3db2327d173516047d249635b557b4b6211b339c",
+    "verified_macho_files": 15
+  },
+  "macos-x64": {
+    "adapter": "vox-jot-managed-speech",
+    "adapter_version": "2026.10.12.1",
+    "archive_name": "speech-runtime-2026.10.12.1-macos-x64.tar.gz",
+    "bytes": 45209020,
+    "capabilities": [
+      "catalog",
+      "voices",
+      "prepare",
+      "selection",
+      "synthesize",
+      "voice-conversion"
+    ],
+    "files": 2504,
+    "platform_id": "macos-x64",
+    "protocol_version": 1,
+    "sha256": "a7ac1250b1d9405c17fad5e6a2d68dd50e0480fa328769d0aee1615e0706417d",
+    "verified_macho_files": 15
+  },
+  "windows-x64": {
+    "adapter": "vox-jot-managed-speech",
+    "adapter_version": "2026.10.12.1",
+    "archive_name": "speech-runtime-2026.10.12.1-windows-x64.tar.gz",
+    "bytes": 23056166,
+    "capabilities": [
+      "catalog",
+      "voices",
+      "prepare",
+      "selection",
+      "synthesize",
+      "voice-conversion"
+    ],
+    "files": 3613,
+    "platform_id": "windows-x64",
+    "protocol_version": 1,
+    "sha256": "4d5861b025a71e35c463cf91b76a380be6bf3a3617f3fca0f9009b70f094f192",
+    "verified_macho_files": 0
+  }
+}

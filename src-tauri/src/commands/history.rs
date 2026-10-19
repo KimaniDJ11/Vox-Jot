@@ -256,7 +256,8 @@ pub(crate) async fn analyze_history_entry_speakers_impl(
         return Err(format!("Recording file not found: {}", entry.file_name));
     }
 
-    let selection = crate::speech_analysis::selection_from_settings(&app);
+    let request_settings = crate::settings::get_settings(&app);
+    let selection = crate::speech_analysis::selection_for_settings(&request_settings);
     if !crate::speech_analysis::should_run_diarization(&selection.diarization_model_id) {
         return Err("Speaker Isolation model required".to_string());
     }
@@ -281,7 +282,7 @@ pub(crate) async fn analyze_history_entry_speakers_impl(
         &selection.asr_model_id,
     );
 
-    let result = match crate::commands::transcription::transcribe_file_impl_with_models(
+    let result = match crate::commands::transcription::transcribe_file_impl_with_snapshot(
         app.clone(),
         Arc::clone(&sidecar_manager),
         Arc::clone(&correction_store),
@@ -289,6 +290,8 @@ pub(crate) async fn analyze_history_entry_speakers_impl(
         preferred_asr.clone(),
         selection.diarization_model_id.clone(),
         crate::speech_analysis::NO_EMOTION_ID.to_string(),
+        request_settings.clone(),
+        None,
     )
     .await
     {
@@ -300,7 +303,7 @@ pub(crate) async fn analyze_history_entry_speakers_impl(
                 id,
                 error
             );
-            match crate::commands::transcription::transcribe_file_impl_with_models(
+            match crate::commands::transcription::transcribe_file_impl_with_snapshot(
                 app,
                 sidecar_manager,
                 correction_store,
@@ -308,6 +311,8 @@ pub(crate) async fn analyze_history_entry_speakers_impl(
                 crate::speech_analysis::CURRENT_DICTATION_ASR_ID.to_string(),
                 selection.diarization_model_id.clone(),
                 crate::speech_analysis::NO_EMOTION_ID.to_string(),
+                request_settings,
+                None,
             )
             .await
             {

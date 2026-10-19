@@ -9,7 +9,9 @@
 //! The active implementation is determined by the `keyboard_implementation`
 //! setting and can be changed at runtime.
 
+mod cancel;
 mod handler;
+pub(crate) use cancel::CancelShortcutController;
 pub mod handy_keys;
 mod tauri_impl;
 
@@ -111,22 +113,9 @@ pub fn init_shortcuts(app: &AppHandle) {
     }
 }
 
-/// Register the cancel shortcut (called when recording starts)
-pub fn register_cancel_shortcut(app: &AppHandle) {
-    let settings = get_settings(app);
-    match settings.keyboard_implementation {
-        KeyboardImplementation::Tauri => tauri_impl::register_cancel_shortcut(app),
-        KeyboardImplementation::HandyKeys => handy_keys::register_cancel_shortcut(app),
-    }
-}
-
-/// Unregister the cancel shortcut (called when recording stops)
-pub fn unregister_cancel_shortcut(app: &AppHandle) {
-    let settings = get_settings(app);
-    match settings.keyboard_implementation {
-        KeyboardImplementation::Tauri => tauri_impl::unregister_cancel_shortcut(app),
-        KeyboardImplementation::HandyKeys => handy_keys::unregister_cancel_shortcut(app),
-    }
+/// Reconcile Escape with the current session on a background worker.
+pub(crate) fn refresh_cancel_shortcut(app: &AppHandle) {
+    cancel::refresh(app);
 }
 
 /// Register a shortcut using the appropriate implementation
@@ -206,13 +195,13 @@ pub fn change_binding(
     let mut updated = previous.clone();
     updated.current_binding = binding;
 
-    // The cancel shortcut is registered only while recording, so it is
-    // persisted without touching the live registration.
+    validate_shortcut_for_implementation(
+        &updated.current_binding,
+        current.keyboard_implementation,
+    )?;
+    // The session owner reconciles Cancel; ordinary bindings use their
+    // existing transactional unregister/register/restore path.
     if id != "cancel" {
-        validate_shortcut_for_implementation(
-            &updated.current_binding,
-            current.keyboard_implementation,
-        )?;
         if let Err(error) = unregister_shortcut(&app, previous.clone()) {
             // A binding suspended for editing is already unregistered.
             info!("Shortcut '{id}' was not registered before rebinding: {error}");
@@ -227,9 +216,13 @@ pub fn change_binding(
         }
     }
 
+    let cancel_changed = id == "cancel";
     settings::update(&app, |settings| {
         settings.bindings.insert(id, updated.clone());
     });
+    if cancel_changed {
+        refresh_cancel_shortcut(&app);
+    }
     Ok(BindingResponse::saved(updated))
 }
 
@@ -247,6 +240,9 @@ pub fn reset_binding(app: AppHandle, id: String) -> Result<BindingResponse, Stri
 #[tauri::command]
 #[specta::specta]
 pub fn suspend_binding(app: AppHandle, id: String) -> Result<(), String> {
+    if id == "cancel" {
+        return cancel::set_suspended(&app, true);
+    }
     if let Some(b) = settings::get_bindings(&app).get(&id).cloned() {
         if let Err(e) = unregister_shortcut(&app, b) {
             error!("suspend_binding error for id '{}': {}", id, e);
@@ -260,6 +256,9 @@ pub fn suspend_binding(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub fn resume_binding(app: AppHandle, id: String) -> Result<(), String> {
+    if id == "cancel" {
+        return cancel::set_suspended(&app, false);
+    }
     if let Some(b) = settings::get_bindings(&app).get(&id).cloned() {
         if let Err(e) = register_shortcut(&app, b) {
             error!("resume_binding error for id '{}': {}", id, e);
@@ -313,6 +312,7 @@ pub fn change_keyboard_implementation(
     if implementation == KeyboardImplementation::HandyKeys
         && initialize_handy_keys_with_rollback(&app)?
     {
+        refresh_cancel_shortcut(&app);
         return Ok(ImplementationChangeResult {
             success: true,
             reset_bindings: vec![],
@@ -320,6 +320,7 @@ pub fn change_keyboard_implementation(
     }
 
     let reset_bindings = register_all_shortcuts_for_implementation(&app, implementation);
+    refresh_cancel_shortcut(&app);
     info!("Keyboard implementation switched to {:?}", implementation);
 
     Ok(ImplementationChangeResult {

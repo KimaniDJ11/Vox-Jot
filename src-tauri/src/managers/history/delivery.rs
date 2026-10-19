@@ -178,16 +178,48 @@ impl HistoryManager {
             current.state == DeliveryState::Delivering,
             "Delivery no longer owns this result."
         );
-        // An acknowledged result is the only path that sets pasted_text.
+        // The durable pinned record is the sole text/acknowledgement authority.
+        // History projects that record instead of persisting a second copy.
         update(&tx, record)?;
-        if record.source == DeliverySource::History && record.state == DeliveryState::Delivered {
-            tx.execute(
-                "UPDATE transcription_history SET pasted_text=?1 WHERE id=?2",
-                params![record.text, record.source_id],
-            )?;
-        }
         tx.commit()?;
         let _ = self.app_handle.emit("history-updated", ());
+        if record.source == DeliverySource::History && record.state == DeliveryState::Delivered {
+            if let Ok(id) = record.source_id.parse::<i64>() {
+                let history = self.clone();
+                let app = self.app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let Ok(Some(entry)) = history.get_entry_by_id(id).await else {
+                        return;
+                    };
+                    if !matches!(
+                        entry.markdown_export_status,
+                        MarkdownExportStatus::NotRequested | MarkdownExportStatus::Skipped
+                    ) {
+                        return;
+                    }
+                    let rewrite = entry
+                        .screen_context_metadata
+                        .as_ref()
+                        .and_then(|meta| meta.dictation_intent.as_deref())
+                        == Some("rewrite_selection")
+                        || entry.translation_origin.as_deref() == Some("selection");
+                    crate::markdown_export::maybe_export_markdown(
+                        &app,
+                        history,
+                        id,
+                        entry.timestamp,
+                        &entry.transcription_text,
+                        entry.post_processed_text.as_deref(),
+                        entry.output_text.as_deref(),
+                        true,
+                        entry.duration_ms,
+                        &entry.display_title,
+                        rewrite,
+                    );
+                });
+            }
+        }
+
         Ok(())
     }
 }

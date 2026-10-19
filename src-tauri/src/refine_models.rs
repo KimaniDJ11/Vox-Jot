@@ -1,28 +1,22 @@
+use crate::background::run_background;
 use crate::llm_client;
 use crate::ollama;
 use crate::settings::{
     self, APPLE_INTELLIGENCE_PROVIDER_ID, OLLAMA_PROVIDER_ID, VOX_JOT_LOCAL_PROVIDER_ID,
 };
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::collections::{HashMap, HashSet};
-use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex as StdMutex,
 };
-use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::fs as tokio_fs;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
-use tokio::sync::Mutex;
-
-static ACTIVE_INSTALLS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+pub(crate) mod gguf;
 
 struct RefineSelectionGate {
     generation: AtomicU64,
@@ -48,12 +42,14 @@ impl RefineSelectionGate {
     fn commit_if_current<T>(
         &self,
         request_generation: u64,
+        cancel: Option<&Arc<AtomicBool>>,
         commit: impl FnOnce() -> T,
     ) -> Result<Option<T>, String> {
         let _guard = self
             .commit
             .lock()
             .map_err(|_| "Refine model selection state is unavailable.".to_string())?;
+        crate::artifact_download::ensure_download_not_cancelled(cancel)?;
         if self.generation.load(Ordering::SeqCst) != request_generation {
             return Ok(None);
         }
@@ -65,36 +61,6 @@ static REFINE_SELECTION_GATE: RefineSelectionGate = RefineSelectionGate::new();
 
 // Refine catalog/download commands can run under WebKit's URL-scheme callback.
 // Keep large Ollama/Hugging Face work off that stack on macOS.
-const REFINE_COMMAND_STACK_BYTES: usize = 64 * 1024 * 1024;
-
-async fn run_refine_command_on_stack<T, F, Fut>(
-    thread_name: &'static str,
-    task: F,
-) -> Result<T, String>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + 'static,
-{
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    thread::Builder::new()
-        .name(thread_name.to_string())
-        .stack_size(REFINE_COMMAND_STACK_BYTES)
-        .spawn(move || {
-            let result = (|| {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|err| format!("Failed to start refine command runtime: {err}"))?;
-                runtime.block_on(task())
-            })();
-            let _ = tx.send(result);
-        })
-        .map_err(|err| format!("Failed to start refine command thread: {err}"))?;
-
-    rx.await
-        .map_err(|_| "Refine command thread stopped before returning data.".to_string())?
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -287,17 +253,6 @@ pub(crate) fn runtime_model_id_for_hf_file_name(file_name: &str) -> Option<&'sta
         .iter()
         .find(|spec| spec.file_name.eq_ignore_ascii_case(file_name))
         .map(|spec| spec.runtime_model_id)
-}
-
-#[derive(Debug, Deserialize)]
-struct HfSibling {
-    rfilename: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct HfModelInfo {
-    #[serde(default)]
-    siblings: Vec<HfSibling>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -573,6 +528,10 @@ mod tests {
         runtime_model_id_for_hf_file_name, RefineModelDescriptor, RefineModelSourceKind,
         RefineSelectionGate, OLLAMA_PROVIDER_ID,
     };
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
 
     fn refine_model(
         source_kind: RefineModelSourceKind,
@@ -734,14 +693,42 @@ mod tests {
         let newer = gate.begin().expect("newer request");
 
         let older_result = gate
-            .commit_if_current(older, || "older")
+            .commit_if_current(older, None, || "older")
             .expect("older commit check");
         let newer_result = gate
-            .commit_if_current(newer, || "newer")
+            .commit_if_current(newer, None, || "newer")
             .expect("newer commit check");
 
         assert_eq!(older_result, None);
         assert_eq!(newer_result, Some("newer"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_preparation_withholds_selection_after_actual_drain() {
+        let gate = Arc::new(RefineSelectionGate::new());
+        let generation = gate.begin().unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_gate = gate.clone();
+        let worker_cancel = cancel.clone();
+        let committed = Arc::new(AtomicBool::new(false));
+        let worker_committed = committed.clone();
+        let (finish, drain) = tokio::sync::oneshot::channel();
+        let worker = tokio::spawn(async move {
+            drain.await.unwrap();
+            worker_gate.commit_if_current(generation, Some(&worker_cancel), || {
+                worker_committed.store(true, Ordering::Release);
+            })
+        });
+        cancel.store(true, Ordering::Release);
+        assert!(
+            !worker.is_finished(),
+            "preparation must retain its owner through drain"
+        );
+        finish.send(()).unwrap();
+        assert!(crate::artifact_download::is_cancelled_error(
+            &worker.await.unwrap().unwrap_err()
+        ));
+        assert!(!committed.load(Ordering::Acquire));
     }
 }
 
@@ -984,7 +971,13 @@ async fn fetch_lmstudio_models(
         );
     };
 
-    match llm_client::fetch_models(provider, String::new()).await {
+    match llm_client::fetch_models(
+        provider,
+        crate::http_transport::Access::LocalOnly,
+        String::new(),
+    )
+    .await
+    {
         Ok(models) => {
             let descriptors = models
                 .into_iter()
@@ -1523,316 +1516,119 @@ pub async fn set_refine_model_selection_impl(
     provider_id: String,
     model_id: String,
 ) -> Result<(), String> {
-    // Selection validation can await a local or network runtime. Claim a
-    // generation before that work so a slower request cannot overwrite a
-    // newer user choice when it eventually finishes.
     let request_generation = REFINE_SELECTION_GATE.begin()?;
-    let settings = settings::get_settings(app);
-    validate_refine_selection_policy(&settings, &provider_id)?;
+    select_refine_model(app, provider_id, model_id, request_generation, None).await
+}
 
-    if provider_id == OLLAMA_PROVIDER_ID {
-        let status = ollama::get_ollama_status().await;
-        if !status.running {
-            return Err("Start Ollama before selecting an Ollama refine model.".to_string());
-        }
-        if !ollama_model_matches(&status.models, &model_id) {
-            return Err(format!(
-                "Ollama model '{}' is not available locally yet.",
-                model_id
-            ));
-        }
-    } else if provider_id == VOX_JOT_LOCAL_PROVIDER_ID {
-        if !crate::local_llm::runtime_installed(app) {
-            return Err(
-                "Set up the Vox Jot Local runtime before selecting this GGUF model.".to_string(),
-            );
-        }
-        crate::local_llm::resolve_model_path(app, &model_id)?;
-        crate::local_llm::ensure_server(app, &model_id).await?;
-    } else if provider_id == "lmstudio" {
-        let Some(provider) = find_provider(&settings, "lmstudio") else {
-            return Err("LM Studio is not configured in this build.".to_string());
-        };
-        let models = llm_client::fetch_models(provider, String::new())
+async fn select_refine_model(
+    app: &AppHandle,
+    provider_id: String,
+    model_id: String,
+    request_generation: u64,
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<(), String> {
+    crate::artifact_download::ensure_download_not_cancelled(cancel)?;
+    // Native model preparation may be uninterruptible. Keep the job admitted
+    // through its actual result, then apply cancellation before settings write.
+    let validation = async {
+        let settings = settings::get_settings(app);
+        validate_refine_selection_policy(&settings, &provider_id)?;
+
+        if provider_id == OLLAMA_PROVIDER_ID {
+            let status = ollama::get_ollama_status().await;
+            if !status.running {
+                return Err("Start Ollama before selecting an Ollama refine model.".to_string());
+            }
+            if !ollama_model_matches(&status.models, &model_id) {
+                return Err(format!(
+                    "Ollama model '{}' is not available locally yet.",
+                    model_id
+                ));
+            }
+        } else if provider_id == VOX_JOT_LOCAL_PROVIDER_ID {
+            if !crate::local_llm::runtime_installed(app) {
+                return Err(
+                    "Set up the Vox Jot Local runtime before selecting this GGUF model."
+                        .to_string(),
+                );
+            }
+            crate::local_llm::resolve_model_path(app, &model_id)?;
+            crate::local_llm::ensure_server(app, &model_id).await?;
+        } else if provider_id == "lmstudio" {
+            let Some(provider) = find_provider(&settings, "lmstudio") else {
+                return Err("LM Studio is not configured in this build.".to_string());
+            };
+            let models = llm_client::fetch_models(
+                provider,
+                crate::http_transport::Access::LocalOnly,
+                String::new(),
+            )
             .await
             .map_err(|err| format!("LM Studio is not reachable: {err}"))?;
-        if !models.iter().any(|candidate| candidate == &model_id) {
-            return Err(format!(
-                "LM Studio does not currently expose '{}'. Load it in LM Studio first.",
-                model_id
-            ));
+            if !models.iter().any(|candidate| candidate == &model_id) {
+                return Err(format!(
+                    "LM Studio does not currently expose '{}'. Load it in LM Studio first.",
+                    model_id
+                ));
+            }
         }
+        Ok::<(), String>(())
     }
+    .await;
+    crate::artifact_download::ensure_download_not_cancelled(cancel)?;
+    validation?;
 
     // Serialize the current-generation check with the write. A newer request
     // can supersede this one while validation runs, but cannot slip between the
     // check and persistence.
-    let Some(result) = REFINE_SELECTION_GATE.commit_if_current(request_generation, || {
-        // Model/runtime validation above may await external I/O, so the
-        // privacy/provider policy is checked again against the current settings.
-        settings::try_update(app, |current_settings| {
-            validate_refine_selection_policy(current_settings, &provider_id)?;
-            current_settings
-                .post_process_models
-                .insert(provider_id.clone(), model_id.clone());
-            current_settings.post_process_provider_id = provider_id.clone();
-            current_settings.selected_llm_provider_id = provider_id;
-            current_settings.selected_llm_model_id = model_id;
-            current_settings.enforce_local_privacy_mode();
-            Ok(())
-        })
-    })?
+    let Some(result) =
+        REFINE_SELECTION_GATE.commit_if_current(request_generation, cancel, || {
+            // Model/runtime validation above may await external I/O, so the
+            // privacy/provider policy is checked again against the current settings.
+            settings::try_update(app, |current_settings| {
+                crate::artifact_download::ensure_download_not_cancelled(cancel)?;
+                validate_refine_selection_policy(current_settings, &provider_id)?;
+                current_settings
+                    .post_process_models
+                    .insert(provider_id.clone(), model_id.clone());
+                current_settings.post_process_provider_id = provider_id.clone();
+                current_settings.selected_llm_provider_id = provider_id;
+                current_settings.selected_llm_model_id = model_id;
+                current_settings.enforce_local_privacy_mode();
+                Ok(())
+            })
+        })?
     else {
-        return Ok(());
+        return Err("A newer Refine model choice superseded this request. Select this model again if you want to use it.".into());
     };
     result
 }
 
-async fn resolve_hf_gguf_file(repo_id: &str) -> Result<String, String> {
-    let client = reqwest::Client::new();
-    let api_url = format!("https://huggingface.co/api/models/{repo_id}");
-    let info: HfModelInfo = client
-        .get(&api_url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to query Hugging Face for {repo_id}: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse Hugging Face response for {repo_id}: {e}"))?;
+fn refine_import_dir(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
+    // Ollama import bytes are app-managed, not a disposable global temp folder.
+    // Hash the exact identity so differently punctuated model IDs cannot collide.
+    Ok(crate::storage_paths::llm_models_dir(app)
+        .map_err(|e| format!("Cannot resolve the app-managed Ollama import cache: {e}"))?
+        .join(".refine-imports")
+        .join(gguf::storage_key(model_id)?))
+}
 
-    let preferred_tokens = ["q4_k_m", "q4_0", "q5_k_m", "q6_k", "q8_0", "bf16"];
-    let mut candidates = info
-        .siblings
-        .into_iter()
-        .map(|sibling| sibling.rfilename)
-        .filter(|file| file.to_ascii_lowercase().ends_with(".gguf"))
-        .filter(|file| {
-            let lower = file.to_ascii_lowercase();
-            !lower.contains("mmproj") && !lower.contains("imatrix")
-        })
-        .collect::<Vec<_>>();
-
-    candidates.sort_by_key(|file| {
-        let lower = file.to_ascii_lowercase();
-        preferred_tokens
-            .iter()
-            .position(|token| lower.contains(token))
-            .unwrap_or(preferred_tokens.len())
-    });
-
-    candidates.into_iter().next().ok_or_else(|| {
-        format!(
-            "No usable GGUF file was found in Hugging Face repo '{}'.",
-            repo_id
-        )
+fn gguf_progress(app: &AppHandle, model_id: &str) -> crate::artifact_download::ProgressCallback {
+    let app = app.clone();
+    let model_id = model_id.to_string();
+    Arc::new(move |p| {
+        crate::artifact_download::emit_artifact_progress(&app, p.clone());
+        let _ = app.emit(
+            "refine-download-progress",
+            serde_json::json!({
+                "model_id": model_id, "downloaded": p.downloaded_bytes,
+                "total": p.total_bytes, "percentage": p.percentage,
+                // A verified payload is installed; provider import/selection still
+                // belongs to the command. Do not publish terminal success early.
+                "stage": if p.phase == "downloading" { "downloading" } else { "importing" },
+            }),
+        );
     })
-}
-
-/// Resolve the true file size from a Hugging Face resolve URL.
-///
-/// HF returns a 302 redirect with `x-linked-size` on the redirect response.
-/// `reqwest`'s default redirect-following loses that header, so we first try
-/// a no-redirect HEAD to read it directly. If that fails we fall back to a
-/// redirect-following HEAD and read `Content-Length` from the final CDN response.
-async fn resolve_remote_file_size(client: &reqwest::Client, url: &str) -> Option<u64> {
-    if let Ok(no_redir) = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    {
-        if let Ok(resp) = no_redir.head(url).send().await {
-            let linked = resp
-                .headers()
-                .get("x-linked-size")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok());
-            if linked.is_some() {
-                return linked;
-            }
-        }
-    }
-
-    client
-        .head(url)
-        .send()
-        .await
-        .ok()
-        .and_then(|r| r.content_length())
-}
-
-fn refine_import_dir(model_id: &str) -> PathBuf {
-    std::env::temp_dir()
-        .join("vox-jot-refine-imports")
-        .join(sanitize_runtime_model_id(model_id))
-}
-
-/// Look up a pre-staged GGUF file in the app-managed model store. Returns the
-/// path if a file with matching name exists and is non-empty. Today only the
-/// LFM2-Tool staging dir is checked, but the matcher is keyed by file name so
-/// future managed quants drop in without code changes.
-fn locate_managed_staging_gguf(app: &AppHandle, file_name: &str) -> Option<PathBuf> {
-    let candidates = [crate::storage_paths::lfm2_tool_staging_dir(app).ok()?];
-    for dir in candidates {
-        let candidate = dir.join(file_name);
-        if candidate.is_file() {
-            if let Ok(metadata) = std::fs::metadata(&candidate) {
-                if metadata.len() > 0 {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
-}
-
-async fn ensure_hf_gguf_downloaded(
-    app: &AppHandle,
-    model_id: &str,
-    repo_id: &str,
-    file_name: &str,
-    target_path: &Path,
-    cancel_flag: Arc<AtomicBool>,
-) -> Result<(), String> {
-    ensure_refine_install_not_cancelled(&cancel_flag)?;
-    let encoded_file = file_name.replace(' ', "%20");
-    let url = format!("https://huggingface.co/{repo_id}/resolve/main/{encoded_file}");
-    let client = reqwest::Client::new();
-
-    if target_path.exists() {
-        let local_size = tokio_fs::metadata(target_path)
-            .await
-            .map(|m| m.len())
-            .unwrap_or(0);
-
-        if local_size > 0 {
-            let remote_size = resolve_remote_file_size(&client, &url).await;
-
-            if let Some(expected) = remote_size {
-                if local_size == expected {
-                    ensure_refine_install_not_cancelled(&cancel_flag)?;
-                    log::info!("ensure_hf_gguf_downloaded: {file_name} already complete ({local_size} / {expected} bytes)");
-                    let _ = app.emit(
-                        "refine-download-progress",
-                        serde_json::json!({
-                            "model_id": model_id,
-                            "downloaded": local_size,
-                            "total": expected,
-                            "percentage": 100.0f64,
-                            "stage": "importing",
-                        }),
-                    );
-                    return Ok(());
-                }
-                log::warn!(
-                    "ensure_hf_gguf_downloaded: {file_name} size mismatch ({local_size} / {expected} bytes), re-downloading"
-                );
-            } else {
-                ensure_refine_install_not_cancelled(&cancel_flag)?;
-                log::info!("ensure_hf_gguf_downloaded: {file_name} exists ({local_size} bytes), cannot verify size — assuming complete");
-                let _ = app.emit(
-                    "refine-download-progress",
-                    serde_json::json!({
-                        "model_id": model_id,
-                        "downloaded": local_size,
-                        "total": local_size,
-                        "percentage": 100.0f64,
-                        "stage": "importing",
-                    }),
-                );
-                return Ok(());
-            }
-        }
-
-        let _ = tokio_fs::remove_file(target_path).await;
-    }
-
-    if let Some(parent) = target_path.parent() {
-        tokio_fs::create_dir_all(parent)
-            .await
-            .map_err(|e| format!("Failed to create download directory: {e}"))?;
-    }
-
-    log::info!("ensure_hf_gguf_downloaded: downloading {file_name} from {url}");
-
-    let expected_size = resolve_remote_file_size(&client, &url).await.unwrap_or(0);
-    let partial_path = target_path.with_extension(format!(
-        "{}partial",
-        target_path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(|extension| format!("{extension}."))
-            .unwrap_or_default()
-    ));
-    let progress_app = app.clone();
-    let progress_model_id = model_id.to_string();
-    let progress = std::sync::Arc::new(
-        move |progress: crate::artifact_download::ArtifactProgress| {
-            crate::artifact_download::emit_artifact_progress(&progress_app, progress.clone());
-            let _ = progress_app.emit(
-                "refine-download-progress",
-                serde_json::json!({
-                    "model_id": progress_model_id,
-                    "downloaded": progress.downloaded_bytes,
-                    "total": progress.total_bytes,
-                    "percentage": progress.percentage,
-                    "stage": if progress.phase == "complete" { "importing" } else { "downloading" },
-                }),
-            );
-        },
-    );
-
-    let report = match crate::artifact_download::download_file(
-        crate::artifact_download::FileDownloadOptions {
-            domain: "refine".to_string(),
-            artifact_id: model_id.to_string(),
-            url,
-            partial_path,
-            final_path: target_path.to_path_buf(),
-            expected_sha256: None,
-            expected_size: (expected_size > 0).then_some(expected_size),
-            bearer_token: None,
-            cancel_flag: Some(Arc::clone(&cancel_flag)),
-            progress: Some(progress),
-        },
-    )
-    .await
-    {
-        Ok(report) => report,
-        Err(err) => {
-            let stage = if crate::artifact_download::is_cancelled_error(&err) {
-                "cancelled"
-            } else {
-                "failed"
-            };
-            let _ = app.emit(
-                "refine-download-progress",
-                serde_json::json!({
-                    "model_id": model_id,
-                    "downloaded": 0u64,
-                    "total": 0u64,
-                    "percentage": 0.0f64,
-                    "stage": stage,
-                }),
-            );
-            return Err(err);
-        }
-    };
-
-    let _ = app.emit(
-        "refine-download-progress",
-        serde_json::json!({
-            "model_id": model_id,
-            "downloaded": report.downloaded_bytes,
-            "total": report.total_bytes,
-            "percentage": 100.0f64,
-            "stage": "importing",
-        }),
-    );
-
-    log::info!(
-        "ensure_hf_gguf_downloaded: {file_name} downloaded ({} bytes)",
-        report.downloaded_bytes
-    );
-    Ok(())
 }
 
 async fn import_hf_gguf_to_ollama(
@@ -1842,94 +1638,60 @@ async fn import_hf_gguf_to_ollama(
     file_name: Option<String>,
     cancel_flag: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    log::info!(
-        "import_hf_gguf_to_ollama: model_id={model_id}, repo_id={repo_id}, file_name={file_name:?}"
-    );
-
     ensure_refine_install_not_cancelled(&cancel_flag)?;
     if !ollama::is_ollama_available().await {
-        return Err("Install and start Ollama before importing Hugging Face models.".to_string());
+        return Err("Install and start Ollama before importing Hugging Face models.".into());
     }
-
-    let resolved_file = match file_name {
-        Some(file) if !file.trim().is_empty() => file,
-        _ => resolve_hf_gguf_file(repo_id).await?,
-    };
-
-    let import_dir = refine_import_dir(model_id);
-    let gguf_path = import_dir.join(&resolved_file);
-
-    if !gguf_path.exists() {
-        if let Some(staged) = locate_managed_staging_gguf(app, &resolved_file) {
-            if let Some(parent) = gguf_path.parent() {
-                tokio_fs::create_dir_all(parent)
-                    .await
-                    .map_err(|e| format!("Failed to create import dir: {e}"))?;
-            }
-            tokio_fs::copy(&staged, &gguf_path)
-                .await
-                .map_err(|e| format!("Failed to copy staged GGUF '{}': {e}", staged.display()))?;
-            log::info!(
-                "import_hf_gguf_to_ollama: copied staged GGUF from {} → {}",
-                staged.display(),
-                gguf_path.display()
-            );
-        }
-    }
-
-    ensure_hf_gguf_downloaded(
-        app,
+    let binary = ollama::find_ollama_binary()
+        .ok_or("Ollama is not installed. Install it before importing models.")?;
+    let import_dir = refine_import_dir(app, model_id)?;
+    let gguf_path = gguf::install(
+        &import_dir,
         model_id,
         repo_id,
-        &resolved_file,
-        &gguf_path,
-        Arc::clone(&cancel_flag),
+        file_name.as_deref(),
+        cancel_flag.clone(),
+        Some(gguf_progress(app, model_id)),
     )
     .await?;
     ensure_refine_install_not_cancelled(&cancel_flag)?;
-    log::info!("import_hf_gguf_to_ollama: download complete, running ollama create");
 
-    let modelfile_path = import_dir.join("Modelfile");
-    let modelfile = format!("FROM {}\n", gguf_path.to_string_lossy());
-    tokio_fs::write(&modelfile_path, modelfile)
-        .await
-        .map_err(|e| format!("Failed to write Modelfile: {e}"))?;
-
-    let binary = ollama::find_ollama_binary().ok_or_else(|| {
-        "Ollama is not installed. Install it before importing models.".to_string()
-    })?;
-
+    // This control file is outside the immutable installed payload and lives
+    // exactly as long as the import process. Quoting preserves spaces/newlines
+    // and prevents a model-store path from supplying Modelfile directives.
+    let mut modelfile = tempfile::NamedTempFile::new_in(
+        import_dir
+            .parent()
+            .ok_or("Invalid GGUF import directory.")?,
+    )
+    .map_err(|e| format!("Cannot prepare Ollama import: {e}"))?;
+    use std::io::Write;
+    writeln!(
+        modelfile,
+        "FROM {}",
+        serde_json::to_string(&gguf_path.to_string_lossy()).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| format!("Cannot write Ollama import: {e}"))?;
     let mut command = Command::new(binary);
     command
         .arg("create")
         .arg(model_id)
         .arg("-f")
-        .arg(&modelfile_path)
+        .arg(modelfile.path())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     let output = run_refine_child_with_cancel(command, &cancel_flag, "ollama create").await?;
-
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let details = if stderr.trim().is_empty() {
-            stdout.trim().to_string()
+            stdout.trim()
         } else {
-            stderr.trim().to_string()
+            stderr.trim()
         };
-        let _ = app.emit(
-            "refine-download-progress",
-            serde_json::json!({ "model_id": model_id, "stage": "failed" }),
-        );
         return Err(format!("Ollama import failed: {details}"));
     }
-
-    let _ = app.emit(
-        "refine-download-progress",
-        serde_json::json!({ "model_id": model_id, "stage": "complete" }),
-    );
-
     Ok(())
 }
 
@@ -1940,48 +1702,17 @@ async fn install_hf_gguf_for_vox_jot_local(
     file_name: Option<String>,
     cancel_flag: Arc<AtomicBool>,
 ) -> Result<String, String> {
-    ensure_refine_install_not_cancelled(&cancel_flag)?;
-    if crate::local_llm::resolve_model_path(app, model_id).is_ok() {
-        return Ok(model_id.to_string());
-    }
-
-    let resolved_file = match file_name {
-        Some(file) if !file.trim().is_empty() => file,
-        _ => resolve_hf_gguf_file(repo_id).await?,
-    };
-    let file_component = Path::new(&resolved_file)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| name.to_ascii_lowercase().ends_with(".gguf"))
-        .ok_or_else(|| "The selected Hugging Face file is not a safe GGUF filename.".to_string())?;
     let install_dir =
-        crate::local_llm::preferred_llm_root(app)?.join(sanitize_runtime_model_id(model_id));
-    let gguf_path = install_dir.join(file_component);
-
-    if !gguf_path.exists() {
-        if let Some(staged) = locate_managed_staging_gguf(app, file_component) {
-            tokio_fs::create_dir_all(&install_dir)
-                .await
-                .map_err(|error| format!("Failed to create the local LLM folder: {error}"))?;
-            tokio_fs::copy(&staged, &gguf_path).await.map_err(|error| {
-                format!(
-                    "Failed to copy the existing GGUF from '{}': {error}",
-                    staged.display()
-                )
-            })?;
-        }
-    }
-
-    ensure_hf_gguf_downloaded(
-        app,
+        gguf::install_directory(&crate::local_llm::preferred_llm_root(app)?, model_id)?;
+    let gguf_path = gguf::install(
+        &install_dir,
         model_id,
         repo_id,
-        file_component,
-        &gguf_path,
-        Arc::clone(&cancel_flag),
+        file_name.as_deref(),
+        cancel_flag,
+        Some(gguf_progress(app, model_id)),
     )
     .await?;
-    ensure_refine_install_not_cancelled(&cancel_flag)?;
     crate::local_llm::runtime_model_id_for_path(app, &gguf_path)
 }
 
@@ -2033,6 +1764,7 @@ async fn run_refine_child_with_cancel(
 ) -> Result<std::process::Output, String> {
     ensure_refine_install_not_cancelled(cancel_flag)?;
     let mut child = command
+        .kill_on_drop(true)
         .spawn()
         .map_err(|err| format!("Failed to run {label}: {err}"))?;
     let mut stdout_reader =
@@ -2070,7 +1802,7 @@ async fn run_refine_child_with_cancel(
 }
 
 pub async fn get_active_refine_installs_impl() -> Vec<String> {
-    ACTIVE_INSTALLS.lock().await.keys().cloned().collect()
+    crate::artifact_download::active_download_jobs("refine")
 }
 
 pub async fn delete_refine_model_impl(
@@ -2082,53 +1814,53 @@ pub async fn delete_refine_model_impl(
         return Err("Only Ollama-managed refine models can be removed from here.".to_string());
     }
 
-    {
-        let active = ACTIVE_INSTALLS.lock().await;
-        if active.contains_key(&model_id) {
-            return Err(format!(
-                "'{}' is still downloading or importing. Wait for it to finish.",
-                model_id
-            ));
+    gguf::storage_key(&model_id)?;
+    let _job = crate::artifact_download::begin_download_job("refine", &model_id)?;
+    let result = async {
+        // Clear optional verified import bytes before deleting the provider's
+        // actual model. A cache failure leaves the model/selection usable and
+        // retryable; failed provider deletion leaves only a disposable cache gone.
+        let import_dir = refine_import_dir(app, &model_id)?;
+        if import_dir.exists() {
+            tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&import_dir))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("Failed to remove refine import cache: {e}"))?;
         }
+
+        ollama::delete_ollama_model_impl(model_id.clone()).await?;
+
+        let replacement_model_id = {
+            let status = ollama::get_ollama_status().await;
+            replacement_ollama_model_id(&status.models, &model_id)
+        };
+
+        settings::update(app, |settings| {
+            if settings
+                .post_process_models
+                .get(&provider_id)
+                .map(|s| s.as_str())
+                == Some(model_id.as_str())
+            {
+                settings.post_process_models.insert(
+                    provider_id.clone(),
+                    replacement_model_id.clone().unwrap_or_default(),
+                );
+            }
+
+            if settings.selected_llm_provider_id == provider_id
+                && settings.selected_llm_model_id == model_id
+            {
+                settings.selected_llm_model_id = replacement_model_id.unwrap_or_default();
+            }
+
+            settings.enforce_local_privacy_mode();
+        });
+        Ok(())
     }
-
-    ollama::delete_ollama_model_impl(model_id.clone()).await?;
-
-    let import_dir = refine_import_dir(&model_id);
-    if import_dir.exists() {
-        tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&import_dir))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("Failed to remove refine import cache: {e}"))?;
-    }
-
-    let replacement_model_id = {
-        let status = ollama::get_ollama_status().await;
-        replacement_ollama_model_id(&status.models, &model_id)
-    };
-
-    settings::update(app, |settings| {
-        if settings
-            .post_process_models
-            .get(&provider_id)
-            .map(|s| s.as_str())
-            == Some(model_id.as_str())
-        {
-            settings.post_process_models.insert(
-                provider_id.clone(),
-                replacement_model_id.clone().unwrap_or_default(),
-            );
-        }
-
-        if settings.selected_llm_provider_id == provider_id
-            && settings.selected_llm_model_id == model_id
-        {
-            settings.selected_llm_model_id = replacement_model_id.unwrap_or_default();
-        }
-
-        settings.enforce_local_privacy_mode();
-    });
-    Ok(())
+    .await;
+    emit_refine_terminal(app, &model_id, &result);
+    result
 }
 
 pub async fn install_refine_model_impl(
@@ -2145,20 +1877,23 @@ pub async fn install_refine_model_impl(
         ));
     }
 
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    {
-        let mut active = ACTIVE_INSTALLS.lock().await;
-        if active.contains_key(&model_id) {
-            return Err(format!(
-                "'{}' is already being downloaded. Please wait for it to finish.",
-                model_id
-            ));
-        }
-        active.insert(model_id.clone(), Arc::clone(&cancel_flag));
-    }
+    gguf::storage_key(&model_id)?;
+    let job = crate::artifact_download::begin_download_job("refine", &model_id)?;
+    let cancel_flag = job.flag();
+    // Installation and its eventual selection are one user intent. A model
+    // chosen while preparation runs must win over this older download.
+    let request_generation = REFINE_SELECTION_GATE.begin()?;
+    let _ = app.emit(
+        "refine-download-progress",
+        serde_json::json!({
+            "model_id": model_id, "stage": "preparing", "admitted": true,
+        }),
+    );
 
     let result = async {
         let selected_model_id = if provider_id == VOX_JOT_LOCAL_PROVIDER_ID {
+            crate::local_llm::ensure_runtime_installed(app, &model_id, Arc::clone(&cancel_flag))
+                .await?;
             let selected_model_id = if let Some(repo_id) = source_repo_id {
                 install_hf_gguf_for_vox_jot_local(
                     app,
@@ -2172,8 +1907,6 @@ pub async fn install_refine_model_impl(
                 crate::local_llm::resolve_model_path(app, &model_id)?;
                 model_id.clone()
             };
-            crate::local_llm::ensure_runtime_installed(app, &model_id, Arc::clone(&cancel_flag))
-                .await?;
             selected_model_id
         } else {
             if let Some(repo_id) = source_repo_id {
@@ -2190,32 +1923,46 @@ pub async fn install_refine_model_impl(
                     app,
                     model_id.clone(),
                     Some(Arc::clone(&cancel_flag)),
+                    ollama::PullCompletion::RefineSelection,
                 )
                 .await?;
             }
             model_id.clone()
         };
         ensure_refine_install_not_cancelled(&cancel_flag)?;
-        set_refine_model_selection_impl(app, provider_id, selected_model_id).await
+        select_refine_model(
+            app,
+            provider_id,
+            selected_model_id,
+            request_generation,
+            Some(&cancel_flag),
+        )
+        .await
     }
     .await;
 
-    ACTIVE_INSTALLS.lock().await.remove(&model_id);
-    if let Err(error) = &result {
-        if crate::artifact_download::is_cancelled_error(error) {
-            let _ = app.emit(
-                "refine-download-progress",
-                serde_json::json!({ "model_id": model_id, "stage": "cancelled" }),
-            );
-        }
-    }
+    emit_refine_terminal(app, &model_id, &result);
     result
+}
+
+pub(crate) fn emit_refine_terminal(app: &AppHandle, id: &str, result: &Result<(), String>) {
+    let stage = match result {
+        Ok(()) => "complete",
+        Err(e) if crate::artifact_download::is_cancelled_error(e) => "cancelled",
+        Err(_) => "failed",
+    };
+    let _ = app.emit(
+        "refine-download-progress",
+        serde_json::json!({
+            "model_id": id, "stage": stage, "error": result.as_ref().err(),
+        }),
+    );
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn get_refine_model_catalog(app: AppHandle) -> Result<RefineModelCatalog, String> {
-    run_refine_command_on_stack("get-refine-model-catalog", move || async move {
+    run_background("get-refine-model-catalog", move || async move {
         get_refine_model_catalog_impl(&app).await
     })
     .await
@@ -2228,7 +1975,7 @@ pub async fn set_refine_model_selection(
     provider_id: String,
     model_id: String,
 ) -> Result<(), String> {
-    run_refine_command_on_stack("set-refine-model-selection", move || async move {
+    run_background("set-refine-model-selection", move || async move {
         set_refine_model_selection_impl(&app, provider_id, model_id).await
     })
     .await
@@ -2243,10 +1990,9 @@ pub async fn get_active_refine_installs() -> Vec<String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_refine_model_install(app: AppHandle, model_id: String) -> Result<(), String> {
-    let Some(cancel_flag) = ACTIVE_INSTALLS.lock().await.get(&model_id).cloned() else {
+    if !crate::artifact_download::cancel_download_job("refine", &model_id) {
         return Ok(());
-    };
-    cancel_flag.store(true, Ordering::Relaxed);
+    }
     let _ = app.emit(
         "refine-download-progress",
         serde_json::json!({ "model_id": model_id, "stage": "cancelling" }),
@@ -2263,7 +2009,7 @@ pub async fn install_refine_model(
     source_repo_id: Option<String>,
     source_file_name: Option<String>,
 ) -> Result<(), String> {
-    run_refine_command_on_stack("install-refine-model", move || async move {
+    run_background("install-refine-model", move || async move {
         install_refine_model_impl(
             &app,
             provider_id,
@@ -2283,7 +2029,7 @@ pub async fn delete_refine_model(
     provider_id: String,
     model_id: String,
 ) -> Result<(), String> {
-    run_refine_command_on_stack("delete-refine-model", move || async move {
+    run_background("delete-refine-model", move || async move {
         delete_refine_model_impl(&app, provider_id, model_id).await
     })
     .await

@@ -92,6 +92,7 @@ interface ModelCardProps {
   onDownload?: (modelId: string) => void;
   onDelete?: (modelId: string) => void;
   onCancel?: (modelId: string) => void;
+  cancelling?: boolean;
   downloadProgress?: number;
   downloadSpeed?: number; // MB/s
   downloadedBytes?: number;
@@ -117,6 +118,7 @@ const ModelCard: React.FC<ModelCardProps> = ({
   onDownload,
   onDelete,
   onCancel,
+  cancelling = false,
   downloadProgress,
   downloadSpeed,
   downloadedBytes,
@@ -485,18 +487,26 @@ const ModelCard: React.FC<ModelCardProps> = ({
   const downloadState: HubDownloadState | undefined =
     status === "downloading"
       ? {
-          label: t("common.downloading", {
-            defaultValue: "Downloading...",
-          }),
+          label: cancelling
+            ? t("modelHub.download.cancelling")
+            : t("common.downloading", {
+                defaultValue: "Downloading...",
+              }),
           detail: downloadingDetail,
           progress: downloadProgress,
           indeterminate: downloadProgress === undefined,
           onCancel: onCancel ? () => onCancel(model.id) : undefined,
           cancelLabel: t("modelSelector.cancelDownload"),
+          cancelling,
         }
       : status === "extracting"
         ? {
-            label: t("modelSelector.extractingGeneric"),
+            label: cancelling
+              ? t("modelHub.download.cancelling")
+              : t("modelSelector.extractingGeneric"),
+            cancelling,
+            onCancel: onCancel ? () => onCancel(model.id) : undefined,
+            cancelLabel: t("modelSelector.cancelDownload"),
             detail: metadataItems.join(" · "),
             indeterminate: true,
           }
@@ -529,7 +539,7 @@ const ModelCard: React.FC<ModelCardProps> = ({
       downloadState={downloadState}
       footerExtra={confirmDeleteNode ?? largeDownloadNotice}
       onClick={isClickable ? handleCardClick : undefined}
-      disabled={disabled}
+      disabled={disabled && !downloadState?.onCancel}
       variant={variant}
       active={status === "active"}
       fillHeight={fillHeight}

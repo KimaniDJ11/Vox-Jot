@@ -1,3 +1,4 @@
+use super::controls::ControlProfile;
 use crate::settings::{
     TTS_PROVIDER_CHATTERBOX_ID, TTS_PROVIDER_KOKORO_ID, TTS_PROVIDER_LFM_AUDIO_GGUF_ID,
     TTS_PROVIDER_LOCAL_SIDECAR_API_ID, TTS_PROVIDER_MLX_BARK_ID, TTS_PROVIDER_MLX_BREEZE_TTS_ID,
@@ -336,6 +337,7 @@ pub const PACK_DEFINITIONS: &[PackDefinition] = &[
 
 #[derive(Debug, Clone)]
 pub struct ManagedRuntimeModelDefinition {
+    pub(super) control_profile: ControlProfile,
     pub provider_id: &'static str,
     pub model_id: &'static str,
     pub label: &'static str,
@@ -356,6 +358,7 @@ pub struct ManagedRuntimeModelDefinition {
 
 pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = &[
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::Openvoice,
         provider_id: TTS_PROVIDER_OPENVOICE_ID,
         model_id: "openvoice",
         label: "OpenVoice",
@@ -373,6 +376,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
         hf_repo_id: Some("IrieDinamik/OpenVoice"),
     },
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::Chatterbox,
         provider_id: TTS_PROVIDER_CHATTERBOX_ID,
         model_id: "chatterbox",
         label: "Chatterbox",
@@ -390,6 +394,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
         hf_repo_id: Some("ResembleAI/chatterbox"),
     },
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::ChatterboxTurbo,
         provider_id: TTS_PROVIDER_CHATTERBOX_ID,
         model_id: "chatterbox-turbo",
         label: "Chatterbox Turbo",
@@ -407,6 +412,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
         hf_repo_id: Some("ResembleAI/chatterbox-turbo"),
     },
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::ChatterboxMultilingual,
         provider_id: TTS_PROVIDER_CHATTERBOX_ID,
         model_id: "chatterbox-multilingual",
         label: "Chatterbox Multilingual",
@@ -427,6 +433,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
         hf_repo_id: Some("ResembleAI/chatterbox"),
     },
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::Kokoro,
         provider_id: TTS_PROVIDER_KOKORO_ID,
         model_id: "kokoro-82m-v1.0",
         label: "Kokoro 82M",
@@ -444,6 +451,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
         hf_repo_id: Some("IrieDinamik/kokoro"),
     },
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::Xtts,
         provider_id: TTS_PROVIDER_XTTS_ID,
         model_id: "xtts-v2",
         label: "XTTS v2",
@@ -464,6 +472,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
         hf_repo_id: Some("coqui/XTTS-v2"),
     },
     ManagedRuntimeModelDefinition {
+        control_profile: ControlProfile::Supertonic,
         provider_id: TTS_PROVIDER_SUPERTONIC_ID,
         model_id: "supertonic-3",
         label: "Supertonic 3",
@@ -489,6 +498,7 @@ pub const MANAGED_RUNTIME_MODEL_DEFINITIONS: &[ManagedRuntimeModelDefinition] = 
 
 #[derive(Debug, Clone)]
 pub struct MlxAudioTtsModelDefinition {
+    pub(super) control_profile: ControlProfile,
     pub provider_id: &'static str,
     pub provider_label: &'static str,
     pub provider_description: &'static str,
@@ -512,6 +522,7 @@ pub(crate) struct VoiceProfileCompatibility {
 
 pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Kokoro,
         provider_id: TTS_PROVIDER_MLX_KOKORO_ID,
         provider_label: "MLX Kokoro",
         provider_description: "Metal-accelerated Kokoro synthesis through mlx-audio.",
@@ -527,6 +538,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxChatterbox,
         provider_id: TTS_PROVIDER_MLX_CHATTERBOX_ID,
         provider_label: "MLX Chatterbox",
         provider_description: "Expressive Chatterbox voices routed through mlx-audio.",
@@ -545,6 +557,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxAutoregressive,
         provider_id: TTS_PROVIDER_MLX_QWEN3TTS_ID,
         provider_label: "MLX Qwen3 TTS",
         provider_description: "Qwen3 voice design and multilingual synthesis via mlx-audio.",
@@ -560,6 +573,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxAutoregressive,
         provider_id: TTS_PROVIDER_MLX_QWEN3TTS_ID,
         provider_label: "MLX Qwen3 TTS",
         provider_description: "Qwen3 voice design and multilingual synthesis via mlx-audio.",
@@ -575,6 +589,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::TemperatureTopP,
         provider_id: TTS_PROVIDER_MLX_DIA_ID,
         provider_label: "MLX Dia",
         provider_description: "Dialogue-focused Dia voices running through mlx-audio.",
@@ -590,6 +605,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_CSM_ID,
         provider_label: "MLX CSM",
         provider_description: "Sesame CSM voice cloning through mlx-audio.",
@@ -605,6 +621,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxSampler,
         provider_id: TTS_PROVIDER_MLX_SPARK_ID,
         provider_label: "MLX Spark",
         provider_description: "Spark-TTS served from the shared mlx-audio runtime.",
@@ -620,6 +637,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_OUTE_ID,
         provider_label: "MLX OuteTTS",
         provider_description: "OuteTTS synthesis via mlx-audio.",
@@ -638,6 +656,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxMing,
         provider_id: TTS_PROVIDER_MLX_MING_OMNI_ID,
         provider_label: "MLX Ming Omni",
         provider_description: "Ming Omni synthesis with style controls via mlx-audio.",
@@ -653,6 +672,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_KUGEL_ID,
         provider_label: "MLX KugelAudio",
         provider_description: "European-language KugelAudio voices through mlx-audio.",
@@ -671,6 +691,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_BARK_ID,
         provider_label: "MLX Bark",
         provider_description: "Suno Bark voices running through mlx-audio.",
@@ -686,6 +707,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxAutoregressive,
         provider_id: TTS_PROVIDER_MLX_FISH_AUDIO_ID,
         provider_label: "MLX Fish Audio",
         provider_description: "Fish Audio S2 synthesis and cloning through mlx-audio.",
@@ -701,6 +723,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Temperature,
         provider_id: TTS_PROVIDER_MLX_LFM_AUDIO_ID,
         provider_label: "MLX LFM Audio",
         provider_description: "Liquid LFM Audio speech generation through a custom MLX bridge.",
@@ -716,6 +739,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Temperature,
         provider_id: TTS_PROVIDER_MLX_POCKET_TTS_ID,
         provider_label: "MLX Pocket TTS",
         provider_description: "Pocket TTS voices and cloning through mlx-audio.",
@@ -732,6 +756,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::VoxCpm,
         provider_id: TTS_PROVIDER_MLX_VOXCPM_ID,
         provider_label: "MLX VoxCPM2",
         provider_description:
@@ -748,6 +773,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Temperature,
         provider_id: TTS_PROVIDER_MLX_POCKET_TTS_ID,
         provider_label: "MLX Pocket TTS",
         provider_description: "Pocket TTS voices and cloning through mlx-audio.",
@@ -763,6 +789,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Temperature,
         provider_id: TTS_PROVIDER_MLX_POCKET_TTS_ID,
         provider_label: "MLX Pocket TTS",
         provider_description: "Pocket TTS voices and cloning through mlx-audio.",
@@ -778,6 +805,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxSampler,
         provider_id: TTS_PROVIDER_MLX_VOXTRAL_TTS_ID,
         provider_label: "MLX Voxtral TTS",
         provider_description: "Voxtral multilingual TTS exposed through mlx-audio.",
@@ -793,6 +821,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Tempo,
         provider_id: TTS_PROVIDER_MLX_LONGCAT_AUDIODIT_ID,
         provider_label: "MLX LongCat AudioDiT",
         provider_description: "LongCat AudioDiT diffusion TTS with zero-shot voice cloning.",
@@ -808,6 +837,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Tempo,
         provider_id: TTS_PROVIDER_MLX_LONGCAT_AUDIODIT_ID,
         provider_label: "MLX LongCat AudioDiT",
         provider_description: "LongCat AudioDiT diffusion TTS with zero-shot voice cloning.",
@@ -823,6 +853,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Tempo,
         provider_id: TTS_PROVIDER_MLX_LONGCAT_AUDIODIT_ID,
         provider_label: "MLX LongCat AudioDiT",
         provider_description: "LongCat AudioDiT diffusion TTS with zero-shot voice cloning.",
@@ -838,6 +869,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Temperature,
         provider_id: TTS_PROVIDER_MLX_SOPRANO_ID,
         provider_label: "MLX Soprano",
         provider_description: "Tiny Soprano TTS checkpoints running through mlx-audio.",
@@ -853,6 +885,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::Temperature,
         provider_id: TTS_PROVIDER_MLX_SOPRANO_ID,
         provider_label: "MLX Soprano",
         provider_description: "Tiny Soprano TTS checkpoints running through mlx-audio.",
@@ -868,6 +901,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_MELOTTS_ID,
         provider_label: "MLX MeloTTS",
         provider_description: "MeloTTS English served through mlx-audio.",
@@ -883,6 +917,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxSampler,
         provider_id: TTS_PROVIDER_MLX_HIGGS_AUDIO_ID,
         provider_label: "MLX Higgs Audio",
         provider_description: "Higgs Audio v2 voice cloning through mlx-audio.",
@@ -895,9 +930,10 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         license_label: Some("Apache-2.0"),
         supported_languages: &["en", "zh", "ko", "de", "es"],
         supports_voice_cloning: true,
-        supports_instruction_prompt: true,
+        supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxSampler,
         provider_id: TTS_PROVIDER_MLX_HIGGS_AUDIO_ID,
         provider_label: "MLX Higgs Audio",
         provider_description: "Higgs Audio v2 voice cloning through mlx-audio.",
@@ -910,9 +946,10 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         license_label: Some("Apache-2.0"),
         supported_languages: &["en", "zh", "ko", "de", "es"],
         supports_voice_cloning: true,
-        supports_instruction_prompt: true,
+        supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_MOSS_TTS_ID,
         provider_label: "MLX MOSS-TTS",
         provider_description: "MOSS-TTS multilingual speech generation through mlx-audio.",
@@ -928,9 +965,10 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
             "cs", "da", "sv", "hu", "el", "tr",
         ],
         supports_voice_cloning: true,
-        supports_instruction_prompt: true,
+        supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_IRODORI_TTS_ID,
         provider_label: "MLX Irodori TTS",
         provider_description: "Japanese Irodori TTS voice cloning through mlx-audio.",
@@ -943,9 +981,10 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         license_label: Some("MIT"),
         supported_languages: &["ja"],
         supports_voice_cloning: true,
-        supports_instruction_prompt: true,
+        supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_INDEXTTS_ID,
         provider_label: "MLX IndexTTS",
         provider_description: "IndexTTS voice cloning through mlx-audio.",
@@ -961,6 +1000,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_OMNIVOICE_ID,
         provider_label: "MLX OmniVoice",
         provider_description: "OmniVoice multilingual TTS and cloning through mlx-audio.",
@@ -977,6 +1017,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_VIBEVOICE_ID,
         provider_label: "MLX VibeVoice",
         provider_description: "VibeVoice Realtime TTS running through mlx-audio.",
@@ -989,9 +1030,10 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         license_label: Some("MIT"),
         supported_languages: &["en"],
         supports_voice_cloning: false,
-        supports_instruction_prompt: true,
+        supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxAutoregressive,
         provider_id: TTS_PROVIDER_MLX_QWEN3TTS_ID,
         provider_label: "MLX Qwen3 TTS",
         provider_description: "Qwen3 voice design and multilingual synthesis via mlx-audio.",
@@ -1007,6 +1049,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::TemperatureTopP,
         provider_id: TTS_PROVIDER_MLX_DIA_ID,
         provider_label: "MLX Dia",
         provider_description: "Dialogue-focused Dia voices running through mlx-audio.",
@@ -1022,6 +1065,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_CSM_ID,
         provider_label: "MLX CSM",
         provider_description: "Sesame CSM voice cloning through mlx-audio.",
@@ -1037,6 +1081,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxSampler,
         provider_id: TTS_PROVIDER_MLX_SPARK_ID,
         provider_label: "MLX Spark",
         provider_description: "Spark-TTS served from the shared mlx-audio runtime.",
@@ -1052,6 +1097,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::VoxCpm,
         provider_id: TTS_PROVIDER_MLX_VOXCPM_ID,
         provider_label: "MLX VoxCPM2",
         provider_description:
@@ -1068,6 +1114,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::VoxCpm,
         provider_id: TTS_PROVIDER_MLX_VOXCPM_ID,
         provider_label: "MLX VoxCPM2",
         provider_description:
@@ -1084,6 +1131,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxSampler,
         provider_id: TTS_PROVIDER_MLX_VOXTRAL_TTS_ID,
         provider_label: "MLX Voxtral TTS",
         provider_description: "Voxtral multilingual TTS exposed through mlx-audio.",
@@ -1099,6 +1147,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxAutoregressive,
         provider_id: TTS_PROVIDER_MLX_FISH_AUDIO_ID,
         provider_label: "MLX Fish Audio",
         provider_description: "Fish Audio S2 synthesis and cloning through mlx-audio.",
@@ -1114,6 +1163,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_KITTEN_TTS_ID,
         provider_label: "MLX KittenTTS",
         provider_description: "Ultra-light KittenTTS voices running through mlx-audio.",
@@ -1129,6 +1179,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_KITTEN_TTS_ID,
         provider_label: "MLX KittenTTS",
         provider_description: "Ultra-light KittenTTS voices running through mlx-audio.",
@@ -1144,6 +1195,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_KITTEN_TTS_ID,
         provider_label: "MLX KittenTTS",
         provider_description: "Ultra-light KittenTTS voices running through mlx-audio.",
@@ -1159,6 +1211,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_MISO_TTS_ID,
         provider_label: "MLX MisoTTS",
         provider_description: "MisoLabs MisoTTS conversational voice cloning through mlx-audio.",
@@ -1174,6 +1227,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_MISO_TTS_ID,
         provider_label: "MLX MisoTTS",
         provider_description: "MisoLabs MisoTTS conversational voice cloning through mlx-audio.",
@@ -1189,6 +1243,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::TemperatureTopP,
         provider_id: TTS_PROVIDER_MLX_ORPHEUS_ID,
         provider_label: "MLX Orpheus",
         provider_description: "Orpheus preset voices running through mlx-audio.",
@@ -1204,6 +1259,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::MlxAutoregressive,
         provider_id: TTS_PROVIDER_MLX_ZONOS2_ID,
         provider_label: "MLX ZONOS2",
         provider_description: "Zyphra ZONOS2 speech generation through mlx-audio.",
@@ -1220,6 +1276,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: false,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_BREEZE_TTS_ID,
         provider_label: "MLX Breeze TTS 2",
         provider_description: "BreezeBlue Breeze TTS 2 voice design and cloning via mlx-audio.",
@@ -1236,6 +1293,7 @@ pub const MLX_AUDIO_TTS_MODEL_DEFINITIONS: &[MlxAudioTtsModelDefinition] = &[
         supports_instruction_prompt: true,
     },
     MlxAudioTtsModelDefinition {
+        control_profile: ControlProfile::None,
         provider_id: TTS_PROVIDER_MLX_BREEZE_TTS_ID,
         provider_label: "MLX Breeze TTS 2",
         provider_description: "BreezeBlue Breeze TTS 2 voice design and cloning via mlx-audio.",

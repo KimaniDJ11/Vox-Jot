@@ -31,6 +31,7 @@ pub(super) struct WriteOutcome {
     pub reason: Option<PinFailure>,
     pub confirmed_utf16: usize,
     pub may_have_written: bool,
+    pub copied: bool,
 }
 
 impl WriteOutcome {
@@ -44,6 +45,7 @@ impl WriteOutcome {
             reason: Some(reason),
             confirmed_utf16: 0,
             may_have_written: false,
+            copied: false,
         }
     }
 }
@@ -123,6 +125,7 @@ pub(super) fn append_verified(
             reason: None,
             confirmed_utf16: confirmed,
             may_have_written: possible,
+            copied: false,
         },
         Err(reason) => WriteOutcome {
             state: if confirmed > 0 {
@@ -137,6 +140,7 @@ pub(super) fn append_verified(
             reason: Some(reason),
             confirmed_utf16: confirmed,
             may_have_written: possible,
+            copied: false,
         },
     }
 }

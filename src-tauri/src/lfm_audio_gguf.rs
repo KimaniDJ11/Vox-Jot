@@ -267,12 +267,13 @@ fn extract_runner_zip(zip_path: &Path, runner_dir: &Path) -> Result<(), String> 
             return Err("LFM Audio runner zip contains unsupported symlinks.".into());
         }
 
-        let relative_path = entry.enclosed_name().ok_or_else(|| {
-            format!(
-                "LFM Audio runner zip contains unsafe path: {}",
-                entry.name()
-            )
-        })?;
+        let entry_name = entry
+            .name()
+            .map(|name| name.into_owned())
+            .unwrap_or_else(|_| String::from_utf8_lossy(entry.name_raw()).into_owned());
+        let relative_path = entry
+            .enclosed_name()
+            .ok_or_else(|| format!("LFM Audio runner zip contains unsafe path: {}", entry_name))?;
         if relative_path.as_os_str().is_empty() {
             continue;
         }

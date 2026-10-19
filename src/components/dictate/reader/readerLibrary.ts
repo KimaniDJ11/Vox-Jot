@@ -40,6 +40,35 @@ export function readerItemFromStoredDocument(
   };
 }
 
+/**
+ * A successful native library read replaces the browser cache, including an
+ * empty list. Ignore a response that started before a later local edit.
+ */
+export function readerLibraryAfterNativeList(
+  nativeItems: readonly ReaderLibraryItem[],
+  requestedEpoch: number,
+  currentEpoch: number,
+): ReaderLibraryItem[] | null {
+  if (requestedEpoch !== currentEpoch) return null;
+  return [...nativeItems];
+}
+
+export function readerLibraryWithoutItem(
+  items: readonly ReaderLibraryItem[],
+  removed: { id: string; path: string },
+): ReaderLibraryItem[] {
+  return items.filter(
+    (existing) => existing.id !== removed.id && existing.path !== removed.path,
+  );
+}
+
+export function readerRequestIsCurrent(
+  requestGeneration: number,
+  currentGeneration: number,
+): boolean {
+  return requestGeneration === currentGeneration;
+}
+
 export function upsertReaderLibraryItem(
   items: ReaderLibraryItem[],
   item: ReaderLibraryItem,

@@ -38,7 +38,8 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { commands, type ConvoActionSuggestion } from "@/bindings";
+import { commands } from "@/bindings";
+import { useSettingsCoach } from "@/hooks/useSettingsCoach";
 import { useDictationReadiness } from "@/hooks/useDictationReadiness";
 import { useSettings, useSettingsSlice } from "@/hooks/useSettings";
 import { isMacAppStoreBuild } from "@/lib/distribution";
@@ -247,12 +248,10 @@ const GeneralHeroVisual: React.FC = () => {
 
 const SettingsCoachPanel: React.FC = () => {
   const { t } = useTranslation();
-  const [sessionId, setSessionId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [actions, setActions] = useState<ConvoActionSuggestion[]>([]);
-  const [error, setError] = useState("");
-  const [isSending, setIsSending] = useState(false);
+  const { ask, answer, actions, error, isSending } = useSettingsCoach(
+    t("convo.settingsCoach.failed"),
+  );
 
   const openSettingAction = useCallback((sectionId: string) => {
     const listenSections = new Set([
@@ -280,44 +279,8 @@ const SettingsCoachPanel: React.FC = () => {
   }, []);
 
   const askCoach = useCallback(async () => {
-    const text = question.trim();
-    if (!text || isSending) return;
-    setIsSending(true);
-    setError("");
-    try {
-      let activeSessionId = sessionId;
-      if (!activeSessionId) {
-        const prepared = await commands.convoPrepareSession(
-          "settings_coach",
-          null,
-          null,
-        );
-        if (prepared.status === "error") {
-          throw new Error(prepared.error);
-        }
-        activeSessionId = prepared.data.session_id;
-        setSessionId(activeSessionId);
-      }
-
-      const response = await commands.convoSendTextTurn(
-        activeSessionId,
-        text,
-        null,
-      );
-      if (response.status === "error") {
-        throw new Error(response.error);
-      }
-      setAnswer(response.data.assistant_text);
-      setActions(response.data.suggested_actions);
-      setQuestion("");
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("convo.settingsCoach.failed"),
-      );
-    } finally {
-      setIsSending(false);
-    }
-  }, [isSending, question, sessionId, t]);
+    if (await ask(question)) setQuestion("");
+  }, [ask, question]);
 
   return (
     <SettingsGroup
@@ -370,19 +333,17 @@ const SettingsCoachPanel: React.FC = () => {
             <p className="leading-6">{answer}</p>
             {actions.length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {actions
-                  .filter((action) => action.action_type === "open_setting")
-                  .map((action) => (
-                    <Button
-                      key={`${action.action_type}:${action.payload}`}
-                      type="button"
-                      variant="primary-soft"
-                      size="sm"
-                      onClick={() => openSettingAction(action.payload)}
-                    >
-                      {action.label}
-                    </Button>
-                  ))}
+                {actions.map((action) => (
+                  <Button
+                    key={action.section_id}
+                    type="button"
+                    variant="primary-soft"
+                    size="sm"
+                    onClick={() => openSettingAction(action.section_id)}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
               </div>
             ) : null}
           </div>

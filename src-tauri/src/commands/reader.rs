@@ -287,10 +287,17 @@ pub async fn reader_transform_text(
         .unwrap_or_default();
 
     let combined_prompt = format!("{system_prompt}\n\n{user_prompt}");
-    crate::llm_client::send_chat_completion(Some(&app), &provider, api_key, &model, combined_prompt)
-        .await
-        .map_err(|err| format!("AI request failed: {err}"))?
-        .ok_or_else(|| "The AI provider returned an empty response.".to_string())
+    crate::llm_client::send_chat_completion(
+        Some(&app),
+        &provider,
+        crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
+        api_key,
+        &model,
+        combined_prompt,
+    )
+    .await
+    .map_err(|err| format!("AI request failed: {err}"))?
+    .ok_or_else(|| "The AI provider returned an empty response.".to_string())
 }
 
 fn read_reader_document_blocking(
@@ -1234,7 +1241,10 @@ fn extract_epub_text(path: &Path) -> Result<String, String> {
         let Ok(file) = archive.by_index(index) else {
             continue;
         };
-        let name = file.name().to_string();
+        let Ok(name) = file.name() else {
+            continue;
+        };
+        let name = name.into_owned();
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm") {
             entries.push(name);

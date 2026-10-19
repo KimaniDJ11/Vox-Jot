@@ -16,14 +16,25 @@ describe("Reader native contracts", () => {
     await readReaderDocument("/docs/book.pdf");
     await removeStoredReaderDocument("book");
     const unit = { id: "unit", text: "Hello", preset_id: "voice" };
-    await synthesizeReaderUnit("book", unit, 1.25, "en");
+    const intent = {
+      window_epoch: 1,
+      request_sequence: 42,
+      interruption_epoch: 0,
+    };
+    await synthesizeReaderUnit("book", intent, unit, 1.25, "en");
     await speakReaderTextWithPreset("  Hello  ", "voice");
     expect(native.invoke.mock.calls).toEqual([
       ["read_reader_document", { sourcePath: "/docs/book.pdf" }],
       ["remove_reader_document", { id: "book" }],
       [
         "synthesize_reader_audio_unit",
-        { documentId: "book", unit, playbackRate: 1.25, language: "en" },
+        {
+          intent,
+          documentId: "book",
+          unit,
+          playbackRate: 1.25,
+          language: "en",
+        },
       ],
       [
         "tts_speak_reader",

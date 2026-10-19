@@ -2941,23 +2941,7 @@ pub(crate) fn build_tts_preset_from_legacy(
 }
 
 pub fn is_local_base_url(base_url: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
-        return false;
-    };
-    if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return false;
-    }
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    host == "localhost"
-        || host
-            .trim_matches(['[', ']'])
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
+    crate::http_transport::is_local_url(base_url)
 }
 
 pub fn post_process_provider_is_local(provider: &PostProcessProvider) -> bool {

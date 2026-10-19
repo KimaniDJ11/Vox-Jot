@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import version
 import os
 import subprocess
 import sys
@@ -73,10 +74,22 @@ class WorkerHost:
         self._workers: dict[str, WorkerProcess] = {}
         self._global_lock = threading.Lock()
 
+    def stop(self) -> None:
+        with self._global_lock:
+            workers = list(self._workers.values())
+            self._workers.clear()
+        for worker in workers:
+            self._terminate_process(worker.process)
+            if worker.process.stdin is not None:
+                worker.process.stdin.close()
+            if worker.process.stdout is not None:
+                worker.process.stdout.close()
+
     def _child_env(self) -> dict[str, str]:
         env = os.environ.copy()
-        env.pop("VIRTUAL_ENV", None)
-        env.pop("UV_ACTIVE", None)
+        for key in ("VIRTUAL_ENV", "UV_ACTIVE", "PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "__PYVENV_LAUNCHER__"):
+            env.pop(key, None)
+        env["PYTHONNOUSERSITE"] = "1"
         return env
 
     def _env_has_module(self, env_python: Path, module_name: str) -> bool:
@@ -249,10 +262,16 @@ except Exception:
         env_python = _python_path(env_dir)
         if not env_python.exists():
             subprocess.check_call(
-                [sys.executable, "-m", "venv", str(env_dir)],
+                [sys.executable, "-m", "venv", "--without-pip", str(env_dir)],
                 env=self._child_env(),
             )
-            self._pip_install(env_python, "--upgrade", "pip", "setuptools", "wheel")
+            # Bootstrap from the app's audited package installer, rather than
+            # the older ensurepip wheel embedded in the standard library.
+            subprocess.check_call(
+                [sys.executable, "-m", "pip", "--python", str(env_python), "install",
+                 f"pip=={version('pip')}", f"setuptools=={version('setuptools')}", "wheel"],
+                env=self._child_env(),
+            )
 
         if not self._provider_env_ready(spec, env_python):
             self._install_provider_runtime(spec, env_python, model_dir)

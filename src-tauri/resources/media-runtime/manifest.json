@@ -1,0 +1,69 @@
+{
+  "ffmpeg_version": "9.0.2",
+  "platforms": {
+    "macos-aarch64": {
+      "bytes": 22208264,
+      "configure": [
+        "--disable-autodetect",
+        "--disable-gpl",
+        "--disable-nonfree",
+        "--disable-network",
+        "--disable-devices",
+        "--disable-hwaccels",
+        "--disable-doc",
+        "--disable-debug",
+        "--disable-ffplay",
+        "--disable-ffprobe",
+        "--enable-static",
+        "--disable-shared",
+        "--enable-libmp3lame",
+        "--enable-zlib",
+        "--arch=aarch64",
+        "--target-os=darwin",
+        "--cc=clang",
+        "--extra-cflags=-arch arm64 -mmacosx-version-min=11.0 -I../lame-install/include",
+        "--extra-ldflags=-arch arm64 -mmacosx-version-min=11.0 -L../lame-install/lib"
+      ],
+      "path": "macos-aarch64/ffmpeg",
+      "sha256": "82df23348733c2d2b279b07252b9cc6ac5111ef2a26f2f3298d43456d2378ce8",
+      "validation": "native-pcm"
+    },
+    "macos-x64": {
+      "bytes": 25999928,
+      "configure": [
+        "--disable-autodetect",
+        "--disable-gpl",
+        "--disable-nonfree",
+        "--disable-network",
+        "--disable-devices",
+        "--disable-hwaccels",
+        "--disable-doc",
+        "--disable-debug",
+        "--disable-ffplay",
+        "--disable-ffprobe",
+        "--enable-static",
+        "--disable-shared",
+        "--enable-libmp3lame",
+        "--enable-zlib",
+        "--arch=x86_64",
+        "--target-os=darwin",
+        "--cc=clang",
+        "--extra-cflags=-arch x86_64 -mmacosx-version-min=10.15 -I../lame-install/include",
+        "--extra-ldflags=-arch x86_64 -mmacosx-version-min=10.15 -L../lame-install/lib",
+        "--enable-cross-compile"
+      ],
+      "path": "macos-x64/ffmpeg",
+      "sha256": "2af20c5dc4b09a2bc1e76347fc6e3e54ed87e9fffa6a0ad8d9f348be8a028e71",
+      "validation": "cross-built"
+    }
+  },
+  "recipe_sha256": "31c8fdb751ddcbf5fc80b8a750c90b7b58ad3c2d49124358fda855fae92f61e6",
+  "schema_version": 1,
+  "sources": {
+    "ffmpeg-9.0.2.tar.xz": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+    "ffmpeg-9.0.2.tar.xz.asc": "d617fd94ea354dadd2a8bb16243d37c44e1e9729b06b6ad58fe30bfb0fa943f2",
+    "ffmpeg-devel.asc": "397b3becedcd5a98769967ff1ff8501ddc89f8368b8f766e4701377d7dbaabe5",
+    "lame-4.0.tar.gz": "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb",
+    "zlib-1.3.2.tar.gz": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
+  }
+}

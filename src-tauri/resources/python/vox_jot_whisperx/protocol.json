@@ -1,0 +1,43 @@
+{
+  "adapter": "vox-jot-whisperx",
+  "adapter_version": "2026.10.14.2",
+  "protocol_version": 1,
+  "capabilities": [
+    "model-leases",
+    "pcm-transcription",
+    "text-policy",
+    "timed-transcription",
+    "execution-device"
+  ],
+  "models": [
+    {
+      "id": "whisper-diarization",
+      "required_files": [
+        "model.bin",
+        "config.json",
+        "tokenizer.json",
+        "vocabulary.json",
+        "preprocessor_config.json"
+      ],
+      "speaker": {
+        "model_id": "pyannote-3-1",
+        "folder": "speaker",
+        "repo_id": "pyannote/speaker-diarization-3.1"
+      }
+    }
+  ],
+  "min_pcm_samples": 1,
+  "max_pcm_samples": 115200000,
+  "assets": [
+    {
+      "path": "assets/pytorch_model.bin",
+      "sha256": "0b5b3216d60a2d32fc086b47ea8c67589aaeb26b7e07fcbe620d6d0b83e209ea",
+      "bytes": 17719103
+    },
+    {
+      "path": "assets/mel_filters.npz",
+      "sha256": "7450ae70723a5ef9d341e3cee628c7cb0177f36ce42c44b7ed2bf3325f0f6d4c",
+      "bytes": 4271
+    }
+  ]
+}

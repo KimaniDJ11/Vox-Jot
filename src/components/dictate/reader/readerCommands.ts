@@ -1,5 +1,6 @@
 import {
   type ReaderDocument,
+  type WebPlaybackIntent,
   type ReaderAudioCacheUnit,
   type ReaderAudiobookChapter,
   commands,
@@ -27,12 +28,14 @@ export async function removeStoredReaderDocument(id: string): Promise<void> {
 
 export function synthesizeReaderUnit(
   documentId: string,
+  intent: WebPlaybackIntent,
   unit: ReaderAudioCacheUnit,
   playbackRate: number,
   language: string | null,
 ) {
   return unwrapCommandResult(
     commands.synthesizeReaderAudioUnit(
+      intent,
       documentId,
       unit,
       playbackRate,

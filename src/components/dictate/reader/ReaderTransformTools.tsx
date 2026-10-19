@@ -1,3 +1,4 @@
+import { copyTextOutput } from "../../../lib/textOutput";
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -82,7 +83,7 @@ export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
   const copyResult = useCallback(async () => {
     if (!result) return;
     try {
-      await navigator.clipboard.writeText(result.text);
+      await copyTextOutput(result.text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {

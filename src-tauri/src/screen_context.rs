@@ -1454,6 +1454,8 @@ mod tests {
             backend: crate::ocr_models::OcrBackendKind::TransformersVl,
             install_dir: std::path::PathBuf::from("/tmp"),
             catalog_id: "jina-ocr-v1".into(),
+
+            lease: crate::ocr_models::ReadLease::fixture(1),
         };
         let configured = 2_000;
         assert_eq!(

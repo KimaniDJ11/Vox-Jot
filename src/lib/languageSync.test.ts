@@ -53,6 +53,7 @@ const createModel = (
   runnable: true,
   downloadable: true,
   source_label: "Built in",
+  source_url: null,
   runtime: baseRuntime,
   license_label: null,
   locale: null,

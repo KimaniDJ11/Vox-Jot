@@ -1,0 +1,10 @@
+{
+  "adapter": "vox-jot-emotion",
+  "adapter_version": "2026.10.14.1",
+  "protocol_version": 1,
+  "model_id": "emotion2vec-plus-large",
+  "labels": ["angry", "disgusted", "fearful", "happy", "neutral", "other", "sad", "surprised"],
+  "capabilities": ["model-leases", "pcm-emotion", "emotion-provenance"],
+  "min_pcm_samples": 400,
+  "max_pcm_samples": 115200000
+}

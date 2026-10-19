@@ -1,3 +1,7 @@
+import { commands } from "@/bindings";
+import { unwrapCommandResult } from "@/lib/commandResult";
+import { useAudioPlayback } from "@/hooks/useAudioPlayback";
+import { isPlaybackCancelled } from "@/lib/audioPlayback";
 import React, {
   useCallback,
   useEffect,
@@ -44,7 +48,6 @@ const allStorySoundModes: StorySoundMode[] = [
   "song",
   "composition",
 ];
-const projectSoundPreviewStartedEvent = "vox-jot:project-sound-preview-started";
 
 interface CreativeAudioModelDescriptor {
   id: string;
@@ -772,78 +775,61 @@ const ProjectSoundRow: React.FC<{
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(sound.title);
   const playbackRunIdRef = useRef(0);
-  const expectedStopRef = useRef(false);
+  const { acquire, release } = useAudioPlayback(() => {
+    playbackRunIdRef.current += 1;
+    setIsLoadingPreview(false);
+    setIsPlaying(false);
+  });
 
   useEffect(() => {
     setRenameDraft(sound.title);
   }, [isRenaming, sound.title]);
 
   useEffect(() => {
-    const stopIfDifferentSoundStarted = (event: Event) => {
-      const startedSoundId = (event as CustomEvent<string>).detail;
-      if (startedSoundId === sound.id) return;
-      expectedStopRef.current = true;
-      playbackRunIdRef.current += 1;
-      setIsLoadingPreview(false);
-      setIsPlaying(false);
-    };
-    window.addEventListener(
-      projectSoundPreviewStartedEvent,
-      stopIfDifferentSoundStarted,
-    );
+    playbackRunIdRef.current += 1;
+    release();
+    setIsLoadingPreview(false);
+    setIsPlaying(false);
     return () => {
-      window.removeEventListener(
-        projectSoundPreviewStartedEvent,
-        stopIfDifferentSoundStarted,
-      );
-    };
-  }, [sound.id]);
-
-  useEffect(() => {
-    return () => {
-      expectedStopRef.current = true;
       playbackRunIdRef.current += 1;
+      release();
     };
-  }, []);
+  }, [sound.id, sound.output_path, release]);
 
   const togglePreview = useCallback(async () => {
-    if (isLoadingPreview) return;
-    if (isPlaying) {
-      expectedStopRef.current = true;
+    if (isPlaying || isLoadingPreview) {
       playbackRunIdRef.current += 1;
+      release();
       setIsPlaying(false);
-      try {
-        await invoke("stop_story_audio");
-      } catch (error) {
-        console.error("Failed to stop project sound preview:", error);
-      }
+      setIsLoadingPreview(false);
       return;
     }
-
-    const runId = playbackRunIdRef.current + 1;
-    playbackRunIdRef.current = runId;
-    expectedStopRef.current = false;
-    window.dispatchEvent(
-      new CustomEvent(projectSoundPreviewStartedEvent, { detail: sound.id }),
-    );
+    const runId = ++playbackRunIdRef.current;
     setIsLoadingPreview(true);
     setIsPlaying(true);
     try {
+      const lease = await acquire();
+      if (playbackRunIdRef.current !== runId) return;
       setIsLoadingPreview(false);
-      await invoke("play_story_audio", { path: sound.output_path });
+      await unwrapCommandResult(
+        commands.playStoryAudio(sound.output_path, lease.id!),
+      );
     } catch (error) {
-      if (!expectedStopRef.current) {
-        console.error("Failed to preview project sound:", error);
-        toast.error(t("storyStudio.sound.toast.previewFailed"));
+      if (playbackRunIdRef.current === runId && !isPlaybackCancelled(error)) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t("storyStudio.sound.toast.previewFailed"),
+        );
       }
     } finally {
       if (playbackRunIdRef.current === runId) {
+        release();
         setIsLoadingPreview(false);
         setIsPlaying(false);
-        expectedStopRef.current = false;
       }
     }
-  }, [isLoadingPreview, isPlaying, sound.id, sound.output_path]);
+  }, [acquire, isLoadingPreview, isPlaying, release, sound.output_path, t]);
 
   const rename = useCallback(async () => {
     const nextTitle = renameDraft.trim();
@@ -862,6 +848,10 @@ const ProjectSoundRow: React.FC<{
   }, [onSoundsChanged, renameDraft, sound.id, sound.title]);
 
   const remove = useCallback(async () => {
+    playbackRunIdRef.current += 1;
+    release();
+    setIsPlaying(false);
+    setIsLoadingPreview(false);
     setIsBusy(true);
     try {
       await invoke("delete_story_audio", { id: sound.id });
@@ -874,7 +864,7 @@ const ProjectSoundRow: React.FC<{
     } finally {
       setIsBusy(false);
     }
-  }, [onSoundsChanged, sound.id]);
+  }, [onSoundsChanged, release, sound.id, t]);
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-2">

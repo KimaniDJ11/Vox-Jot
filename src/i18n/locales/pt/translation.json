@@ -1785,69 +1785,14 @@
     "speed": "Velocidade"
   },
   "convo": {
-    "title": "Conversa",
-    "selection": {
-      "label": "Seleção",
-      "title": "Seleção",
-      "emptyState": "Destaque o texto em qualquer aplicativo e inicie uma conversa sobre ele.",
-      "pastePrompt": "Ou cole o texto abaixo para discutir:",
-      "refreshSelection": "Atualizar seleção",
-      "copyLastReply": "Copiar última resposta",
-      "refreshFailed": "Não foi possível capturar uma seleção ou um snippet da área de transferência no momento.",
-      "copiedReply": "Copiei a última resposta.",
-      "starterPrompts": [
-        "Resuma o texto selecionado",
-        "Reescreva com mais clareza",
-        "Retire itens de ação"
-      ]
-    },
     "settingsCoach": {
-      "label": "Treinador de configurações",
       "title": "Treinador de configurações",
-      "emptyState": "Pergunte-me qualquer coisa sobre os recursos e configurações do Vox Jot.",
-      "openFailed": "Não foi possível abrir essa seção de configurações.",
-      "starterPrompts": [
-        "Ajude-me a reduzir a latência do ditado",
-        "Explicar a configuração de pós-processamento",
-        "Mostrar configurações relacionadas à privacidade"
-      ],
       "description": "Pergunte onde fica uma configuração do Vox Jot e vá direto para o painel recomendado.",
       "placeholder": "Como ativo o pressionar para falar?",
       "inputAriaLabel": "Perguntar ao treinador de configurações",
       "ask": "Perguntar",
       "asking": "Perguntando...",
       "failed": "O treinador de configurações falhou."
-    },
-    "filesContext": {
-      "label": "Arquivos e Contexto",
-      "title": "Arquivos e Contexto",
-      "emptyState": "Cole texto, anexe arquivos ou selecione uma pasta para discutir.",
-      "attachFiles": "Anexar arquivos",
-      "attachFolder": "Anexar pasta",
-      "pasteText": "Colar texto",
-      "cancel": "Cancelar",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "Resuma o contexto anexado",
-        "Compare os principais detalhes",
-        "Elabore uma resposta a partir deste contexto"
-      ]
-    },
-    "common": {
-      "speakReplies": "Falar respostas",
-      "resetConversation": "Redefinir conversa",
-      "typeMessage": "Digite uma mensagem...",
-      "send": "Enviar",
-      "holdToSpeak": "Segure para falar",
-      "recording": "Gravando...",
-      "thinking": "Pensando...",
-      "unavailable": "A conversa PersonaPlex requer Apple Silicon (M1 ou posterior).",
-      "helperNotRunning": "O auxiliar PersonaPlex não está em execução. Inicie o servidor de áudio na porta 8765.",
-      "helperStarting": "Iniciando o auxiliar PersonaPlex...",
-      "helperStartFailed": "Não foi possível iniciar o auxiliar de áudio PersonaPlex.",
-      "sendFailed": "O assistente não conseguiu responder a essa mensagem.",
-      "audioCaptureFailed": "Não foi possível iniciar a captura de áudio. Verifique as permissões do microfone.",
-      "audioTurnFailed": "A mudança de áudio falhou. Tente novamente ou digite."
     }
   },
   "listen": {
@@ -1917,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "Iniciando o microfone…",
       "cloneProfiles": "Clonar perfis",
       "cloneProfilesDescription": "Crie perfis de origem de clone de voz reutilizáveis e transforme qualquer perfil pronto em uma predefinição de voz salva.",
       "refresh": "Atualizar",
@@ -1958,6 +1904,7 @@
       "profiles": "Perfis"
     },
     "voiceChanger": {
+      "startingRecording": "Iniciando o microfone…",
       "title": "Trocador de voz",
       "downloadingOpenVoice": "Preparando o OpenVoice para alteração de voz offline.",
       "preparing": "Preparando trocador de voz offline.",
@@ -2060,6 +2007,8 @@
       "tunedVoice": "Ajustada",
       "unavailableVoiceModel": "Modelo indisponível",
       "loadingVoices": "Carregando vozes disponíveis...",
+      "voiceLoadFailed": "Algumas vozes não puderam ser carregadas.",
+      "retryVoiceLoad": "Tentar novamente",
       "noVoiceSearchResults": "Nenhuma predefinição de voz instalada corresponde a esses filtros.",
       "tuning": "Ajuste",
       "saveTunedVoice": "Salvar voz ajustada",
@@ -2452,7 +2401,8 @@
         "playbackFailed": "Falha na reprodução do leitor.",
         "copyFailed": "Não foi possível copiar o texto do documento.",
         "audioPrepareFailed": "Nao foi possivel preparar o audio do leitor.",
-        "audioExportFailed": "Nao foi possivel exportar o audio do leitor."
+        "audioExportFailed": "Nao foi possivel exportar o audio do leitor.",
+        "removeFailed": "Nao foi possivel remover o documento."
       },
       "title": "Leitor",
       "description": "Importe documentos, ouca-os em voz alta e mantenha uma biblioteca local de leitura.",
@@ -2655,7 +2605,8 @@
       "empty": "Nenhum mecanismo OCR corresponde aos filtros atuais.",
       "download": {
         "preparing": "Preparando download…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "A importar os ficheiros do modelo..."
       }
     },
     "tts": {
@@ -2687,7 +2638,8 @@
       "failed": "Falha no download",
       "retry": "Tentar novamente",
       "dismiss": "Dispensar",
-      "cancel": "Cancelar download"
+      "cancel": "Cancelar download",
+      "cancelling": "A cancelar a transferência..."
     },
     "creativeAudio": {
       "title": "Áudio criativo",

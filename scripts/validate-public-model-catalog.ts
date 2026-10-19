@@ -108,11 +108,33 @@ async function assertManagedSpeechRuntimeIsPublic() {
     fail("Could not resolve DEFAULT_TTS_ASSET_BASE_URL.");
     return;
   }
-  const runtimeUrl = `${baseUrl.replace(/\/$/, "")}/speech-runtime-macos-aarch64.tar.gz`;
-  if (!(await headOk(runtimeUrl))) {
-    fail(
-      `Managed macOS speech runtime is not anonymously reachable: ${runtimeUrl}`,
-    );
+  const protocol = JSON.parse(
+    readFileSync("speech-runtime/protocol.json", "utf8"),
+  );
+  if (typeof protocol.adapter_version !== "string") {
+    fail("The managed Speech protocol is missing its artifact version.");
+    return;
+  }
+  const index: Record<
+    string,
+    { archive_name: string; adapter_version: string }
+  > = JSON.parse(
+    readFileSync(
+      "src-tauri/resources/tts-runtime/speech-runtime-index.json",
+      "utf8",
+    ),
+  );
+  for (const [platform, artifact] of Object.entries(index)) {
+    if (artifact.adapter_version !== protocol.adapter_version) {
+      fail(`The ${platform} Speech runtime index is stale.`);
+      continue;
+    }
+    const runtimeUrl = `${baseUrl.replace(/\/$/, "")}/${artifact.archive_name}`;
+    if (!(await headOk(runtimeUrl))) {
+      fail(
+        `Managed ${platform} speech runtime is not anonymously reachable: ${runtimeUrl}`,
+      );
+    }
   }
 }
 

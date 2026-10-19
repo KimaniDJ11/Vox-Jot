@@ -31,6 +31,63 @@ pub struct LocalGgufModel {
     pub relative_path: PathBuf,
     pub storage_location: ModelStorageLocation,
     pub file_size_bytes: u64,
+    file_identity: FileIdentity,
+}
+
+/// Taken from metadata the existing path lookup already reads. An atomic
+/// replacement must not reuse a warm server merely because its pathname matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileIdentity {
+    bytes: u64,
+    #[cfg(not(unix))]
+    modified: Option<std::time::SystemTime>,
+    #[cfg(not(unix))]
+    created: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(unix)]
+    modified_seconds: i64,
+    #[cfg(unix)]
+    modified_nanos: i64,
+}
+
+impl FileIdentity {
+    fn from_metadata(metadata: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            bytes: metadata.len(),
+            #[cfg(not(unix))]
+            modified: metadata.modified().ok(),
+            #[cfg(not(unix))]
+            created: metadata.created().ok(),
+            #[cfg(unix)]
+            device: metadata.dev(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+            #[cfg(unix)]
+            modified_seconds: metadata.mtime(),
+            #[cfg(unix)]
+            modified_nanos: metadata.mtime_nsec(),
+        }
+    }
+}
+
+struct ResolvedGguf {
+    path: PathBuf,
+    identity: FileIdentity,
+}
+
+impl ResolvedGguf {
+    fn inspect(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        (metadata.is_file() && metadata.len() > 0).then(|| Self {
+            path: path.to_path_buf(),
+            identity: FileIdentity::from_metadata(&metadata),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -42,24 +99,16 @@ pub struct LocalServerEndpoint {
 #[derive(Debug, Clone, Copy)]
 struct RuntimeBundle {
     platform_id: &'static str,
-    archive_name: &'static str,
     url: &'static str,
     sha256: &'static str,
     size: u64,
-    archive_kind: ArchiveKind,
-}
-
-#[derive(Debug, Clone, Copy)]
-#[allow(dead_code)]
-enum ArchiveKind {
-    TarGz,
-    Zip,
 }
 
 #[derive(Default)]
 struct RuntimeProcess {
     child: Option<Child>,
     model_path: Option<PathBuf>,
+    model_identity: Option<FileIdentity>,
     port: Option<u16>,
 }
 
@@ -74,61 +123,49 @@ fn runtime_bundle() -> Option<RuntimeBundle> {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     return Some(RuntimeBundle {
         platform_id: "macos-arm64",
-        archive_name: "llama-b10516-bin-macos-arm64.tar.gz",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b10516/llama-b10516-bin-macos-arm64.tar.gz",
         sha256: "ee3324327d621026ae80c24031670e65fa62a0b23a3a027dbe2f65f240affd30",
         size: 11_089_823,
-        archive_kind: ArchiveKind::TarGz,
     });
 
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     return Some(RuntimeBundle {
         platform_id: "macos-x64",
-        archive_name: "llama-b10516-bin-macos-x64.tar.gz",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b10516/llama-b10516-bin-macos-x64.tar.gz",
         sha256: "b7adecf7bd2cde577ddabee8357a72409165d8104f43b4acee9f1b98cc9c447a",
         size: 11_395_897,
-        archive_kind: ArchiveKind::TarGz,
     });
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     return Some(RuntimeBundle {
         platform_id: "linux-arm64",
-        archive_name: "llama-b10516-bin-ubuntu-arm64.tar.gz",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b10516/llama-b10516-bin-ubuntu-arm64.tar.gz",
         sha256: "e7491dca79c9799fc3ae169675a79f5777d3027e31ffb08ae679e5e0a7ae3c97",
         size: 13_529_264,
-        archive_kind: ArchiveKind::TarGz,
     });
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     return Some(RuntimeBundle {
         platform_id: "linux-x64",
-        archive_name: "llama-b10516-bin-ubuntu-x64.tar.gz",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b10516/llama-b10516-bin-ubuntu-x64.tar.gz",
         sha256: "f263a91280471b4c33c4999d7c76259c0f3a0a53a0b3e692b2c0b84380137a35",
         size: 16_667_775,
-        archive_kind: ArchiveKind::TarGz,
     });
 
     #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
     return Some(RuntimeBundle {
         platform_id: "windows-arm64",
-        archive_name: "llama-b10516-bin-win-cpu-arm64.zip",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b10516/llama-b10516-bin-win-cpu-arm64.zip",
         sha256: "4b136692ab17009722e350d5bb8e5905f9af6bcd43d2897f0655186a9cc65db6",
         size: 12_256_210,
-        archive_kind: ArchiveKind::Zip,
     });
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     return Some(RuntimeBundle {
         platform_id: "windows-x64",
-        archive_name: "llama-b10516-bin-win-cpu-x64.zip",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b10516/llama-b10516-bin-win-cpu-x64.zip",
         sha256: "fbbbc55e0eb2e1b07f9dcb9488616c98ed47d9003b90e15e7c8c7812c4307cd3",
         size: 18_506_923,
-        archive_kind: ArchiveKind::Zip,
     });
 
     #[allow(unreachable_code)]
@@ -160,7 +197,7 @@ fn model_roots(app: &AppHandle) -> Result<Vec<(PathBuf, ModelStorageLocation)>, 
     if let Some(external) = external_model_storage::cached_external_root() {
         let external = external.join("llm");
         if !roots.iter().any(|(root, _)| root == &external) {
-            roots.push((external, ModelStorageLocation::External));
+            roots.insert(0, (external, ModelStorageLocation::External));
         }
     }
     Ok(roots)
@@ -236,6 +273,7 @@ fn collect_gguf_files(root: &Path, path: &Path, depth: usize, out: &mut Vec<Path
                 .extension()
                 .and_then(|extension| extension.to_str())
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("gguf"))
+            && crate::refine_models::gguf::is_entry(&child.to_string_lossy())
             && child.starts_with(root)
         {
             out.push(child);
@@ -244,55 +282,67 @@ fn collect_gguf_files(root: &Path, path: &Path, depth: usize, out: &mut Vec<Path
 }
 
 pub fn discover_models(app: &AppHandle) -> Result<Vec<LocalGgufModel>, String> {
-    let mut models = Vec::new();
-    let mut seen_ids = HashSet::new();
-    let mut next_cache = HashMap::new();
-
-    for (root, storage_location) in model_roots(app)? {
-        if !root.is_dir() {
-            continue;
-        }
-        let mut files = Vec::new();
-        collect_gguf_files(&root, &root, 0, &mut files);
-        files.sort();
-        for path in files {
-            let Ok(metadata) = fs::metadata(&path) else {
-                continue;
-            };
-            if metadata.len() == 0 {
-                continue;
-            }
-            let Ok(relative_path) = path.strip_prefix(&root).map(Path::to_path_buf) else {
-                continue;
-            };
-            let known_id = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(crate::refine_models::runtime_model_id_for_hf_file_name)
-                .map(str::to_string);
-            let Some(runtime_model_id) = known_id.or_else(|| safe_relative_id(&relative_path))
-            else {
-                continue;
-            };
-            if !seen_ids.insert(runtime_model_id.clone()) {
-                continue;
-            }
-            next_cache.insert(runtime_model_id.clone(), path.clone());
-            models.push(LocalGgufModel {
-                runtime_model_id,
-                title: title_from_path(&path),
-                path,
-                relative_path,
-                storage_location,
-                file_size_bytes: metadata.len(),
-            });
-        }
-    }
-
+    let models = discover_from_roots(model_roots(app)?);
+    let next_cache = models
+        .iter()
+        .map(|m| (m.runtime_model_id.clone(), m.path.clone()))
+        .collect();
     *MODEL_PATHS
         .write()
         .unwrap_or_else(|error| error.into_inner()) = next_cache;
     Ok(models)
+}
+
+fn discover_from_roots(roots: Vec<(PathBuf, ModelStorageLocation)>) -> Vec<LocalGgufModel> {
+    let mut candidates = Vec::new();
+    for (priority, (root, location)) in roots.into_iter().enumerate() {
+        let mut files = Vec::new();
+        collect_gguf_files(&root, &root, 0, &mut files);
+        for path in files {
+            let managed = path
+                .strip_prefix(&root)
+                .is_ok_and(crate::refine_models::gguf::is_managed_path);
+            candidates.push((!managed, priority, root.clone(), path, location));
+        }
+    }
+    // The app's verified install namespace wins over discovered user-provided
+    // copies of the same known canonical model, including a prior local copy
+    // when the configured download store is external. No source tree is deleted.
+    candidates.sort_by(|a, b| (&a.0, &a.1, &a.3).cmp(&(&b.0, &b.1, &b.3)));
+    let mut models = Vec::new();
+    let mut seen_ids = HashSet::new();
+    for (_, _, root, path, storage_location) in candidates {
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        if metadata.len() == 0 {
+            continue;
+        }
+        let Ok(relative_path) = path.strip_prefix(&root).map(Path::to_path_buf) else {
+            continue;
+        };
+        let known_id = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(crate::refine_models::runtime_model_id_for_hf_file_name)
+            .map(str::to_string);
+        let Some(runtime_model_id) = known_id.or_else(|| safe_relative_id(&relative_path)) else {
+            continue;
+        };
+        if !seen_ids.insert(runtime_model_id.clone()) {
+            continue;
+        }
+        models.push(LocalGgufModel {
+            runtime_model_id,
+            title: title_from_path(&path),
+            path,
+            relative_path,
+            storage_location,
+            file_size_bytes: metadata.len(),
+            file_identity: FileIdentity::from_metadata(&metadata),
+        });
+    }
+    models
 }
 
 pub fn remember_model_path(model_id: &str, path: PathBuf) {
@@ -321,12 +371,15 @@ pub fn runtime_model_id_for_path(app: &AppHandle, path: &Path) -> Result<String,
 }
 
 pub fn resolve_model_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
+    resolve_model(app, model_id).map(|model| model.path)
+}
+
+fn resolve_model(app: &AppHandle, model_id: &str) -> Result<ResolvedGguf, String> {
     if let Some(cached) = MODEL_PATHS
         .read()
         .unwrap_or_else(|error| error.into_inner())
         .get(model_id)
-        .filter(|path| path.is_file())
-        .cloned()
+        .and_then(|path| ResolvedGguf::inspect(path))
     {
         return Ok(cached);
     }
@@ -334,9 +387,9 @@ pub fn resolve_model_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, St
     if let Some(relative) = relative_path_from_id(model_id) {
         for (root, _) in model_roots(app)? {
             let candidate = root.join(&relative);
-            if candidate.is_file() && fs::metadata(&candidate).is_ok_and(|meta| meta.len() > 0) {
+            if let Some(model) = ResolvedGguf::inspect(&candidate) {
                 remember_model_path(model_id, candidate.clone());
-                return Ok(candidate);
+                return Ok(model);
             }
         }
     }
@@ -345,7 +398,10 @@ pub fn resolve_model_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, St
     models
         .into_iter()
         .find(|model| model.runtime_model_id == model_id)
-        .map(|model| model.path)
+        .map(|model| ResolvedGguf {
+            path: model.path,
+            identity: model.file_identity,
+        })
         .ok_or_else(|| {
             format!(
                 "Local GGUF model '{model_id}' is unavailable. Reconnect its external drive or choose another refine model."
@@ -410,64 +466,11 @@ pub fn runtime_running() -> bool {
         Ok(Some(_)) | Err(_) => {
             process.child = None;
             process.model_path = None;
+            process.model_identity = None;
             process.port = None;
             false
         }
     }
-}
-
-fn extract_zip(archive_path: &Path, destination: &Path) -> Result<(), String> {
-    let file = fs::File::open(archive_path)
-        .map_err(|error| format!("Failed to open llama.cpp archive: {error}"))?;
-    let mut archive = zip::ZipArchive::new(file)
-        .map_err(|error| format!("Failed to read llama.cpp archive: {error}"))?;
-    for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|error| format!("Failed to read llama.cpp archive entry: {error}"))?;
-        let Some(relative) = entry.enclosed_name() else {
-            return Err("The llama.cpp archive contained an unsafe path.".to_string());
-        };
-        let output = destination.join(relative);
-        if entry.is_dir() {
-            fs::create_dir_all(&output)
-                .map_err(|error| format!("Failed to create runtime directory: {error}"))?;
-            continue;
-        }
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("Failed to create runtime directory: {error}"))?;
-        }
-        let mut output_file = fs::File::create(&output)
-            .map_err(|error| format!("Failed to create runtime file: {error}"))?;
-        std::io::copy(&mut entry, &mut output_file)
-            .map_err(|error| format!("Failed to extract runtime file: {error}"))?;
-    }
-    Ok(())
-}
-
-fn extract_tar_gz(archive_path: &Path, destination: &Path) -> Result<(), String> {
-    let file = fs::File::open(archive_path)
-        .map_err(|error| format!("Failed to open llama.cpp archive: {error}"))?;
-    let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
-    archive
-        .unpack(destination)
-        .map_err(|error| format!("Failed to extract llama.cpp runtime: {error}"))
-}
-
-fn make_executable(path: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(path)
-            .map_err(|error| format!("Failed to inspect runtime permissions: {error}"))?
-            .permissions();
-        permissions.set_mode(permissions.mode() | 0o755);
-        fs::set_permissions(path, permissions)
-            .map_err(|error| format!("Failed to make llama-server executable: {error}"))?;
-    }
-    Ok(())
 }
 
 pub async fn ensure_runtime_installed(
@@ -475,7 +478,8 @@ pub async fn ensure_runtime_installed(
     progress_model_id: &str,
     cancel_flag: Arc<AtomicBool>,
 ) -> Result<PathBuf, String> {
-    let _install_guard = INSTALL_LOCK.lock().await;
+    let _install_guard =
+        crate::artifact_download::cancellable(Some(&cancel_flag), INSTALL_LOCK.lock()).await?;
     if let Some((binary, _)) = runtime_executable(app) {
         return Ok(binary);
     }
@@ -483,86 +487,60 @@ pub async fn ensure_runtime_installed(
         "Vox Jot Local does not yet have a llama.cpp runtime for this platform.".to_string()
     })?;
     let base = runtime_base_dir(app, true)?;
-    let downloads = base.join(".downloads");
-    tokio::fs::create_dir_all(&downloads)
-        .await
-        .map_err(|error| format!("Failed to create the local LLM runtime folder: {error}"))?;
-    let archive_path = downloads.join(bundle.archive_name);
-    let partial_path = downloads.join(format!("{}.partial", bundle.archive_name));
+    // Cache outside the activated generation, keyed by the immutable digest.
+    let downloads = base
+        .parent()
+        .ok_or("Invalid runtime parent.")?
+        .join(".downloads");
     let progress_app = app.clone();
     let event_model_id = progress_model_id.to_string();
-    let progress = Arc::new(
-        move |progress: crate::artifact_download::ArtifactProgress| {
-            crate::artifact_download::emit_artifact_progress(&progress_app, progress.clone());
-            let _ = progress_app.emit(
-            "refine-download-progress",
-            serde_json::json!({
-                "model_id": event_model_id,
-                "downloaded": progress.downloaded_bytes,
-                "total": progress.total_bytes,
-                "percentage": progress.percentage,
-                "stage": if progress.phase == "complete" { "installing_runtime" } else { "downloading_runtime" },
-            }),
-        );
+    let progress = Arc::new(move |p: crate::artifact_download::ArtifactProgress| {
+        crate::artifact_download::emit_artifact_progress(&progress_app, p.clone());
+        let _ = progress_app.emit("refine-download-progress", serde_json::json!({
+            "model_id": event_model_id, "downloaded": p.downloaded_bytes, "total": p.total_bytes,
+            "percentage": p.percentage, "stage": if p.phase == "downloading" { "downloading_runtime" } else { "installing_runtime" },
+        }));
+    });
+    install_runtime_bundle(&base, &downloads, bundle, cancel_flag, Some(progress)).await?;
+    find_runtime_executable_in(&base).ok_or("Installed llama.cpp runtime has no executable.".into())
+}
+
+async fn install_runtime_bundle(
+    target: &Path,
+    downloads: &Path,
+    bundle: RuntimeBundle,
+    cancel: Arc<AtomicBool>,
+    progress: Option<crate::artifact_download::ProgressCallback>,
+) -> Result<(), String> {
+    crate::artifact_download::archive::install(
+        crate::artifact_download::archive::ArchiveInstall {
+            domain: "refine-runtime".into(),
+            id: format!("llama.cpp-{RUNTIME_VERSION}-{}", bundle.platform_id),
+            target: target.to_path_buf(),
+            downloads: downloads.to_path_buf(),
+            source: crate::artifact_install::VerifiedSource::new(
+                bundle.url.into(),
+                bundle.sha256.into(),
+                bundle.size,
+            )?,
+            checksum: None,
+            local_archive: None,
+            token: None,
+            cancel: Some(cancel),
+            progress,
+            contents: crate::artifact_download::archive::Contents::RelocatableRuntime,
         },
-    );
-    crate::artifact_download::download_file(crate::artifact_download::FileDownloadOptions {
-        domain: "refine-runtime".to_string(),
-        artifact_id: format!("llama.cpp-{RUNTIME_VERSION}-{}", bundle.platform_id),
-        url: bundle.url.to_string(),
-        partial_path,
-        final_path: archive_path.clone(),
-        expected_sha256: Some(bundle.sha256.to_string()),
-        expected_size: Some(bundle.size),
-        bearer_token: None,
-        cancel_flag: Some(cancel_flag.clone()),
-        progress: Some(progress),
-    })
-    .await?;
-    if cancel_flag.load(Ordering::Relaxed) {
-        return Err(crate::artifact_download::DOWNLOAD_CANCELLED_MESSAGE.to_string());
-    }
-
-    let extraction_root = base.join(format!(".extracting-{}", uuid::Uuid::new_v4()));
-    let archive_kind = bundle.archive_kind;
-    let archive_for_task = archive_path.clone();
-    let extraction_for_task = extraction_root.clone();
-    tokio::task::spawn_blocking(move || {
-        fs::create_dir_all(&extraction_for_task)
-            .map_err(|error| format!("Failed to create runtime extraction folder: {error}"))?;
-        match archive_kind {
-            ArchiveKind::TarGz => extract_tar_gz(&archive_for_task, &extraction_for_task),
-            ArchiveKind::Zip => extract_zip(&archive_for_task, &extraction_for_task),
-        }
-    })
-    .await
-    .map_err(|error| format!("llama.cpp extraction task failed: {error}"))??;
-
-    let extracted_binary = find_runtime_executable_in(&extraction_root)
-        .ok_or_else(|| "The llama.cpp archive did not contain llama-server.".to_string())?;
-    let extracted_root = extracted_binary
-        .parent()
-        .ok_or_else(|| "The llama.cpp runtime layout is invalid.".to_string())?;
-    let final_root = base.join(format!("llama-{RUNTIME_VERSION}"));
-    if final_root.exists() {
-        fs::remove_dir_all(&final_root)
-            .map_err(|error| format!("Failed to replace the incomplete runtime: {error}"))?;
-    }
-    fs::rename(extracted_root, &final_root)
-        .map_err(|error| format!("Failed to finish installing llama.cpp: {error}"))?;
-    let _ = fs::remove_dir_all(&extraction_root);
-    let _ = fs::remove_file(&archive_path);
-    let binary = final_root.join(runtime_executable_name());
-    make_executable(&binary)?;
-    fs::write(
-        final_root.join("vox-jot-runtime.json"),
-        format!(
-            "{{\"runtime\":\"llama.cpp\",\"version\":\"{RUNTIME_VERSION}\",\"platform\":\"{}\",\"sha256\":\"{}\"}}\n",
-            bundle.platform_id, bundle.sha256
-        ),
+        |stage| {
+            let binary = find_runtime_executable_in(stage)
+                .ok_or("The llama.cpp archive did not contain llama-server.")?;
+            if !binary.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+                return Err("The llama.cpp runtime executable is empty.".into());
+            }
+            crate::artifact_install::prepare_executable(stage, &binary)
+        },
     )
-    .map_err(|error| format!("Failed to write the runtime receipt: {error}"))?;
-    Ok(binary)
+    .await
+    .map(|_| ())
 }
 
 fn stop_process_locked(process: &mut RuntimeProcess) {
@@ -571,6 +549,7 @@ fn stop_process_locked(process: &mut RuntimeProcess) {
         let _ = child.wait();
     }
     process.model_path = None;
+    process.model_identity = None;
     process.port = None;
 }
 
@@ -636,23 +615,33 @@ fn spawn_server(binary: &Path, model_path: &Path, port: u16) -> Result<Child, St
 }
 
 async fn server_healthy(port: u16) -> bool {
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-    {
-        Ok(client) => client,
+    let endpoint = match crate::http_transport::Endpoint::parse(
+        &format!("http://127.0.0.1:{port}/health"),
+        crate::http_transport::Access::LocalOnly,
+    ) {
+        Ok(endpoint) => endpoint,
         Err(_) => return false,
     };
-    client
-        .get(format!("http://127.0.0.1:{port}/health"))
+    let request = match endpoint.get() {
+        Ok(request) => request,
+        Err(_) => return false,
+    };
+    request
+        .timeout(Duration::from_secs(2))
         .send()
         .await
         .is_ok_and(|response| response.status().is_success())
 }
 
-fn process_matches_and_running(model_path: &Path) -> Option<u16> {
+fn process_matches_and_running(model: &ResolvedGguf) -> Option<u16> {
     let mut process = PROCESS.lock().unwrap_or_else(|error| error.into_inner());
-    if process.model_path.as_deref() != Some(model_path) {
+    matching_running_port(&mut process, model)
+}
+
+fn matching_running_port(process: &mut RuntimeProcess, model: &ResolvedGguf) -> Option<u16> {
+    if process.model_path.as_deref() != Some(&model.path)
+        || process.model_identity != Some(model.identity)
+    {
         return None;
     }
     let running = process
@@ -662,7 +651,7 @@ fn process_matches_and_running(model_path: &Path) -> Option<u16> {
     if running {
         process.port
     } else {
-        stop_process_locked(&mut process);
+        stop_process_locked(process);
         None
     }
 }
@@ -681,8 +670,8 @@ fn schedule_idle_shutdown() {
 
 pub async fn ensure_server(app: &AppHandle, model_id: &str) -> Result<LocalServerEndpoint, String> {
     let _start_guard = START_LOCK.lock().await;
-    let model_path = resolve_model_path(app, model_id)?;
-    if let Some(port) = process_matches_and_running(&model_path) {
+    let model = resolve_model(app, model_id)?;
+    if let Some(port) = process_matches_and_running(&model) {
         if server_healthy(port).await {
             schedule_idle_shutdown();
             return Ok(LocalServerEndpoint {
@@ -692,6 +681,7 @@ pub async fn ensure_server(app: &AppHandle, model_id: &str) -> Result<LocalServe
         }
     }
 
+    let model_path = model.path;
     let binary = runtime_executable(app)
         .map(|(path, _)| path)
         .ok_or_else(|| "Set up the Vox Jot Local runtime before using this model.".to_string())?;
@@ -701,6 +691,7 @@ pub async fn ensure_server(app: &AppHandle, model_id: &str) -> Result<LocalServe
         stop_process_locked(&mut process);
         process.child = Some(spawn_server(&binary, &model_path, port)?);
         process.model_path = Some(model_path.clone());
+        process.model_identity = Some(model.identity);
         process.port = Some(port);
     }
 
@@ -787,6 +778,287 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cached_file_identity_changes_after_atomic_same_path_same_size_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("model.gguf");
+        let stage = root.path().join("replacement.gguf");
+        fs::write(&path, "model content").unwrap();
+        fs::write(&stage, "model content").unwrap();
+        let prior = ResolvedGguf::inspect(&path).unwrap();
+        let same = ResolvedGguf::inspect(&path).unwrap();
+        assert_eq!(prior.identity, same.identity);
+        // Windows rename does not replace an existing file; the real directory
+        // transaction uses its platform activation primitive instead.
+        fs::remove_file(&path).unwrap();
+        fs::rename(stage, &path).unwrap();
+        let replacement = ResolvedGguf::inspect(&path).unwrap();
+        assert_eq!(prior.path, replacement.path);
+        assert_eq!(prior.identity.bytes, replacement.identity.bytes);
+        assert_ne!(prior.identity, replacement.identity);
+    }
+
+    #[test]
+    fn cached_file_identity_rejects_empty_missing_and_directory_paths() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(ResolvedGguf::inspect(root.path()).is_none());
+        let path = root.path().join("model.gguf");
+        assert!(ResolvedGguf::inspect(&path).is_none());
+        fs::write(&path, "").unwrap();
+        assert!(ResolvedGguf::inspect(&path).is_none());
+    }
+
+    #[test]
+    fn managed_installation_wins_over_discovered_legacy_copy_and_respects_root_preference() {
+        let fixture = tempfile::tempdir().unwrap();
+        let local = fixture.path().join("local");
+        let external = fixture.path().join("external");
+        let filename = "Qwen3.5-4B-Q4_K_M.gguf";
+        let old = local.join("a-user-import");
+        let managed = external
+            .join(crate::refine_models::gguf::INSTALL_DIRECTORY)
+            .join("a".repeat(64));
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&managed).unwrap();
+        fs::write(old.join(filename), "old model").unwrap();
+        fs::write(managed.join(filename), "verified model").unwrap();
+        let models = discover_from_roots(vec![
+            (local.clone(), ModelStorageLocation::Local),
+            (external.clone(), ModelStorageLocation::External),
+        ]);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].path, managed.join(filename));
+        assert!(
+            old.join(filename).exists(),
+            "a discovered source must never be deleted"
+        );
+        let local_managed = local
+            .join(crate::refine_models::gguf::INSTALL_DIRECTORY)
+            .join("a".repeat(64));
+        fs::create_dir_all(&local_managed).unwrap();
+        fs::write(local_managed.join(filename), "prior managed model").unwrap();
+        let models = discover_from_roots(vec![
+            (external, ModelStorageLocation::External),
+            (local, ModelStorageLocation::Local),
+        ]);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].path, managed.join(filename));
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    #[ignore = "downloads a 105 MB publisher GGUF and the pinned runtime into disposable fixtures, then executes actual local chat inference; no app/model-store mutation or ranking"]
+    async fn verified_gguf_installation_loads_and_returns_real_chat_text() {
+        struct FixtureProcess(RuntimeProcess);
+        impl Drop for FixtureProcess {
+            fn drop(&mut self) {
+                stop_process_locked(&mut self.0);
+            }
+        }
+        fn probes(path: &Path, count: usize) -> (Vec<u64>, Vec<u64>) {
+            let mut old = Vec::with_capacity(count);
+            let mut new = Vec::with_capacity(count);
+            for _ in 0..count {
+                let start = std::time::Instant::now();
+                // Match the former cached lookup, including its returned path
+                // allocation; both probes perform exactly one metadata read.
+                assert!(std::hint::black_box(path.is_file().then(|| path.to_path_buf())).is_some());
+                old.push(start.elapsed().as_nanos() as u64);
+                let start = std::time::Instant::now();
+                assert!(ResolvedGguf::inspect(path).is_some());
+                new.push(start.elapsed().as_nanos() as u64);
+            }
+            old.sort_unstable();
+            new.sort_unstable();
+            (old, new)
+        }
+        let root = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        let model_store = root.path().join("llm");
+        let target =
+            crate::refine_models::gguf::install_directory(&model_store, "diagnostic-smollm2-135m")
+                .unwrap();
+        let cached = root.path().join("cached.gguf");
+        fs::write(&cached, "cached model metadata probe").unwrap();
+        let (idle_old, idle_new) = probes(&cached, 10_000);
+        let sampler = Arc::new(Mutex::new(None));
+        let event_sampler = sampler.clone();
+        let callback = Arc::new(move |p: crate::artifact_download::ArtifactProgress| {
+            if p.phase == "downloading" {
+                let mut sampler = event_sampler.lock().unwrap();
+                if sampler.is_none() {
+                    let path = cached.clone();
+                    *sampler = Some(std::thread::spawn(move || probes(&path, 20_000)));
+                }
+            }
+        });
+        let path = crate::refine_models::gguf::install(
+            &target,
+            "diagnostic-smollm2-135m",
+            "bartowski/SmolLM2-135M-Instruct-GGUF",
+            Some("SmolLM2-135M-Instruct-Q4_K_M.gguf"),
+            Arc::new(AtomicBool::new(false)),
+            Some(callback),
+        )
+        .await
+        .unwrap();
+        let (busy_old, busy_new) = sampler.lock().unwrap().take().unwrap().join().unwrap();
+        eprintln!("gguf_cached_metadata_probe_us idle_old_p50={:.3} idle_old_p95={:.3} idle_new_p50={:.3} idle_new_p95={:.3} idle_pairs={} busy_old_p50={:.3} busy_old_p95={:.3} busy_new_p50={:.3} busy_new_p95={:.3} busy_pairs={}",
+            idle_old[idle_old.len()/2] as f64/1000.0, idle_old[idle_old.len()*95/100] as f64/1000.0,
+            idle_new[idle_new.len()/2] as f64/1000.0, idle_new[idle_new.len()*95/100] as f64/1000.0, idle_new.len(),
+            busy_old[busy_old.len()/2] as f64/1000.0, busy_old[busy_old.len()*95/100] as f64/1000.0,
+            busy_new[busy_new.len()/2] as f64/1000.0, busy_new[busy_new.len()*95/100] as f64/1000.0, busy_new.len());
+        let receipt = crate::artifact_install::read_receipt(&target).unwrap();
+        assert_eq!(receipt.files, 1);
+        let discovered = discover_from_roots(vec![(model_store, ModelStorageLocation::Local)]);
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].path, path);
+        let prepared_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let runtime = root.path().join("runtime");
+        install_runtime_bundle(
+            &runtime,
+            &root.path().join("downloads"),
+            runtime_bundle().unwrap(),
+            Arc::new(AtomicBool::new(false)),
+            None,
+        )
+        .await
+        .unwrap();
+        let binary = find_runtime_executable_in(&runtime).unwrap();
+        let port = allocate_loopback_port().unwrap();
+        let resolved = ResolvedGguf::inspect(&path).unwrap();
+        let mut process = FixtureProcess(RuntimeProcess {
+            child: Some(spawn_server(&binary, &path, port).unwrap()),
+            model_path: Some(path.clone()),
+            model_identity: Some(resolved.identity),
+            port: Some(port),
+        });
+        assert_eq!(matching_running_port(&mut process.0, &resolved), Some(port));
+        let loading = std::time::Instant::now();
+        while !server_healthy(port).await {
+            assert!(
+                process
+                    .0
+                    .child
+                    .as_mut()
+                    .unwrap()
+                    .try_wait()
+                    .unwrap()
+                    .is_none(),
+                "{}",
+                fs::read_to_string(binary.parent().unwrap().join("logs/llama-server.log"))
+                    .unwrap_or_default()
+            );
+            assert!(
+                loading.elapsed() < Duration::from_secs(60),
+                "model startup timed out"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let load_ms = loading.elapsed().as_secs_f64() * 1000.0;
+        let endpoint = crate::http_transport::Endpoint::parse(
+            &format!("http://127.0.0.1:{port}"),
+            crate::http_transport::Access::LocalOnly,
+        )
+        .unwrap();
+        let inferred = std::time::Instant::now();
+        let response: serde_json::Value = endpoint
+            .request(
+                reqwest::Method::POST,
+                endpoint.operation("v1/chat/completions").unwrap(),
+            )
+            .unwrap()
+            .timeout(Duration::from_secs(30))
+            .json(&serde_json::json!({ "model": SERVER_ALIAS, "messages": [
+                {"role":"user","content":"Reply with exactly the word READY."}
+            ], "max_tokens": 12, "temperature": 0, "stream": false }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let text = response["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap();
+        assert!(!text.trim().is_empty());
+        eprintln!("gguf_preparation_ms={prepared_ms:.3} model_load_ms={load_ms:.3} chat_ms={:.3} files={} bytes={} source={} text={text:?}",
+            inferred.elapsed().as_secs_f64()*1000.0, receipt.files, receipt.bytes, receipt.sources[0].url);
+        // A byte-identical atomically replaced generation still has a new file
+        // identity. The existing warm process must never stand in for it.
+        let tx = crate::artifact_install::DirectoryInstall::begin(
+            &target,
+            "diagnostic-smollm2-135m",
+            None,
+        )
+        .unwrap();
+        let relative = path.strip_prefix(&target).unwrap();
+        fs::copy(&path, tx.stage().join(relative)).unwrap();
+        let source = receipt.sources[0].clone();
+        let relative_copy = relative.to_path_buf();
+        tx.activate(receipt.sources.clone(), move |stage| {
+            crate::artifact_install::verify_file(&stage.join(relative_copy), &source, None)
+        })
+        .unwrap();
+        let replacement = ResolvedGguf::inspect(&path).unwrap();
+        assert_ne!(replacement.identity, resolved.identity);
+        assert_eq!(matching_running_port(&mut process.0, &replacement), None);
+        assert!(
+            server_healthy(port).await,
+            "replacement must not pretend to have reloaded an old server"
+        );
+        process.0.child.as_mut().unwrap().kill().unwrap();
+        process.0.child.as_mut().unwrap().wait().unwrap();
+        stop_process_locked(&mut process.0);
+        assert!(process.0.child.is_none());
+        eprintln!(
+            "gguf_warm_replacement_identity_rejected=true prior_server_owned_and_reaped=true"
+        );
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    #[ignore = "downloads the pinned llama.cpp runtime into a disposable fixture and executes its real binary; no app install or model mutation"]
+    async fn published_llama_runtime_installs_relocates_libraries_and_executes() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("runtime");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("prior"), "working").unwrap();
+        let started = std::time::Instant::now();
+        install_runtime_bundle(
+            &target,
+            &root.path().join("downloads"),
+            runtime_bundle().unwrap(),
+            Arc::new(AtomicBool::new(false)),
+            None,
+        )
+        .await
+        .unwrap();
+        let binary = find_runtime_executable_in(&target).unwrap();
+        let output = Command::new(binary).arg("--version").output().unwrap();
+        let version = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{version}");
+        assert!(
+            version.contains(RUNTIME_VERSION.trim_start_matches('b')),
+            "{version}"
+        );
+        assert!(!target.join("prior").exists());
+        let receipt = crate::artifact_install::read_receipt(&target).unwrap();
+        eprintln!(
+            "llama_runtime_install_ms={:.3} files={} logical_bytes={} version={}",
+            started.elapsed().as_secs_f64() * 1000.0,
+            receipt.files,
+            receipt.bytes,
+            version.trim()
+        );
+    }
+
+    #[test]
     fn relative_model_ids_reject_path_traversal() {
         assert!(relative_path_from_id("gguf:../secret.gguf").is_none());
         assert!(relative_path_from_id("gguf:/absolute/model.gguf").is_none());
@@ -804,9 +1076,18 @@ mod tests {
         fs::create_dir_all(root.join(".cache")).unwrap();
         fs::write(root.join("model/weights.gguf"), b"weights").unwrap();
         fs::write(root.join(".cache/duplicate.gguf"), b"weights").unwrap();
+        fs::write(root.join("model/split-00001-of-00002.gguf"), b"weights").unwrap();
+        fs::write(root.join("model/split-00002-of-00002.gguf"), b"weights").unwrap();
         let mut files = Vec::new();
         collect_gguf_files(root, root, 0, &mut files);
-        assert_eq!(files, vec![root.join("model/weights.gguf")]);
+        files.sort();
+        assert_eq!(
+            files,
+            vec![
+                root.join("model/split-00001-of-00002.gguf"),
+                root.join("model/weights.gguf")
+            ]
+        );
     }
 
     #[test]

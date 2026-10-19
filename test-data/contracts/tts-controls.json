@@ -1,0 +1,2627 @@
+{
+  "mlx_example": {
+    "exaggeration": 1.149999976158142,
+    "instruct": "Calm",
+    "lang_code": "en",
+    "repetition_penalty": 1.2999999523162842,
+    "speed": 1.2000000476837158,
+    "temperature": 0.4000000059604645,
+    "text": "A synthetic control test.",
+    "top_k": 30,
+    "top_p": 0.8999999761581421,
+    "voice": "test-voice"
+  },
+  "models": [
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Speeds OpenVoice up or down for a tighter delivery fit.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.2
+            },
+            "description": "Balances deterministic and stochastic duration prediction.",
+            "group": "style",
+            "id": "sdp_ratio",
+            "kind": "slider",
+            "label": "SDP Ratio",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.6
+            },
+            "description": "Controls base voice acoustic variation before tone conversion.",
+            "group": "sampler",
+            "id": "noise_scale",
+            "kind": "slider",
+            "label": "Noise Scale",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Controls stochastic duration variation in the base voice.",
+            "group": "sampler",
+            "id": "noise_scale_w",
+            "kind": "slider",
+            "label": "Duration Noise",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.3
+            },
+            "description": "Adjusts tone-color conversion strength for cloned voices.",
+            "group": "style",
+            "id": "tau",
+            "kind": "slider",
+            "label": "Tone Blend",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "openvoice",
+      "provider_id": "openvoice"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.5
+            },
+            "description": "Controls how strongly Chatterbox follows its conditioning signal.",
+            "group": "guidance",
+            "id": "guidance",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.5
+            },
+            "description": "Pushes Chatterbox toward a more pronounced style.",
+            "group": "style",
+            "id": "exaggeration",
+            "kind": "slider",
+            "label": "Exaggeration",
+            "max": 2.0,
+            "min": 0.25,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.95
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.05
+            },
+            "description": "Filters very unlikely audio tokens while keeping expressive options open.",
+            "group": "sampler",
+            "id": "min_p",
+            "kind": "slider",
+            "label": "Min P",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.01,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "chatterbox",
+      "provider_id": "chatterbox"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.1,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.95
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1000.0
+            },
+            "description": "Caps how many candidate speech tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 1000.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "chatterbox-turbo",
+      "provider_id": "chatterbox"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.5
+            },
+            "description": "Controls how strongly Chatterbox follows its conditioning signal.",
+            "group": "guidance",
+            "id": "guidance",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.5
+            },
+            "description": "Pushes Chatterbox toward a more pronounced style.",
+            "group": "style",
+            "id": "exaggeration",
+            "kind": "slider",
+            "label": "Exaggeration",
+            "max": 2.0,
+            "min": 0.25,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 2.0
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.05
+            },
+            "description": "Filters very unlikely audio tokens while keeping expressive options open.",
+            "group": "sampler",
+            "id": "min_p",
+            "kind": "slider",
+            "label": "Min P",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.01,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "chatterbox-multilingual",
+      "provider_id": "chatterbox"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Kokoro delivery speed for this preset.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "kokoro-82m-v1.0",
+      "provider_id": "kokoro"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts XTTS delivery speed.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.65
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 2.0
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "xtts-v2",
+      "provider_id": "xtts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.05
+            },
+            "description": "Adjusts Supertonic speech speed.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.7,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 5.0
+            },
+            "description": "Sets Supertonic denoising steps; higher can improve quality at the cost of latency.",
+            "group": "sampler",
+            "id": "quality_steps",
+            "kind": "slider",
+            "label": "Quality Steps",
+            "max": 12.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "supertonic-3",
+      "provider_id": "supertonic"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Kokoro delivery speed for this preset.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "kokoro-82m",
+      "provider_id": "mlx_kokoro"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts MLX Chatterbox delivery speed when supported by the model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.5
+            },
+            "description": "Controls how strongly Chatterbox follows its conditioning signal.",
+            "group": "guidance",
+            "id": "cfg_weight",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.5
+            },
+            "description": "Pushes Chatterbox toward a more pronounced style.",
+            "group": "style",
+            "id": "exaggeration",
+            "kind": "slider",
+            "label": "Exaggeration",
+            "max": 2.0,
+            "min": 0.25,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.95
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.05
+            },
+            "description": "Filters very unlikely audio tokens while keeping expressive options open.",
+            "group": "sampler",
+            "id": "min_p",
+            "kind": "slider",
+            "label": "Min P",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.01,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "chatterbox",
+      "provider_id": "mlx_chatterbox"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts delivery speed when supported by this MLX model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "qwen3-tts-0.6b-4bit",
+      "provider_id": "mlx_qwen3tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts delivery speed when supported by this MLX model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "qwen3-tts-1.7b",
+      "provider_id": "mlx_qwen3tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "dia-1.6b",
+      "provider_id": "mlx_dia"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "csm-1b",
+      "provider_id": "mlx_csm"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "spark-tts-0.5b",
+      "provider_id": "mlx_spark"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "outetts-1b-4bit",
+      "provider_id": "mlx_oute"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Ming Omni delivery speed.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "ming-omni-0.5b",
+      "provider_id": "mlx_ming_omni"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "kugel-audio-7b",
+      "provider_id": "mlx_kugel"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "bark-small",
+      "provider_id": "mlx_bark"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts delivery speed when supported by this MLX model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "fish-audio-s2-pro",
+      "provider_id": "mlx_fish_audio"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "lfm2-5-audio-1-5b",
+      "provider_id": "mlx_lfm_audio"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "pocket-tts",
+      "provider_id": "mlx_pocket_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 2.0
+            },
+            "description": "Controls VoxCPM2 conditioning strength.",
+            "group": "guidance",
+            "id": "cfg_weight",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 5.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "voxcpm2-4bit",
+      "provider_id": "mlx_voxcpm"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "pocket-tts-4bit",
+      "provider_id": "mlx_pocket_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "pocket-tts-8bit",
+      "provider_id": "mlx_pocket_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "voxtral-tts-4b",
+      "provider_id": "mlx_voxtral_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts this model's delivery speed.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "longcat-audiodit-1b-4bit",
+      "provider_id": "mlx_longcat_audiodit"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts this model's delivery speed.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "longcat-audiodit-1b-bf16",
+      "provider_id": "mlx_longcat_audiodit"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts this model's delivery speed.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "longcat-audiodit-3-5b-4bit",
+      "provider_id": "mlx_longcat_audiodit"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "soprano-80m-4bit",
+      "provider_id": "mlx_soprano"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "soprano-1-1-80m-bf16",
+      "provider_id": "mlx_soprano"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "melotts-english",
+      "provider_id": "mlx_melotts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "higgs-audio-v2-3b-q6",
+      "provider_id": "mlx_higgs_audio"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "higgs-audio-v2-3b-q8",
+      "provider_id": "mlx_higgs_audio"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "moss-tts-nano-100m",
+      "provider_id": "mlx_moss_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "irodori-tts-500m-v2-4bit",
+      "provider_id": "mlx_irodori_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "indextts-1-5",
+      "provider_id": "mlx_indextts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "omnivoice",
+      "provider_id": "mlx_omnivoice"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "vibevoice-realtime-0-5b-4bit-mlx",
+      "provider_id": "mlx_vibevoice"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts delivery speed when supported by this MLX model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "qwen3-tts-1.7b-base-8bit",
+      "provider_id": "mlx_qwen3tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "dia-1.6b-4bit",
+      "provider_id": "mlx_dia"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "csm-1b-8bit",
+      "provider_id": "mlx_csm"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "spark-tts-0.5b-4-6bit",
+      "provider_id": "mlx_spark"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 2.0
+            },
+            "description": "Controls VoxCPM2 conditioning strength.",
+            "group": "guidance",
+            "id": "cfg_weight",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 5.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "voxcpm2-8bit",
+      "provider_id": "mlx_voxcpm"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 2.0
+            },
+            "description": "Controls VoxCPM2 conditioning strength.",
+            "group": "guidance",
+            "id": "cfg_weight",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 5.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "voxcpm2-bf16",
+      "provider_id": "mlx_voxcpm"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "voxtral-tts-4b-4bit",
+      "provider_id": "mlx_voxtral_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts delivery speed when supported by this MLX model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "fish-audio-s2-pro-8bit",
+      "provider_id": "mlx_fish_audio"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "kitten-tts-nano-0.8",
+      "provider_id": "mlx_kitten_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "kitten-tts-micro-0.8",
+      "provider_id": "mlx_kitten_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "kitten-tts-mini-0.8",
+      "provider_id": "mlx_kitten_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "miso-tts-8bit",
+      "provider_id": "mlx_miso_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "miso-tts-bf16",
+      "provider_id": "mlx_miso_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "orpheus-3b-0.1-ft-4bit",
+      "provider_id": "mlx_orpheus"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts delivery speed when supported by this MLX model.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.7
+            },
+            "description": "Controls sampling variation during audio generation.",
+            "group": "sampler",
+            "id": "randomness",
+            "kind": "slider",
+            "label": "Temperature",
+            "max": 1.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.2
+            },
+            "description": "Discourages repeated words or token loops in longer reads.",
+            "group": "guidance",
+            "id": "repetition_penalty",
+            "kind": "slider",
+            "label": "Repetition Penalty",
+            "max": 3.0,
+            "min": 1.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 0.8
+            },
+            "description": "Keeps sampling inside the most likely token mass.",
+            "group": "sampler",
+            "id": "top_p",
+            "kind": "slider",
+            "label": "Top P",
+            "max": 1.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": null
+          },
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 50.0
+            },
+            "description": "Caps how many candidate audio tokens can be sampled.",
+            "group": "sampler",
+            "id": "top_k",
+            "kind": "slider",
+            "label": "Top K",
+            "max": 100.0,
+            "min": 1.0,
+            "options": [],
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "zonos2",
+      "provider_id": "mlx_zonos2"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "breeze-tts-2-4bit",
+      "provider_id": "mlx_breeze_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": null,
+            "description": "Optional provider-specific speaking instructions passed through to the runtime.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "breeze-tts-2-bf16",
+      "provider_id": "mlx_breeze_tts"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts the operating system voice speaking rate.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "system-default",
+      "provider_id": "system_builtin"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Sends a speed hint to compatible local speech APIs.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          },
+          {
+            "default_value": null,
+            "description": "Optional sidecar-specific instructions passed through with speech generation.",
+            "group": "steering",
+            "id": "style_instructions",
+            "kind": "text",
+            "label": "Style Instructions",
+            "max": null,
+            "min": null,
+            "options": [],
+            "step": null,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "native"
+      },
+      "id": "local-sidecar-default",
+      "provider_id": "local_sidecar_api"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.3
+            },
+            "description": "Controls VibeVoice classifier-free guidance strength.",
+            "group": "guidance",
+            "id": "cfg_weight",
+            "kind": "slider",
+            "label": "Guidance",
+            "max": 5.0,
+            "min": 0.0,
+            "options": [],
+            "step": 0.1,
+            "unit": null
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "vibevoice-realtime-0-5b",
+      "provider_id": "vibevoice"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "lfm2-5-audio-1-5b-q4-0",
+      "provider_id": "lfm_audio_gguf"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-en-us-lessac-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-en-us-amy-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-en-gb-alan-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-de-de-thorsten-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-es-es-davefx-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-fr-fr-siwis-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-it-it-paola-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-pt-br-faber-medium",
+      "provider_id": "sherpa_pack"
+    },
+    {
+      "delivery_support": {
+        "advanced_controls": [
+          {
+            "default_value": {
+              "kind": "number",
+              "value": 1.0
+            },
+            "description": "Adjusts Sherpa VITS length scale for faster or slower delivery.",
+            "group": "tempo",
+            "id": "tempo_rate",
+            "kind": "slider",
+            "label": "Tempo",
+            "max": 2.0,
+            "min": 0.5,
+            "options": [],
+            "step": 0.05,
+            "unit": "x"
+          }
+        ],
+        "expressiveness_mode": "unsupported"
+      },
+      "id": "tts-sherpa-zh-cn-melo",
+      "provider_id": "sherpa_pack"
+    }
+  ]
+}

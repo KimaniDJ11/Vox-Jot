@@ -9,26 +9,35 @@
 )]
 
 mod actions;
+mod app_shutdown;
 mod apple_intelligence;
 mod artifact_download;
+mod artifact_install;
 #[cfg(all(target_os = "macos", not(dev)))]
 mod asset_server;
 mod audio_feedback;
 mod audio_playback;
+mod audio_policy;
 pub mod audio_toolkit;
+mod background;
 mod browser_url;
+mod cancellation;
 pub mod cli;
 pub mod cli_client;
 mod clipboard;
 pub mod commands;
 pub mod context_hints;
-mod convo;
 mod correction_tracker;
 mod detail_view;
+mod emotion_runtime;
 mod external_model_storage;
+mod gemma_runtime;
 mod github_release;
 mod helpers;
+mod higgs_runtime;
 mod http_api;
+mod http_transport;
+mod inference_admission;
 mod input;
 mod lfm_audio_gguf;
 mod llm_client;
@@ -38,17 +47,52 @@ mod loopback_capability;
 mod managers;
 pub mod markdown_export;
 mod mcp;
+mod media_runtime;
+mod media_runtime_manifest;
 mod meeting_capture;
+mod mlx_diarization_runtime;
+mod mlx_runtime;
+mod mlx_tts_runtime;
 mod model_platform;
+#[cfg(any(test, not(feature = "ci-mock-transcription")))]
+mod model_preparation;
 mod ocr_backend;
 mod ocr_models;
 mod ocr_runtime;
 mod ollama;
 pub mod overlay;
+#[cfg(any(
+    not(feature = "ci-mock-transcription"),
+    all(test, target_os = "macos", target_arch = "aarch64")
+))]
+mod owned_pcm;
+mod owned_python_environment;
+mod owned_speech_runtime;
 mod pinned_target;
+mod polyvoice_models;
+mod polyvoice_runtime;
 pub mod portable;
 mod post_processing;
+#[cfg(windows)]
+mod process_tree;
 mod product_architecture;
+mod pyannote_runtime;
+mod settings_coach;
+mod text_output;
+mod voice_sample;
+
+/// Private managed helper entry, before CLI parsing/Tauri initialization.
+#[cfg(target_os = "linux")]
+pub fn run_private_clipboard_helper_if_requested() -> Option<i32> {
+    let mut arguments = std::env::args_os().skip(1);
+    (arguments.next().as_deref()
+        == Some(std::ffi::OsStr::new(
+            text_output::wayland_clipboard::HELPER_ARGUMENT,
+        ))
+        && arguments.next().is_none())
+    .then(text_output::wayland_clipboard::run_helper)
+}
+pub use polyvoice_runtime::diagnostic_main as polyvoice_diagnostic_main;
 mod refine_models;
 #[cfg(not(feature = "ci-mock-transcription"))]
 mod regression;
@@ -72,6 +116,8 @@ pub mod spoken_edits;
 mod storage_paths;
 mod telemetry;
 mod transcription_coordinator;
+mod transcription_resources;
+mod transformers_asr_runtime;
 mod translation;
 mod tray;
 mod tray_i18n;
@@ -79,6 +125,7 @@ mod tts;
 mod tts_profiles;
 pub mod utils;
 mod vibevoice;
+mod whisperx_runtime;
 mod write_rules;
 
 /// Main settings window default / minimum size (logical pixels).
@@ -139,7 +186,6 @@ use env_filter::Builder as EnvFilterBuilder;
 use http_api::HttpApiManager;
 use managers::audio::AudioRecordingManager;
 use managers::continuous_cloning::ContinuousCloningManager;
-use managers::convo::ConvoController;
 use managers::history::HistoryManager;
 use managers::model::ModelManager;
 use managers::transcription::TranscriptionManager;
@@ -172,14 +218,14 @@ use crate::tts::TtsManager;
 // Global atomic to store the file log level filter
 // We use u8 to store the log::LevelFilter as a number
 pub static FILE_LOG_LEVEL: AtomicU8 = AtomicU8::new(log::LevelFilter::Debug as u8);
-static APP_SHUTDOWN_STARTED: AtomicBool = AtomicBool::new(false);
+static APP_SHUTDOWN: app_shutdown::AppShutdown = app_shutdown::AppShutdown::new();
 
 /// Whether app shutdown has begun.
 ///
 /// Long blocking waits (sidecar readiness polls, for example) check this so quit
 /// isn't held up by a loop that would otherwise run to its full timeout.
 pub fn app_shutdown_started() -> bool {
-    APP_SHUTDOWN_STARTED.load(Ordering::SeqCst)
+    APP_SHUTDOWN.is_started()
 }
 
 #[derive(Default)]
@@ -463,7 +509,7 @@ fn warm_selected_stt_engine(
 
     match model_manager.get_model_info(selected_model) {
         Some(model_info) if managers::model::model_is_available(&model_info) => {
-            transcription_manager.initiate_model_load();
+            transcription_manager.preload_model(selected_model, None);
         }
         Some(_) => {
             log::debug!(
@@ -603,7 +649,14 @@ async fn maybe_warm_selected_ollama_model(app_handle: AppHandle, settings: setti
         })
         .unwrap_or_default();
 
-    if let Err(e) = llm_client::warm_ollama_model(&provider, api_key, &model).await {
+    if let Err(e) = llm_client::warm_ollama_model(
+        &provider,
+        crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
+        api_key,
+        &model,
+    )
+    .await
+    {
         log::warn!("Failed to warm Ollama model '{}': {}", model, e);
     }
 }
@@ -645,15 +698,10 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
             anyhow::anyhow!("Failed to initialize transcription manager: {error:#}")
         })?,
     );
-    // Dedicated engine instance for file/watch-folder transcription so long
-    // file jobs run in parallel with live dictation instead of queuing behind
-    // its engine lock. Loads nothing until the first file job; the idle
-    // watcher reclaims its RAM afterwards.
-    let file_transcription_engine = Arc::new(
-        TranscriptionManager::new_background(app_handle, model_manager.clone()).map_err(
-            |error| anyhow::anyhow!("Failed to initialize file transcription engine: {error:#}"),
-        )?,
-    );
+    // Background work shares each singleton adapter's owner, while native
+    // file inference uses an independent engine. All views use one cached
+    // routing table and idle watcher; creating a view loads no models.
+    let background_transcription = Arc::new(transcription_manager.background());
     let history_manager = Arc::new(
         HistoryManager::new(app_handle)
             .map_err(|error| anyhow::anyhow!("Failed to initialize history manager: {error:#}"))?,
@@ -661,7 +709,8 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     let tts_manager = Arc::new(TtsManager::new(app_handle));
     let continuous_cloning_manager = Arc::new(ContinuousCloningManager::new(app_handle));
     let sidecar_manager = Arc::new(SidecarManager::new(app_handle));
-    let convo_controller = Arc::new(ConvoController::new(app_handle));
+    let settings_coach = Arc::new(settings_coach::SettingsCoach::default());
+    let voice_samples = Arc::new(voice_sample::VoiceSampleRecorder::default());
     let context_capture_manager = Arc::new(ContextCaptureManager::new(app_handle));
     let watch_folder_manager = WatchFolderManager::new(app_handle);
     let http_api_manager = HttpApiManager::new(app_handle);
@@ -679,15 +728,16 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     app_handle.manage(recording_manager.clone());
     app_handle.manage(model_manager.clone());
     app_handle.manage(transcription_manager.clone());
-    app_handle.manage(crate::managers::FileTranscriptionEngine(
-        file_transcription_engine.clone(),
+    app_handle.manage(crate::managers::BackgroundTranscription(
+        background_transcription.clone(),
     ));
     app_handle.manage(history_manager.clone());
     app_handle.manage(Arc::new(pinned_target::PinManager::default()));
     app_handle.manage(tts_manager.clone());
     app_handle.manage(continuous_cloning_manager.clone());
     app_handle.manage(sidecar_manager.clone());
-    app_handle.manage(convo_controller.clone());
+    app_handle.manage(settings_coach);
+    app_handle.manage(voice_samples);
     app_handle.manage(context_capture_manager.clone());
     app_handle.manage(watch_folder_manager.clone());
     app_handle.manage(http_api_manager.clone());
@@ -826,10 +876,19 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
                     log::warn!("No model is currently loaded.");
                     return;
                 }
-                match transcription_manager.unload_model() {
-                    Ok(()) => log::info!("Model unloaded via tray."),
-                    Err(e) => log::error!("Failed to unload model via tray: {}", e),
-                }
+                let manager = transcription_manager.inner().clone();
+                tauri::async_runtime::spawn(async move {
+                    match managers::mutate_transcription_model(
+                        manager,
+                        managers::TranscriptionModelMutation::Unload,
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(()) => log::info!("Model unloaded via tray."),
+                        Err(error) => log::error!("Failed to unload model via tray: {error}"),
+                    }
+                });
             }
             "navigate_dictate" => {
                 navigate_main_window(app, "dictate");
@@ -901,13 +960,33 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn shutdown_core_logic(app: &AppHandle) {
-    if APP_SHUTDOWN_STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-
+fn shutdown_core_logic(app: &AppHandle) -> Result<(), String> {
     log::info!("Starting Vox Jot shutdown");
+    if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() {
+        coach.shutdown();
+    }
+    if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() {
+        samples.close();
+    }
+    if let Some(tts) = app.try_state::<Arc<TtsManager>>() {
+        tts.close_execution();
+    }
+    if let Some(policy) = app.try_state::<Arc<audio_policy::AudioPolicy>>() {
+        policy.close();
+    }
+    if let Some(output) = app.try_state::<text_output::OutputService>() {
+        output.shutdown(app);
+    }
     crate::utils::cancel_current_operation(app);
+    if let Some(transcription) = app.try_state::<Arc<TranscriptionManager>>() {
+        transcription.close();
+    }
+    if let Some(file_engine) = app.try_state::<crate::managers::BackgroundTranscription>() {
+        file_engine.0.close();
+    }
+    let media_cleanup = app
+        .try_state::<Arc<media_runtime::MediaRuntime>>()
+        .map_or(Ok(()), |media| media.shutdown());
 
     if let Some(watch_folders) = app.try_state::<Arc<WatchFolderManager>>() {
         watch_folders.shutdown();
@@ -915,10 +994,8 @@ fn shutdown_core_logic(app: &AppHandle) {
 
     if let Some(http_api) = app.try_state::<Arc<HttpApiManager>>() {
         let http_api = http_api.inner().clone();
-        // Stop synchronously so the server task is actually aborted before we
-        // exit, but bound the wait so a contended task lock can never stall the
-        // GUI thread on quit. stop() itself only aborts the task and emits an
-        // event, so this normally returns immediately.
+        // The shutdown worker owns this wait; native UI dispatch never waits
+        // for the HTTP task lock or the engine drain.
         tauri::async_runtime::block_on(async move {
             if tokio::time::timeout(std::time::Duration::from_secs(2), http_api.stop())
                 .await
@@ -933,7 +1010,7 @@ fn shutdown_core_logic(app: &AppHandle) {
         transcription.shutdown();
     }
 
-    if let Some(file_engine) = app.try_state::<crate::managers::FileTranscriptionEngine>() {
+    if let Some(file_engine) = app.try_state::<crate::managers::BackgroundTranscription>() {
         file_engine.0.shutdown();
     }
 
@@ -943,7 +1020,72 @@ fn shutdown_core_logic(app: &AppHandle) {
 
     crate::ocr_runtime::shared().shutdown();
     crate::local_llm::shutdown();
+    let voice_cleanup = app
+        .try_state::<Arc<voice_sample::VoiceSampleRecorder>>()
+        .map_or(Ok(()), |samples| {
+            samples.shutdown_and_drain(std::time::Duration::from_secs(5))
+        });
+    let coach_cleanup = app
+        .try_state::<Arc<settings_coach::SettingsCoach>>()
+        .map_or(Ok(()), |coach| {
+            coach.shutdown_and_drain(std::time::Duration::from_secs(5))
+        });
+    media_cleanup?;
+    voice_cleanup?;
+    coach_cleanup?;
     log::info!("Finished Vox Jot shutdown");
+    Ok(())
+}
+
+async fn finish_app_shutdown(app: AppHandle, attempt: app_shutdown::ShutdownAttempt<'static>) {
+    use futures_util::FutureExt;
+
+    let outcome = std::panic::AssertUnwindSafe(async {
+        if meeting_capture::prepare_exit(&app) {
+            for _ in 0..80 {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                if !meeting_capture::stop_active(&app) {
+                    break;
+                }
+            }
+            // Retain the existing recoverable partial-WAV policy.
+        }
+        let shutdown_app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || shutdown_core_logic(&shutdown_app))
+            .await
+            .map_err(|error| format!("Shutdown worker failed: {error}"))?
+    })
+    .catch_unwind()
+    .await;
+
+    match outcome {
+        Ok(Ok(())) => {
+            attempt.finish();
+            let _ = app.emit("app-shutdown-changed", ());
+            app.exit(0);
+        }
+        failure => {
+            drop(attempt);
+            let _ = app.emit("app-shutdown-changed", ());
+            match failure {
+                Ok(Err(error)) => log::error!("{error}; quit remains retryable"),
+                Err(_) => log::error!("Shutdown task panicked; quit remains retryable"),
+                Ok(Ok(())) => unreachable!(),
+            }
+            use tauri_plugin_dialog::DialogExt;
+            app.dialog()
+                .message("Vox Jot could not finish shutting down. Try Quit again.")
+                .title("Shutdown could not finish")
+                .kind(tauri_plugin_dialog::MessageDialogKind::Error)
+                .show(|_| {});
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+fn get_app_shutdown_status() -> app_shutdown::ShutdownPhase {
+    APP_SHUTDOWN.phase()
 }
 
 #[tauri::command]
@@ -979,11 +1121,13 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::snippets::import_snippets,
         commands::snippets::export_snippets,
         show_main_window_command,
+        get_app_shutdown_status,
         commands::cancel_operation,
         commands::pinned_target::get_pin_state,
         commands::pinned_target::pin_field,
         commands::pinned_target::clear_pin,
         commands::pinned_target::copy_pinned_delivery,
+        commands::text_output::copy_text_output,
         commands::pinned_target::get_pinned_delivery,
         commands::pinned_target::get_unsaved_pinned_deliveries,
         commands::pinned_target::get_unresolved_pinned_deliveries,
@@ -1014,6 +1158,9 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::tts::prepare_reader_audio_cache,
         commands::tts::synthesize_reader_audio_unit,
         commands::tts::tts_stop,
+        audio_policy::get_audio_policy,
+        audio_policy::begin_audio_playback,
+        audio_policy::end_audio_playback,
         commands::tts::get_available_tts_voices,
         commands::tts::get_tts_voices_for_selection,
         commands::tts::refresh_tts_voices,
@@ -1041,7 +1188,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::models::get_available_models,
         commands::models::get_model_info,
         commands::models::get_model_platform_overview,
-        commands::models::get_model_platform_overview_json,
         commands::models::download_model,
         commands::models::delete_model,
         commands::models::cancel_download,
@@ -1179,7 +1325,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::story_studio::cancel_story_render,
         commands::story_studio::list_story_render_jobs,
         commands::story_studio::play_story_audio,
-        commands::story_studio::stop_story_audio,
         commands::story_studio::reveal_story_audio,
         commands::story_studio::list_story_audio,
         commands::story_studio::toggle_story_audio_starred,
@@ -1192,11 +1337,13 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::list_installed_apps,
         commands::get_app_icon,
         commands::get_file_icon,
-        commands::convo::convo_prepare_session,
-        commands::convo::convo_send_text_turn,
-        commands::convo::convo_start_audio_capture,
-        commands::convo::convo_stop_audio_capture,
-        commands::convo::convo_save_audio_capture,
+        commands::settings_coach::settings_coach_open,
+        commands::settings_coach::settings_coach_ask,
+        commands::settings_coach::settings_coach_close,
+        commands::voice_sample::voice_sample_start,
+        commands::voice_sample::voice_sample_stop,
+        commands::voice_sample::voice_sample_cancel,
+        commands::voice_sample::voice_sample_save,
             commands::settings::preferences::change_ptt_setting,
         commands::settings::preferences::change_audio_feedback_setting,
         commands::settings::preferences::change_audio_feedback_volume_setting,
@@ -1306,7 +1453,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::refresh_external_model_storage,
         commands::settings::preferences::set_log_level,
         commands::tts::tts_speak_with_preset,
-        commands::tts::play_reader_audio_unit,
         commands::tts::preview_tts_voice,
         commands::tts::get_voice_profile_progress,
         commands::models::set_stt_platform_selection,
@@ -1337,26 +1483,21 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::story_studio::get_stable_audio3_status,
         commands::story_studio::prepare_stable_audio3,
         commands::story_studio::update_story_audio_title,
-        commands::convo::convo_check_availability,
-        commands::convo::convo_reset_session,
-        commands::convo::convo_get_session,
-        commands::convo::convo_update_speak_replies,
-        commands::convo::convo_capture_selection,
-        commands::convo::convo_get_clipboard_text,
-        commands::convo::convo_add_context_item,
-        commands::convo::convo_remove_context_item,
-        commands::convo::convo_list_context_items,
-        commands::convo::convo_pick_files_context,
-        commands::convo::convo_pick_folder_context,
-        commands::convo::convo_get_settings_catalog,
-        commands::convo::convo_send_audio_turn,
-        commands::convo::convo_play_audio_reply,
-        commands::convo::convo_ensure_helper_running,
-        commands::convo::convo_is_audio_capturing,
     ]);
     specta_builder
         .typ::<external_model_storage::ExternalModelStorageDisconnectEvent>()
+        .typ::<post_processing::PostProcessPreviewPayload>()
+        .typ::<artifact_download::ArtifactProgress>()
+        .typ::<ocr_models::OcrPreparationProgress>()
         .dangerously_cast_bigints_to_number()
+}
+
+/// Generate fixtures from native declarations for cross-language behavior checks.
+/// This is used by the binding generator, never by capture or synthesis.
+pub fn generate_tts_control_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&tts::control_contract_fixture())
+        .map(|json| format!("{json}\n"))
+        .map_err(|error| error.to_string())
 }
 
 pub fn generate_typescript_bindings() -> Result<String, String> {
@@ -1497,8 +1638,13 @@ pub fn run(cli_args: CliArgs) {
     builder = builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_os::init());
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder = builder.plugin(tauri_plugin_clipboard_manager::init());
+    }
+    builder = builder
         .plugin(tauri_plugin_macos_permissions::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -1541,10 +1687,16 @@ pub fn run(cli_args: CliArgs) {
     }
 
     builder = builder.manage(cli_args.clone());
+    builder = builder.manage(Arc::new(media_runtime::MediaRuntime::default()));
 
     builder
         .setup(move |app| {
             app.manage(MainWindowVisibilityIntent::default());
+
+            let media_bundle = app.path().resolve("resources/media-runtime", tauri::path::BaseDirectory::Resource)?;
+            if let Err(error) = app.state::<Arc<media_runtime::MediaRuntime>>().configure_bundle(&media_bundle) {
+                log::error!("Media decoding is blocked: {error}");
+            }
 
             let mut settings = get_settings(app.handle());
             let app_handle = app.handle().clone();
@@ -1700,6 +1852,14 @@ pub fn run(cli_args: CliArgs) {
 
             settings_runtime::set_file_log_level(settings.log_level);
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
+            app.manage(actions::session::DictationSessions::default());
+            let audio_policy = Arc::new(audio_policy::AudioPolicy::default());
+            app.manage(audio_policy.clone());
+            audio_policy.observe(app_handle.clone());
+            app.manage(text_output::OutputService::default());
+            #[cfg(target_os = "linux")]
+            app.state::<text_output::OutputService>().prepare_clipboard();
+            app.manage(shortcut::CancelShortcutController::default());
             app.manage(PreviewManager::default());
 
             crate::storage_paths::ensure_model_storage_layout(&app_handle).map_err(|error| {
@@ -1769,7 +1929,25 @@ pub fn run(cli_args: CliArgs) {
 
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                let app = webview.app_handle();
+                if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() { coach.end_window(webview.window().label()); }
+                if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() { samples.end_window(webview.window().label()); }
+                if let Some(policy) = app.try_state::<Arc<audio_policy::AudioPolicy>>() {
+                    policy.end_window(webview.window().label());
+                }
+            }
+        })
         .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Destroyed => {
+                let app = window.app_handle();
+                if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() { coach.end_window(window.label()); }
+                if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() { samples.end_window(window.label()); }
+                if let Some(policy) = window.app_handle().try_state::<Arc<audio_policy::AudioPolicy>>() {
+                    policy.end_window(window.label());
+                }
+            }
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 if window.label() != "main" {
                     return;
@@ -1817,25 +1995,25 @@ pub fn run(cli_args: CliArgs) {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = &event {
-                if meeting_capture::prepare_exit(app) {
-                    api.prevent_exit();
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        for _ in 0..80 {
-                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                            if !meeting_capture::stop_active(&app) { app.exit(0); return; }
-                        }
-                        // Partial WAVs remain recoverable even if native capture stalls.
-                        app.exit(0);
-                    });
-                    return;
+                match APP_SHUTDOWN.request() {
+                    app_shutdown::ExitRequest::Allow => {}
+                    app_shutdown::ExitRequest::Defer => api.prevent_exit(),
+                    app_shutdown::ExitRequest::Start(attempt) => {
+                        api.prevent_exit();
+                        let _ = app.emit("app-shutdown-changed", ());
+                        tauri::async_runtime::spawn(finish_app_shutdown(app.clone(), attempt));
+                    }
                 }
             }
-            if matches!(
-                &event,
-                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-            ) {
-                shutdown_core_logic(app);
+            if let tauri::RunEvent::Exit = &event {
+                if !APP_SHUTDOWN.is_ready() {
+                    // Last-resort native Exit without a normal ExitRequested;
+                    // no live UI event loop remains to defer in this case.
+                    if let Some(output) = app.try_state::<text_output::OutputService>() {
+                        output.native_loop_stopped(app);
+                    }
+                    if let Err(error) = shutdown_core_logic(app) { log::error!("{error}"); }
+                }
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Ready = &event {

@@ -1,3 +1,4 @@
+import { copyTextOutput } from "../../../lib/textOutput";
 import { useReaderUnitAudio } from "./useReaderUnitAudio";
 import {
   renderReaderPage,
@@ -54,6 +55,9 @@ import {
 import {
   upsertReaderLibraryItem,
   readerItemFromDocument,
+  readerLibraryAfterNativeList,
+  readerLibraryWithoutItem,
+  readerRequestIsCurrent,
   sortReaderLibrary,
 } from "./readerLibrary";
 import { readerErrorMessage } from "../file-workspace/errors";
@@ -120,6 +124,8 @@ export const ReaderDocumentsPanel: React.FC<{
   const [library, setLibrary] = useState<ReaderLibraryItem[]>(() =>
     loadReaderLibrary(),
   );
+  const libraryEpochRef = useRef(0);
+  const openGenerationRef = useRef(0);
   const [activeDocument, setActiveDocument] = useState<ReaderDocument | null>(
     null,
   );
@@ -223,17 +229,23 @@ export const ReaderDocumentsPanel: React.FC<{
   );
 
   const persistLibrary = useCallback((items: ReaderLibraryItem[]) => {
+    libraryEpochRef.current += 1;
     setLibrary(items);
     saveReaderLibrary(items);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    const requestedEpoch = libraryEpochRef.current;
     listReaderDocuments()
       .then((items) => {
-        if (!cancelled && items.length > 0) {
-          persistLibrary(items);
-        }
+        if (cancelled) return;
+        const next = readerLibraryAfterNativeList(
+          items,
+          requestedEpoch,
+          libraryEpochRef.current,
+        );
+        if (next) persistLibrary(next);
       })
       .catch((err) => {
         console.warn("Failed to load Reader document library:", err);
@@ -273,11 +285,16 @@ export const ReaderDocumentsPanel: React.FC<{
 
   const loadDocument = useCallback(
     async (path: string) => {
+      const generation = openGenerationRef.current + 1;
+      openGenerationRef.current = generation;
       onSplitViewChange("viewer");
       setIsLoading(true);
       setError("");
       try {
         const document = await readReaderDocument(path);
+        if (!readerRequestIsCurrent(generation, openGenerationRef.current)) {
+          return;
+        }
         const documentState = loadReaderDocumentState(document.id);
         const savedProgress = documentState.progress;
         const nextSectionIndex = clampIndex(
@@ -325,6 +342,9 @@ export const ReaderDocumentsPanel: React.FC<{
           upsertReaderLibraryItem(library, readerItemFromDocument(document)),
         );
       } catch (err) {
+        if (!readerRequestIsCurrent(generation, openGenerationRef.current)) {
+          return;
+        }
         setError(
           readerErrorMessage(
             err,
@@ -334,7 +354,9 @@ export const ReaderDocumentsPanel: React.FC<{
           ),
         );
       } finally {
-        setIsLoading(false);
+        if (readerRequestIsCurrent(generation, openGenerationRef.current)) {
+          setIsLoading(false);
+        }
       }
     },
     [
@@ -862,7 +884,7 @@ export const ReaderDocumentsPanel: React.FC<{
     const text = currentSection?.text ?? activeDocument?.text ?? "";
     if (!text.trim()) return;
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextOutput(text);
       setCopyFeedback(true);
       window.setTimeout(() => setCopyFeedback(false), 1600);
     } catch {
@@ -968,13 +990,20 @@ export const ReaderDocumentsPanel: React.FC<{
       try {
         await removeStoredReaderDocument(item.id);
       } catch (err) {
-        console.warn("Failed to remove Reader document from app cache:", err);
+        setError(
+          readerErrorMessage(
+            err,
+            t("dictate.reader.errors.removeFailed", {
+              defaultValue: "Failed to remove document.",
+            }),
+          ),
+        );
+        return;
       }
-      const next = library.filter(
-        (existing) => existing.id !== item.id && existing.path !== item.path,
-      );
+      const next = readerLibraryWithoutItem(library, item);
       persistLibrary(next);
       setConfirmingRemoveId(null);
+      setError("");
       if (
         activeDocument?.id === item.id ||
         activeDocument?.path === item.path
@@ -992,7 +1021,7 @@ export const ReaderDocumentsPanel: React.FC<{
         setRenderingPages(new Set());
       }
     },
-    [activeDocument?.id, activeDocument?.path, library, persistLibrary],
+    [activeDocument?.id, activeDocument?.path, library, persistLibrary, t],
   );
 
   // The viewer is a split-view pane, not a modal: going back keeps the

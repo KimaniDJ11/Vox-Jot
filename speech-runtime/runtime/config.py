@@ -565,8 +565,6 @@ class RuntimeConfig:
     model_store: Path
     state_dir: Path
     profiles_dir: Path | None
-    listen_host: str
-    listen_port: int
 
 
 def load_runtime_config() -> RuntimeConfig:
@@ -584,11 +582,8 @@ def load_runtime_config() -> RuntimeConfig:
     ).expanduser()
     profiles_env = os.environ.get("SPEECH_VOICE_PROFILES_DIR")
     profiles_dir = Path(profiles_env).expanduser() if profiles_env else None
-    listen_port = int(os.environ.get("SPEECH_RUNTIME_PORT", "8008"))
     return RuntimeConfig(
         model_store=model_store,
         state_dir=state_dir,
         profiles_dir=profiles_dir,
-        listen_host="127.0.0.1",
-        listen_port=listen_port,
     )

@@ -1,3 +1,5 @@
+import { copyTextOutput } from "../../lib/textOutput";
+import { toast } from "sonner";
 import { unwrapCommandResult } from "@/lib/commandResult";
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -428,10 +430,15 @@ export const FeatureHealthCheckPanel: React.FC = () => {
 
   const copyReport = async () => {
     try {
-      await navigator.clipboard.writeText(formatFeatureHealthReport(checks));
+      await copyTextOutput(formatFeatureHealthReport(checks));
       setCopied(true);
     } catch {
       setCopied(false);
+      toast.error(
+        t("common.copyFailed", {
+          defaultValue: "Could not copy the text. Please try again.",
+        }),
+      );
     }
   };
 

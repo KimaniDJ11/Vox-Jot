@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Loader2, Pause, Play } from "lucide-react";
 
 export const DOCKED_AUDIO_HUD_TICK_COUNT = 64;
@@ -44,6 +44,7 @@ interface DockedAudioHudProps {
   onAudioPlay: () => void;
   onAudioPause: () => void;
   onAudioEnded: () => void;
+  onAudioError: (error: MediaError) => void;
 }
 
 export const DockedAudioHud: React.FC<DockedAudioHudProps> = ({
@@ -69,19 +70,33 @@ export const DockedAudioHud: React.FC<DockedAudioHudProps> = ({
   onAudioPlay,
   onAudioPause,
   onAudioEnded,
+  onAudioError,
 }) => {
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || audio.getAttribute("src") === audioSrc) return;
+    if (audioSrc) audio.src = audioSrc;
+    else if (audio.hasAttribute("src")) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+  }, [audioRef, audioSrc]);
   return (
     <div
       className={`story-audio-waveform-hud z-20 overflow-visible rounded-[1.75rem] ${className}`}
     >
       <audio
         ref={audioRef}
-        src={audioSrc ?? undefined}
         preload="metadata"
         onLoadedMetadata={onAudioLoadedMetadata}
         onPlay={onAudioPlay}
         onPause={onAudioPause}
         onEnded={onAudioEnded}
+        onError={(event) => {
+          if (event.currentTarget.error)
+            onAudioError(event.currentTarget.error);
+        }}
       />
 
       {floatingTitle ? (

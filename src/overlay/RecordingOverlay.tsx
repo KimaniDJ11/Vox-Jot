@@ -552,7 +552,10 @@ const RecordingOverlay: React.FC = () => {
             !isCompact &&
             !isMinimal &&
             !isNotch &&
-            (state === "recording" || state === "speech")
+            (state === "recording" ||
+              state === "transcribing" ||
+              state === "processing" ||
+              state === "speech")
               ? "is-interactive"
               : "",
           ]
@@ -667,7 +670,9 @@ const RecordingOverlay: React.FC = () => {
                 )}
               </div>
               <div className="overlay-right">
-                {state === "recording" && (
+                {(state === "recording" ||
+                  state === "transcribing" ||
+                  state === "processing") && (
                   <button
                     className="cancel-button"
                     onClick={() => commands.cancelOperation()}

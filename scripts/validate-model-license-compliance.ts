@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 type LicenseEntry = {
@@ -277,31 +278,25 @@ for (const entry of manifest.entries) {
   }
 }
 
-const bundledBinaryNotices = [
-  {
-    binary: "src-tauri/resources/bin/macos-aarch64/polyvoice",
-    notice: "src-tauri/resources/bin/macos-aarch64/LICENSE.polyvoice.txt",
-    requiredText: "Copyright (c) 2026 Evgeny Khodzitsky",
-  },
-];
-for (const bundled of bundledBinaryNotices) {
-  if (!existsSync(path.join(root, bundled.binary))) continue;
-  const noticePath = path.join(root, bundled.notice);
-  if (!existsSync(noticePath)) {
-    warn(`Bundled binary ${bundled.binary} is missing ${bundled.notice}.`);
-    continue;
-  }
-  if (!readFileSync(noticePath, "utf8").includes(bundled.requiredText)) {
-    warn(
-      `Bundled binary notice ${bundled.notice} is missing its upstream copyright.`,
-    );
-  }
+// Speech's shell entry point delegates to the owned Python builder. Check the
+// actual versioned payloads and their notices instead of requiring collector
+// source text to occur inside that wrapper.
+const speechArtifacts = spawnSync(
+  "python3",
+  [
+    "scripts/verify-speech-runtime-artifacts.py",
+    "src-tauri/resources/tts-runtime",
+    "--require-all",
+  ],
+  { encoding: "utf8", timeout: 300_000, maxBuffer: 1024 * 1024 },
+);
+if (speechArtifacts.status !== 0) {
+  warn(
+    `Owned Speech artifacts failed notice/manifest/checksum validation: ${speechArtifacts.stderr.trim() || speechArtifacts.error?.message || speechArtifacts.signal || speechArtifacts.status}`,
+  );
 }
 
-for (const runtimeBuilder of [
-  "scripts/build-speech-runtime.sh",
-  "scripts/build-ocr-runtime.sh",
-]) {
+for (const runtimeBuilder of ["scripts/build-ocr-runtime.sh"]) {
   const source = read(runtimeBuilder);
   if (
     !source.includes("collect-python-runtime-notices.py") ||

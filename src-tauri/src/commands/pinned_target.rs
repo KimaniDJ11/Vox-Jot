@@ -27,7 +27,6 @@ pub fn clear_pin(app: AppHandle) {
 #[tauri::command]
 #[specta::specta]
 pub async fn copy_pinned_delivery(app: AppHandle, id: String) -> Result<(), String> {
-    use tauri_plugin_clipboard_manager::ClipboardExt;
     let history = app.state::<Arc<HistoryManager>>().inner().clone();
     let unsaved = app.state::<Arc<PinManager>>().unsaved();
     let record = tauri::async_runtime::spawn_blocking(move || {
@@ -38,9 +37,9 @@ pub async fn copy_pinned_delivery(app: AppHandle, id: String) -> Result<(), Stri
     })
     .await
     .map_err(|e| e.to_string())??;
-    app.clipboard()
-        .write_text(record.text)
-        .map_err(|e| e.to_string())
+    crate::text_output::copy(&app, record.text)
+        .await
+        .map(|_| ())
 }
 #[tauri::command]
 #[specta::specta]
@@ -73,7 +72,12 @@ pub async fn retry_delivery(app: AppHandle, id: String) -> Result<DeliveryRecord
     app.state::<Arc<PinManager>>()
         .inner()
         .clone()
-        .deliver(&app, &id, Arc::new(|| false))
+        .deliver(
+            &app,
+            &id,
+            Arc::default(),
+            crate::settings::get_settings(&app),
+        )
         .await
 }
 #[tauri::command]

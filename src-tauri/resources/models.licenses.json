@@ -367,7 +367,7 @@
       "domains": ["speech_analysis"],
       "name": "Polyvoice ONNX diarization with WeSpeaker embeddings and Silero VAD",
       "upstream": "https://github.com/ekhodzitsky/polyvoice",
-      "distribution_source": "src-tauri/resources/bin and src-tauri/resources/models/polyvoice",
+      "distribution_source": "polyvoice 0.5.2 native Cargo library and src-tauri/resources/models/polyvoice",
       "license": "MIT (Polyvoice); Apache-2.0 (WeSpeaker and Silero model assets)",
       "commercial_status": "allowed_with_notice",
       "required_notices": ["license_text", "copyright_notice", "source_link"],

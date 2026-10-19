@@ -1,8 +1,48 @@
 import { expect, test, type Page } from "@playwright/test";
+import type {
+  AudioPolicySnapshot,
+  RefineModelDescriptor,
+  OcrModelDescriptor,
+  WebPlaybackIntent,
+  ReaderStoredDocument,
+  ModelPlatformOverview,
+  TtsVoicePreset,
+} from "../src/bindings";
+
+import ttsControlContract from "../test-data/contracts/tts-controls.json" with { type: "json" };
 
 const pageErrors = new WeakMap<Page, string[]>();
 const consoleErrors = new WeakMap<Page, string[]>();
 const consoleWarnings = new WeakMap<Page, string[]>();
+
+type VoxJotTestBridge = {
+  __voxJotAudioElements: HTMLAudioElement[];
+  __voxJotEmit: (event: string, payload: unknown) => void;
+  __voxJotPreviewResolution?: (args: Record<string, unknown>) => Promise<null>;
+  __voxJotFinishPreview?: () => void;
+  __voxJotCommandCalls: Array<{ cmd: string; args: Record<string, unknown> }>;
+  __voxJotSetRecording: (recording: boolean, interrupt?: boolean) => void;
+  __voxJotFinishAudioRead: () => void;
+  __voxJotFinishReaderRender: () => void;
+  __voxJotFinishCoach: () => void;
+  __voxJotFinishOcrRuntime: () => void;
+  __voxJotFinishSttInstall: (
+    outcome: "success" | "cancelled" | "failed",
+  ) => void;
+  __voxJotFinishRefineCancelError: (index: number) => void;
+  __voxJotFinishRefineInstall: (
+    outcome?: "success" | "cancelled_after_commit" | "failed",
+  ) => void;
+  __voxJotShutdownPhase: "running" | "draining" | "ready" | "failed";
+
+  __voxJotFinishOcrImport: (
+    outcome: "success" | "cancelled_after_commit" | "failed",
+  ) => void;
+};
+
+declare global {
+  interface Window extends VoxJotTestBridge {}
+}
 
 test.beforeEach(async ({ page }) => {
   pageErrors.set(page, []);
@@ -28,6 +68,8 @@ test.afterEach(async ({ page }) => {
 
 type Scenario = {
   appleAvailable: boolean;
+  modelOverview?: ModelPlatformOverview;
+  ttsPresets?: TtsVoicePreset[];
   hasAnyModels: boolean;
   historyEntries: Array<Record<string, unknown>>;
   permissions: {
@@ -47,6 +89,43 @@ type Scenario = {
   models: Array<Record<string, unknown>>;
   corrections?: Array<Record<string, unknown>>;
   watchFolders?: Array<Record<string, unknown>>;
+  readerDocuments?: ReaderStoredDocument[];
+  readerRemoveFailures?: number;
+  shutdownPhase?: VoxJotTestBridge["__voxJotShutdownPhase"];
+  copyFailure?: boolean;
+  delayedAudioRead?: boolean;
+  delayedReaderRender?: boolean;
+  delayedCoach?: boolean;
+  coachFailures?: number;
+  ocrModels?: OcrModelDescriptor[];
+  ocrCancelFailures?: number;
+  ocrPickerCancelled?: boolean;
+  sttStage?: "downloading" | "installing";
+  sttCancelFailures?: number;
+  refineModels?: RefineModelDescriptor[];
+  refineStage?: "downloading" | "installing_runtime";
+  refineCancelFailures?: number;
+  refineDelayedCancelError?: boolean;
+};
+
+type ScenarioOverrides = Omit<Partial<Scenario>, "permissions"> & {
+  permissions?: Partial<Scenario["permissions"]>;
+};
+
+const storedReaderDocument: ReaderStoredDocument = {
+  id: "reader-test-document",
+  path: "/Users/test/Documents/research.pdf",
+  name: "research.pdf",
+  kind: "pdf",
+  size_bytes: 128000,
+  source_modified_ms: 1,
+  word_count: 480,
+  page_count: 2,
+  section_count: 3,
+  extraction_engine: "test-python",
+  thumbnail_data_url: null,
+  imported_at_ms: 1,
+  updated_at_ms: 1,
 };
 
 const baseProviders = [
@@ -112,7 +191,6 @@ const downloadedModel = {
   is_downloading: false,
   is_recommended: true,
   name: "Parakeet V3",
-  partial_size: 0,
   size_mb: 540,
   speed_score: 0.92,
   supported_languages: ["en"],
@@ -123,7 +201,6 @@ const downloadedModel = {
 const availableModel = {
   ...downloadedModel,
   is_downloaded: false,
-  partial_size: 0,
 };
 
 const largeAvailableModel = {
@@ -263,7 +340,7 @@ const makeHistoryEntry = (
   post_processed_text: null,
   post_process_prompt: null,
   dictionary_hits: [],
-  pasted_text: null,
+  output_text: null,
   field_snapshot_text: null,
   field_snapshot_at: null,
   field_snapshot_status: "not_requested",
@@ -289,10 +366,10 @@ const makeHistoryEntry = (
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-const mergeDeep = <T extends Record<string, unknown>>(
-  target: T,
+const mergeDeep = (
+  target: Record<string, unknown>,
   source: Record<string, unknown>,
-): T => {
+): void => {
   for (const [key, value] of Object.entries(source)) {
     if (
       value &&
@@ -307,18 +384,18 @@ const mergeDeep = <T extends Record<string, unknown>>(
         value as Record<string, unknown>,
       );
     } else {
-      target[key] = value as T[keyof T];
+      target[key] = value;
     }
   }
-
-  return target;
 };
 
-const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
-  const scenario = mergeDeep(
-    clone(baseScenario),
-    overrides as Record<string, unknown>,
-  );
+const bootApp = async (
+  page: Page,
+  overrides: ScenarioOverrides = {},
+  entryPath = "/",
+) => {
+  const scenario = clone(baseScenario);
+  mergeDeep(scenario, overrides);
 
   await page.addInitScript((activeScenario: Scenario) => {
     window.localStorage.removeItem("vox-jot-sidebar-collapsed");
@@ -338,12 +415,147 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
           callbacks[listener.handler]?.({ event, id, payload });
       }
     };
+    window.__voxJotEmit = emit;
+    let finishOcrRuntime: (() => void) | null = null;
+    let ocrPending: string | null = null;
+    let ocrCancelled = false;
+    let ocrCancelFailures = activeScenario.ocrCancelFailures ?? 0;
+    window.__voxJotFinishOcrRuntime = () => finishOcrRuntime?.();
+    let finishOcrImport:
+      | ((outcome: "success" | "cancelled_after_commit" | "failed") => void)
+      | null = null;
+    window.__voxJotFinishOcrImport = (outcome) => finishOcrImport?.(outcome);
+    let finishRefineInstall:
+      | ((outcome?: "success" | "cancelled_after_commit" | "failed") => void)
+      | null = null;
+    let refinePending: string | null = null;
+    let refineCancelFailures = activeScenario.refineCancelFailures ?? 0;
+    const refineCancelErrors: Array<() => void> = [];
+    window.__voxJotFinishRefineCancelError = (index) =>
+      refineCancelErrors[index]?.();
+    window.__voxJotFinishRefineInstall = (outcome) =>
+      finishRefineInstall?.(outcome);
+
+    window.__voxJotAudioElements = [];
+    window.Audio = new Proxy(window.Audio, {
+      construct(target, args) {
+        const audio = Reflect.construct(target, args) as HTMLAudioElement;
+        window.__voxJotAudioElements.push(audio);
+        return audio;
+      },
+    });
+    window.__voxJotShutdownPhase = activeScenario.shutdownPhase ?? "running";
+
+    let audioPolicy: AudioPolicySnapshot = {
+      revision: 0,
+      interruption_epoch: 0,
+      recording: false,
+      active_session_id: null,
+      closed: false,
+    };
+    let audioSessionId = 0;
+    let audioRequestSequence = 0;
+    let activeAudioRequest = 0;
+    const updateAudioPolicy = (patch: Partial<AudioPolicySnapshot>) => {
+      audioPolicy = {
+        ...audioPolicy,
+        ...patch,
+        revision: audioPolicy.revision + 1,
+      };
+      emit("audio-policy-changed", { ...audioPolicy });
+    };
+    const admitAudio = (intent: WebPlaybackIntent) => {
+      if (
+        intent.window_epoch === 0 &&
+        intent.request_sequence === activeAudioRequest &&
+        audioPolicy.active_session_id !== null &&
+        !audioPolicy.closed
+      )
+        return {
+          session_id: audioPolicy.active_session_id,
+          policy: { ...audioPolicy },
+        };
+      if (audioPolicy.recording || audioPolicy.closed)
+        throw "Stop recording before playing audio.";
+      if (
+        intent.window_epoch !== 0 ||
+        intent.request_sequence <= audioRequestSequence ||
+        intent.interruption_epoch !== audioPolicy.interruption_epoch
+      )
+        throw "Audio playback was cancelled or replaced.";
+      audioRequestSequence = intent.request_sequence;
+      activeAudioRequest = intent.request_sequence;
+      const id = ++audioSessionId;
+      updateAudioPolicy({ active_session_id: id });
+      return { session_id: id, policy: { ...audioPolicy } };
+    };
+    window.__voxJotSetRecording = (recording, interrupt = true) =>
+      updateAudioPolicy({
+        recording,
+        interruption_epoch:
+          audioPolicy.interruption_epoch + (recording ? 1 : 0),
+        ...(recording && interrupt ? { active_session_id: null } : {}),
+      });
+    let finishAudioRead: (() => void) | null = null;
+    const audioReadGate = activeScenario.delayedAudioRead
+      ? new Promise<void>((done) => {
+          finishAudioRead = done;
+        })
+      : Promise.resolve();
+    window.__voxJotFinishAudioRead = () => finishAudioRead?.();
+    let finishReaderRender: (() => void) | null = null;
+    const readerRenderGate = activeScenario.delayedReaderRender
+      ? new Promise<void>((done) => {
+          finishReaderRender = done;
+        })
+      : Promise.resolve();
+    window.__voxJotFinishReaderRender = () => finishReaderRender?.();
+    let finishCoach: (() => void) | null = null;
+    const coachGate = activeScenario.delayedCoach
+      ? new Promise<void>((done) => {
+          finishCoach = done;
+        })
+      : Promise.resolve();
+    window.__voxJotFinishCoach = () => finishCoach?.();
+    let coachFailures = activeScenario.coachFailures ?? 0;
+    let coachSequence = 0;
+    const coachViews = new Set<string>();
+    // A decodable four-second PCM WAV. This is browser media evidence, not a
+    // provider benchmark, native audio device or installed-app assertion.
+    const wav = new ArrayBuffer(44 + 16000 * 4 * 2);
+    const wavView = new DataView(wav);
+    const ascii = (at: number, value: string) => {
+      for (let i = 0; i < value.length; i++)
+        wavView.setUint8(at + i, value.charCodeAt(i));
+    };
+    ascii(0, "RIFF");
+    wavView.setUint32(4, wav.byteLength - 8, true);
+    ascii(8, "WAVEfmt ");
+    wavView.setUint32(16, 16, true);
+    wavView.setUint16(20, 1, true);
+    wavView.setUint16(22, 1, true);
+    wavView.setUint32(24, 16000, true);
+    wavView.setUint32(28, 32000, true);
+    wavView.setUint16(32, 2, true);
+    wavView.setUint16(34, 16, true);
+    ascii(36, "data");
+    wavView.setUint32(40, wav.byteLength - 44, true);
+    for (let i = 0; i < 16000 * 4; i++)
+      wavView.setInt16(
+        44 + i * 2,
+        Math.round(2000 * Math.sin((i * Math.PI * 440) / 8000)),
+        true,
+      );
 
     const state = {
       models: activeScenario.models,
       settings: activeScenario.settings,
       watchFolders: activeScenario.watchFolders ?? [],
+      readerDocuments: activeScenario.readerDocuments ?? [],
+      readerRemoveFailures: activeScenario.readerRemoveFailures ?? 0,
     };
+
+    let sttCancelFailures = activeScenario.sttCancelFailures ?? 0;
 
     const getModelById = (modelId: string) =>
       state.models.find((model) => model.id === modelId);
@@ -360,7 +572,9 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
 
     (
       window as Window & {
-        __TAURI_EVENT_PLUGIN_INTERNALS__?: { unregisterListener: () => void };
+        __TAURI_EVENT_PLUGIN_INTERNALS__?: {
+          unregisterListener: (event: string, eventId: number) => void;
+        };
         __TAURI_INTERNALS__?: Record<string, unknown>;
         __TAURI_OS_PLUGIN_INTERNALS__?: Record<string, unknown>;
         __voxJotCommandCalls?: Array<{
@@ -372,7 +586,9 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
 
     (
       window as Window & {
-        __TAURI_EVENT_PLUGIN_INTERNALS__?: { unregisterListener: () => void };
+        __TAURI_EVENT_PLUGIN_INTERNALS__?: {
+          unregisterListener: (event: string, eventId: number) => void;
+        };
       }
     ).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
       unregisterListener: () => {},
@@ -392,6 +608,7 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
       version: "15.0",
     };
 
+    (window as Window & { isTauri?: boolean }).isTauri = true;
     (
       window as Window & {
         __TAURI_INTERNALS__?: Record<string, unknown>;
@@ -410,6 +627,73 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
         ).__voxJotCommandCalls?.push({ cmd, args });
 
         switch (cmd) {
+          case "get_audio_policy":
+            return {
+              policy: { ...audioPolicy },
+              window_epoch: 0,
+              request_sequence: audioRequestSequence,
+            };
+          case "begin_audio_playback":
+            return admitAudio(args.intent as WebPlaybackIntent);
+          case "end_audio_playback": {
+            const intent = args.intent as WebPlaybackIntent;
+            audioRequestSequence = Math.max(
+              audioRequestSequence,
+              intent.request_sequence,
+            );
+            if (activeAudioRequest === intent.request_sequence)
+              updateAudioPolicy({ active_session_id: null });
+            return null;
+          }
+          case "get_audio_file_path":
+            return `/recordings/${args.fileName}`;
+          case "plugin:fs|read_file":
+            await audioReadGate;
+            return wav.slice(0);
+          case "read_reader_document": {
+            const text =
+              "First paragraph has words to read aloud.\n\nSecond paragraph continues the document.\n\nThird paragraph finishes the document.";
+            return {
+              ...state.readerDocuments[0],
+              kind: "text",
+              pages: [],
+              page_count: 0,
+              text,
+              sections: [{ index: 0, title: "Sample", text }],
+            };
+          }
+          case "get_reader_audio_cache_status":
+            return {
+              total_count: 3,
+              ready_count: 0,
+              missing_count: 3,
+              cache_bytes: 0,
+            };
+          case "synthesize_reader_audio_unit": {
+            const session = admitAudio(args.intent as WebPlaybackIntent);
+            await readerRenderGate;
+            return {
+              session: {
+                session_id: session.session_id,
+                policy: { ...audioPolicy },
+              },
+              render: {
+                path: `/reader/${(args.unit as { id: string }).id}.wav`,
+                duration_ms: 4000,
+                words: (args.unit as { text: string }).text
+                  .split(/\s+/)
+                  .map((word, index, words) => ({
+                    text: word,
+                    start_ms: (index * 4000) / words.length,
+                    end_ms: ((index + 1) * 4000) / words.length,
+                  })),
+                cache_hit: true,
+                aligned: false,
+              },
+            };
+          }
+          case "get_app_shutdown_status":
+            return window.__voxJotShutdownPhase;
           case "plugin:event|listen":
             eventListenerId += 1;
             listeners.set(eventListenerId, {
@@ -526,6 +810,24 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
             return externalStorageStatus();
           case "check_custom_sounds":
             return { start: false, stop: false };
+          case "settings_coach_open": {
+            const id = `coach-${++coachSequence}`;
+            coachViews.add(id);
+            return id;
+          }
+          case "settings_coach_close":
+            coachViews.delete(args.sessionId as string);
+            return undefined;
+          case "settings_coach_ask":
+            await coachGate;
+            if (!coachViews.has(args.sessionId as string))
+              throw "Settings Coach request was cancelled.";
+            if (coachFailures-- > 0)
+              throw "The provider is offline. Retry your question.";
+            return {
+              answer: "Change shortcuts in the Shortcuts panel.",
+              actions: [{ label: "Open Dictation", section_id: "shortcuts" }],
+            };
           case "get_runtime_memory_status":
             return {
               app_rss_mb: 128,
@@ -541,25 +843,238 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
           case "get_transcription_model_status":
             return (state.settings.selected_model as string) || null;
           case "get_model_platform_overview":
-            return {
-              stt: { providers: [], models: [] },
-              llm: { providers: [], models: [] },
-              tts: { providers: [], models: [] },
-              selection: {},
-            };
-          case "get_model_platform_overview_json":
-            return JSON.stringify({
-              stt: { providers: [], models: [] },
-              llm: { providers: [], models: [] },
-              tts: { providers: [], models: [] },
-              selection: {},
-            });
+            return (
+              activeScenario.modelOverview ?? {
+                stt: { providers: [], models: [] },
+                llm: { providers: [], models: [] },
+                tts: { providers: [], models: [] },
+                selection: {},
+              }
+            );
           case "get_refine_model_catalog":
-            return { providers: [], models: [] };
+            return {
+              providers: ["vox_jot_local", "ollama"].map((id) => ({
+                id,
+                label: id === "ollama" ? "Ollama" : "Vox Jot Local",
+                available: true,
+                installed: true,
+                running: true,
+                local_only: true,
+                detail: "Ready",
+              })),
+              models: activeScenario.refineModels ?? [],
+            };
           case "get_active_refine_installs":
-            return [];
+            return refinePending ? [refinePending] : [];
+          case "install_refine_model": {
+            const id = args.modelId as string;
+            refinePending = id;
+            emit("refine-download-progress", {
+              model_id: id,
+              stage: "preparing",
+              admitted: true,
+            });
+            emit("refine-download-progress", {
+              model_id: id,
+              stage: activeScenario.refineStage ?? "downloading",
+              downloaded: 50,
+              total: 100,
+              percentage: 50,
+            });
+            return await new Promise((resolve, reject) => {
+              finishRefineInstall = (outcome = "success") => {
+                finishRefineInstall = null;
+                refinePending = null;
+                let model = activeScenario.refineModels?.find(
+                  (m) => m.runtime_model_id === id,
+                );
+                if (outcome !== "failed") {
+                  if (!model) {
+                    // Custom native imports return a discovered path identity,
+                    // distinct from the installation request's logical ID.
+                    const runtimeId =
+                      "gguf:gguf/fixture-generation/My Model.gguf";
+                    model = {
+                      id: `vox-jot-local:${runtimeId}`,
+                      title: "My Model",
+                      description: "Custom verified GGUF",
+                      source_kind: "vox_jot_local",
+                      source_label: "Vox Jot local storage",
+                      runtime_provider_id: "vox_jot_local",
+                      runtime_model_id: runtimeId,
+                      runtime_label: "Vox Jot Local",
+                      installed: false,
+                      active: false,
+                      runnable: false,
+                      downloadable: false,
+                      requires_api_key: false,
+                      source_repo_id: null,
+                      source_file_name: "My Model.gguf",
+                      source_url: null,
+                      note: null,
+                    };
+                    (activeScenario.refineModels ??= []).push(model);
+                  }
+                  model.installed = true;
+                  model.runnable = true;
+                  model.active = outcome === "success";
+                }
+                if (outcome === "success") {
+                  emit("refine-download-progress", {
+                    model_id: id,
+                    stage: "complete",
+                  });
+                  resolve(null);
+                } else {
+                  const error =
+                    outcome === "failed"
+                      ? "Artifact digest does not match the publisher manifest."
+                      : "Download cancelled.";
+                  emit("refine-download-progress", {
+                    model_id: id,
+                    stage: outcome === "failed" ? "failed" : "cancelled",
+                    error,
+                  });
+                  reject(error);
+                }
+              };
+            });
+          }
+          case "cancel_refine_model_install":
+            if (args.modelId !== refinePending)
+              throw "No matching Refine installation.";
+            if (refineCancelFailures-- > 0)
+              throw "Could not request cancellation.";
+            emit("refine-download-progress", {
+              model_id: refinePending,
+              stage: "cancelling",
+            });
+            if (activeScenario.refineDelayedCancelError) {
+              return await new Promise((_, reject) => {
+                refineCancelErrors.push(() =>
+                  reject("Late cancel request failed."),
+                );
+              });
+            }
+            return null;
+          case "get_detail_target_section":
+            return new URLSearchParams(window.location.search).get("section");
+          case "plugin:dialog|open":
+            return activeScenario.ocrPickerCancelled
+              ? null
+              : "/chosen/ocr-folder";
+          case "set_model_hub_native_dialog_active":
+            return null;
           case "get_ocr_model_catalog":
-            return { install_root: "/tmp/vox-jot-test-ocr", models: [] };
+            return {
+              install_root: "/tmp/vox-jot-test-ocr",
+              models: structuredClone(activeScenario.ocrModels ?? []),
+            };
+          case "get_active_ocr_downloads":
+            return ocrPending ? [ocrPending] : [];
+          case "import_ocr_model_from_disk": {
+            const model = activeScenario.ocrModels?.find(
+              (m) => m.id === args.catalogId,
+            );
+            if (!model) throw "Unknown OCR model fixture.";
+            if (model.installed && !args.replaceExisting)
+              throw "This OCR model is already installed. Confirm replacement first.";
+            ocrPending = model.id;
+            ocrCancelled = false;
+            emit("ocr-download-progress", {
+              catalog_id: model.id,
+              stage: "importing",
+              percentage: 30,
+              operation: "import",
+            });
+            return await new Promise((resolve, reject) => {
+              finishOcrImport = (outcome) => {
+                finishOcrImport = null;
+                ocrPending = null;
+                const committed =
+                  outcome === "cancelled_after_commit" ||
+                  (outcome === "success" && !ocrCancelled);
+                if (committed) {
+                  model.installed = true;
+                  model.runnable = true;
+                  model.storage_location = "local";
+                }
+                const error =
+                  outcome === "failed"
+                    ? "The imported model is missing weight shards."
+                    : ocrCancelled || outcome === "cancelled_after_commit"
+                      ? "Download cancelled."
+                      : null;
+                emit("ocr-download-progress", {
+                  catalog_id: model.id,
+                  stage: error
+                    ? error === "Download cancelled."
+                      ? "cancelled"
+                      : "failed"
+                    : "complete",
+                  percentage: 100,
+                  error,
+                  operation: "import",
+                });
+                if (error) reject(error);
+                else resolve(structuredClone(model));
+              };
+            });
+          }
+          case "set_ocr_model_selection": {
+            state.settings.screen_context_ocr_neural_model_id =
+              args.neuralModelId;
+            for (const model of activeScenario.ocrModels ?? [])
+              model.selected = model.id === args.neuralModelId;
+            emit("settings-snapshot", {
+              revision: ++settingsRevision,
+              settings: structuredClone(state.settings),
+            });
+            return null;
+          }
+          case "prepare_ocr_runtime": {
+            const model = activeScenario.ocrModels?.find(
+              (m) => m.id === args.catalogId,
+            );
+            if (!model) throw "Unknown OCR model fixture.";
+            ocrPending = model.id;
+            ocrCancelled = false;
+            emit("ocr-download-progress", {
+              catalog_id: model.id,
+              stage: "runtime-installing",
+              percentage: 50,
+            });
+            return await new Promise((resolve, reject) => {
+              finishOcrRuntime = () => {
+                finishOcrRuntime = null;
+                ocrPending = null;
+                if (ocrCancelled) {
+                  emit("ocr-download-progress", {
+                    catalog_id: model.id,
+                    stage: "failed",
+                    percentage: 50,
+                    error: "Download cancelled.",
+                  });
+                  reject("Download cancelled.");
+                } else {
+                  model.runnable = true;
+                  emit("ocr-download-progress", {
+                    catalog_id: model.id,
+                    stage: "complete",
+                    percentage: 100,
+                  });
+                  resolve(model);
+                }
+              };
+            });
+          }
+          case "cancel_artifact_download":
+            if (args.domain !== "ocr" || args.artifactId !== ocrPending)
+              throw "No matching OCR preparation.";
+            if (ocrCancelFailures-- > 0)
+              throw "Could not request cancellation.";
+            ocrCancelled = true;
+            return null;
           case "get_creative_audio_model_catalog":
             return { install_root: "/tmp/vox-jot-test-audio", models: [] };
           case "get_screen_context_diagnostics":
@@ -598,14 +1113,22 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
             return [];
           case "denoise_runtime_status":
             return { installed: false };
+          case "get_tts_voices_for_selection":
           case "get_available_tts_voices":
           case "refresh_tts_voices":
           case "get_available_tts_packs":
-          case "list_tts_voice_presets":
           case "list_tts_voice_profiles":
             return [];
+          case "list_tts_voice_presets":
+            return activeScenario.ttsPresets ?? [];
+          case "preview_tts_voice_preset_draft":
+            return null;
           case "get_available_models":
-            return state.models;
+            return structuredClone(state.models);
+          case "check_ollama_status":
+            return { installed: false, running: false, models: [] };
+          case "get_recommended_ollama_models":
+            return [];
           case "get_current_model":
             return (state.settings.selected_model as string) || "";
           case "has_any_models_available":
@@ -615,11 +1138,52 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
             return null;
           case "download_model": {
             const model = getModelById(args.modelId as string);
-            if (model) {
-              model.is_downloaded = true;
+            if (activeScenario.sttStage && model) {
+              model.is_downloading = true;
+              emit("artifact-download-progress", {
+                domain: "stt",
+                artifact_id: model.id,
+                phase: activeScenario.sttStage,
+                file: null,
+                file_index: null,
+                file_count: null,
+                downloaded_bytes: 75,
+                total_bytes: 100,
+                percentage: 75,
+                error: null,
+              });
+              return new Promise((resolve, reject) => {
+                window.__voxJotFinishSttInstall = (outcome) => {
+                  model.is_downloading = false;
+                  if (outcome === "success") model.is_downloaded = true;
+                  const error =
+                    outcome === "failed"
+                      ? "Artifact digest does not match the publisher manifest."
+                      : "Download cancelled.";
+                  emit("artifact-download-progress", {
+                    domain: "stt",
+                    artifact_id: model.id,
+                    phase: outcome === "success" ? "complete" : outcome,
+                    downloaded_bytes: 100,
+                    total_bytes: 100,
+                    percentage: 100,
+                    file: null,
+                    file_index: null,
+                    file_count: null,
+                    error: outcome === "success" ? null : error,
+                  });
+                  if (outcome === "success") resolve(null);
+                  else reject(error);
+                };
+              });
             }
+            if (model) model.is_downloaded = true;
             return null;
           }
+          case "cancel_download":
+            if (sttCancelFailures-- > 0)
+              return Promise.reject("Cancellation temporarily unavailable.");
+            return null;
           case "check_apple_intelligence_available":
             return activeScenario.appleAvailable;
           case "preview_post_process_text":
@@ -652,10 +1216,19 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
               looks_incomplete: false,
               score: 3,
             };
+          case "copy_text_output":
+            if (activeScenario.copyFailure)
+              return Promise.reject("Clipboard permission denied");
+            return {
+              outcome: "copied",
+              copied: true,
+              submitted: false,
+              message: null,
+            };
           case "get_history_entries":
             return activeScenario.historyEntries;
           case "get_latest_history_entry":
-            return activeScenario.historyEntries.at(0) ?? null;
+            return activeScenario.historyEntries[0] ?? null;
           case "get_dictation_stats":
             return {
               total_words: 0,
@@ -692,9 +1265,17 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
             );
             return null;
           case "list_reader_documents":
-            return [];
-          case "remove_reader_document":
+            return state.readerDocuments;
+          case "remove_reader_document": {
+            if (state.readerRemoveFailures > 0) {
+              state.readerRemoveFailures -= 1;
+              throw new Error("The document repository is temporarily locked.");
+            }
+            state.readerDocuments = state.readerDocuments.filter(
+              (document) => document.id !== args.id,
+            );
             return null;
+          }
           case "get_file_icon":
             return null;
           case "get_speech_analysis_catalog":
@@ -782,6 +1363,7 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
           case "open_recordings_folder":
             return null;
           case "resolve_post_process_preview":
+            return window.__voxJotPreviewResolution?.(args) ?? null;
           case "fetch_post_process_models":
             return [];
           default:
@@ -803,10 +1385,306 @@ const bootApp = async (page: Page, overrides: Partial<Scenario> = {}) => {
     };
   }, scenario);
 
-  await page.goto("/");
+  await page.goto(entryPath);
 };
 
 test.describe("Vox Jot app", () => {
+  test("shows native quit drain and retry status without stealing keyboard focus", async ({
+    page,
+  }) => {
+    await bootApp(page);
+    const settings = page.getByRole("button", {
+      name: "Settings",
+      exact: true,
+    });
+    await expect(settings).toBeVisible();
+    await settings.focus();
+    const status = page.getByTestId("app-shutdown-status");
+    for (const phase of ["draining", "failed", "draining", "ready"] as const) {
+      await page.evaluate((phase) => {
+        const bridge = window;
+        bridge.__voxJotShutdownPhase = phase;
+        bridge.__voxJotEmit("app-shutdown-changed", null);
+      }, phase);
+      if (phase === "draining") {
+        await expect(status).toBeVisible();
+        await expect(status).toHaveText(
+          "Finishing current work before quitting…",
+        );
+        await expect(status).toHaveAttribute("aria-live", "polite");
+        await expect(status.getByRole("button")).toHaveCount(0);
+      } else {
+        await expect(status).toHaveCount(0);
+      }
+      await expect(settings).toBeFocused();
+    }
+  });
+
+  test("reads an existing native quit drain during onboarding", async ({
+    page,
+  }) => {
+    await bootApp(page, {
+      shutdownPhase: "draining",
+      hasAnyModels: false,
+      models: [],
+      settings: {
+        selected_model: "",
+        selected_stt_model_id: "",
+        onboarding_completed: false,
+      },
+    });
+    await expect(page.getByTestId("app-shutdown-status")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Set up dictation/i }),
+    ).toBeVisible();
+  });
+
+  test("edits a required preview and sends exactly that text after approval", async ({
+    page,
+  }) => {
+    await bootApp(page);
+    const settings = page.getByRole("button", {
+      name: "Settings",
+      exact: true,
+    });
+    await expect(settings).toBeVisible();
+    await settings.focus();
+    await page.evaluate(() => {
+      window.__voxJotEmit("post-process-preview-request", {
+        request_id: "approved-preview",
+        source_text: "spoken source",
+        preview_text: "Polished candidate.",
+        translated_text: null,
+        destination_label: null,
+        origin: "post_process",
+      });
+    });
+    const dialog = page.getByRole("dialog", { name: "Review polished text" });
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByRole("textbox", { name: "Text to paste" })
+      .fill("My edited text.");
+    await dialog
+      .getByRole("button", { name: "Paste text", exact: true })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await expect(settings).toBeFocused();
+    expect(
+      await page.evaluate(() =>
+        window.__voxJotCommandCalls.filter(
+          (call) => call.cmd === "resolve_post_process_preview",
+        ),
+      ),
+    ).toEqual([
+      {
+        cmd: "resolve_post_process_preview",
+        args: {
+          requestId: "approved-preview",
+          accepted: true,
+          finalText: "My edited text.",
+        },
+      },
+    ]);
+  });
+
+  test("native cancellation and a late approval keep the next preview editable and cancellable", async ({
+    page,
+  }) => {
+    await bootApp(page);
+    await expect(
+      page.getByRole("button", { name: "Settings", exact: true }),
+    ).toBeVisible();
+    await page.evaluate(() => {
+      const bridge = window;
+      bridge.__voxJotPreviewResolution = ({ requestId }) =>
+        requestId === "old-preview"
+          ? new Promise<null>((resolve) => {
+              bridge.__voxJotFinishPreview = () => resolve(null);
+            })
+          : Promise.resolve(null);
+      bridge.__voxJotEmit("post-process-preview-request", {
+        request_id: "old-preview",
+        source_text: "old source",
+        preview_text: "old text",
+        translated_text: null,
+        destination_label: null,
+        origin: "post_process",
+      });
+    });
+    const dialog = page.getByRole("dialog", { name: "Review polished text" });
+    await dialog
+      .getByRole("button", { name: "Paste text", exact: true })
+      .click();
+    await expect(
+      dialog.getByRole("textbox", { name: "Text to paste" }),
+    ).toBeDisabled();
+    await page.evaluate(() => {
+      window.__voxJotEmit("post-process-preview-closed", "old-preview");
+    });
+    await expect(dialog).toHaveCount(0);
+    await page.evaluate(() => {
+      window.__voxJotEmit("post-process-preview-request", {
+        request_id: "new-preview",
+        source_text: "new source",
+        preview_text: "new text",
+        translated_text: null,
+        destination_label: null,
+        origin: "post_process",
+      });
+    });
+    await dialog
+      .getByRole("textbox", { name: "Text to paste" })
+      .fill("new edited text");
+    await page.evaluate(() => {
+      const bridge = window;
+      bridge.__voxJotFinishPreview?.();
+      bridge.__voxJotEmit("post-process-preview-closed", "old-preview");
+    });
+    await expect(
+      dialog.getByRole("textbox", { name: "Text to paste" }),
+    ).toHaveValue("new edited text");
+    await expect(
+      dialog.getByRole("textbox", { name: "Text to paste" }),
+    ).toBeEnabled();
+    await dialog.getByRole("textbox", { name: "Text to paste" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(
+      await page.evaluate(() => {
+        const resolutions = window.__voxJotCommandCalls.filter(
+          (call) => call.cmd === "resolve_post_process_preview",
+        );
+        return resolutions[resolutions.length - 1]?.args;
+      }),
+    ).toEqual({ requestId: "new-preview", accepted: false, finalText: null });
+  });
+
+  test("Settings Coach accepts Enter, shows progress, and opens the recommended real section", async ({
+    page,
+  }) => {
+    await bootApp(page, { delayedCoach: true });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Section navigation" })
+      .getByRole("button", { name: "App & Dictation", exact: true })
+      .click();
+    const input = page.getByRole("textbox", { name: "Ask Settings Coach" });
+    await input.fill("Where can I change shortcuts?");
+    await input.press("Enter");
+    await expect(input).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Asking...", exact: true }),
+    ).toBeDisabled();
+    await page.evaluate(() => window.__voxJotFinishCoach());
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Change shortcuts in the Shortcuts panel." }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("");
+    await page
+      .getByRole("button", { name: "Open Dictation", exact: true })
+      .click();
+    await expect(page.getByText("Quick keys", { exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            window.__voxJotCommandCalls.filter(
+              (c) => c.cmd === "settings_coach_close",
+            ).length,
+        ),
+      )
+      .toBe(1);
+    expect(
+      await page.evaluate(() =>
+        window.__voxJotCommandCalls
+          .filter((c) => c.cmd === "settings_coach_ask")
+          .map((c) => c.args),
+      ),
+    ).toEqual([
+      { sessionId: "coach-1", question: "Where can I change shortcuts?" },
+    ]);
+  });
+
+  test("Settings Coach keeps failed questions for retry and closes its scoped request on navigation", async ({
+    page,
+  }) => {
+    await bootApp(page, { coachFailures: 1 });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Section navigation" })
+      .getByRole("button", { name: "App & Dictation", exact: true })
+      .click();
+    const input = page.getByRole("textbox", { name: "Ask Settings Coach" });
+    await input.fill("Where are shortcuts?");
+    await input.press("Enter");
+    await expect(
+      page.getByRole("alert").filter({ hasText: "The provider is offline." }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("Where are shortcuts?");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(
+      page.getByText("Change shortcuts in the Shortcuts panel.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page
+      .getByRole("navigation", { name: "Section navigation" })
+      .getByRole("button", { name: "Shortcuts", exact: true })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.__voxJotCommandCalls
+            .filter((c) => c.cmd === "settings_coach_close")
+            .map((c) => c.args),
+        ),
+      )
+      .toEqual([{ sessionId: "coach-1" }]);
+  });
+
+  test("Settings Coach cancels an in-flight answer when its view closes", async ({
+    page,
+  }) => {
+    await bootApp(page, { delayedCoach: true });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const nav = page.getByRole("navigation", { name: "Section navigation" });
+    await nav
+      .getByRole("button", { name: "App & Dictation", exact: true })
+      .click();
+    const input = page.getByRole("textbox", { name: "Ask Settings Coach" });
+    await input.fill("Pending question");
+    await input.press("Enter");
+    await expect(input).toBeDisabled();
+    await nav.getByRole("button", { name: "Shortcuts", exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.__voxJotCommandCalls.some(
+            (c) => c.cmd === "settings_coach_close",
+          ),
+        ),
+      )
+      .toBe(true);
+    await page.evaluate(() => window.__voxJotFinishCoach());
+    await expect(page.getByText("Quick keys", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await nav
+      .getByRole("button", { name: "App & Dictation", exact: true })
+      .click();
+    await expect(
+      page.getByRole("textbox", { name: "Ask Settings Coach" }),
+    ).toBeEnabled();
+    await expect(
+      page.getByText("Change shortcuts in the Shortcuts panel.", {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+  });
+
   test("enables external storage and opens the native folder-selection command", async ({
     page,
   }) => {
@@ -1409,26 +2287,8 @@ test.describe("Vox Jot app", () => {
   test("uses inline confirmation before removing a Reader document", async ({
     page,
   }) => {
-    await bootApp(page);
-    await page.evaluate(() => {
-      window.localStorage.setItem(
-        "voxjot:reader-document-library:v2",
-        JSON.stringify([
-          {
-            id: "reader-test-document",
-            path: "/Users/test/Documents/research.pdf",
-            name: "research.pdf",
-            kind: "pdf",
-            sizeBytes: 128000,
-            sourceModifiedMs: Date.now(),
-            wordCount: 480,
-            pageCount: 2,
-            sectionCount: 3,
-            extractionEngine: "test-python",
-            openedAt: Date.now(),
-          },
-        ]),
-      );
+    await bootApp(page, {
+      readerDocuments: [storedReaderDocument],
     });
 
     await page.getByRole("button", { name: "Reader", exact: true }).click();
@@ -1436,6 +2296,13 @@ test.describe("Vox Jot app", () => {
     await expect(
       page.getByRole("button", { name: /research\.pdf/ }),
     ).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        window.__voxJotCommandCalls.filter(
+          ({ cmd }) => cmd === "remove_reader_document",
+        ),
+      ),
+    ).toEqual([]);
     const removeButton = page.getByRole("button", {
       name: "Remove document",
       exact: true,
@@ -1463,6 +2330,93 @@ test.describe("Vox Jot app", () => {
       .getByRole("button", { name: "Confirm remove document", exact: true })
       .click();
     await expect(page.getByText("No documents yet.")).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        window.__voxJotCommandCalls
+          .filter(({ cmd }) => cmd === "remove_reader_document")
+          .map(({ args }) => args.id),
+      ),
+    ).toEqual([storedReaderDocument.id]);
+  });
+
+  test("keeps a Reader document after failed native removal and permits keyboard retry", async ({
+    page,
+  }) => {
+    await bootApp(page, {
+      readerDocuments: [storedReaderDocument],
+      readerRemoveFailures: 1,
+    });
+    await page.getByRole("button", { name: "Reader", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: /research\.pdf/ }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Remove document", exact: true })
+      .click();
+    const confirm = page.getByRole("button", {
+      name: "Confirm remove document",
+      exact: true,
+    });
+    await confirm.press("Enter");
+    await expect(page.getByRole("alert")).toContainText(
+      "The document repository is temporarily locked.",
+    );
+    await expect(
+      page.getByRole("button", { name: /research\.pdf/ }),
+    ).toBeVisible();
+    await expect(confirm).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel remove document", exact: true }),
+    ).toBeVisible();
+    await confirm.press("Enter");
+    await expect(page.getByText("No documents yet.")).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        window.__voxJotCommandCalls
+          .filter(({ cmd }) => cmd === "remove_reader_document")
+          .map(({ args }) => args.id),
+      ),
+    ).toEqual([storedReaderDocument.id, storedReaderDocument.id]);
+  });
+
+  test("converges an obsolete Reader browser cache to an empty native repository", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        "voxjot:reader-document-library:v2",
+        JSON.stringify([
+          {
+            id: "old-reader-document",
+            path: "/old.pdf",
+            name: "old.pdf",
+            kind: "pdf",
+            sizeBytes: 1,
+            sourceModifiedMs: null,
+            wordCount: 1,
+            pageCount: 1,
+            sectionCount: 1,
+            extractionEngine: "old-cache",
+            openedAt: 1,
+          },
+        ]),
+      );
+    });
+    await bootApp(page);
+    await page.getByRole("button", { name: "Reader", exact: true }).click();
+    await expect(page.getByText("No documents yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /old\.pdf/ })).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          JSON.parse(
+            window.localStorage.getItem("voxjot:reader-document-library:v2") ??
+              "null",
+          ),
+        ),
+      )
+      .toEqual([]);
   });
 
   test("uses inline confirmation before removing a watched folder from the trash icon", async ({
@@ -1644,6 +2598,57 @@ test.describe("Vox Jot app", () => {
     ).toBeVisible();
   });
 
+  for (const copyFailure of [false, true]) {
+    test(`uses the native copy owner and reports ${copyFailure ? "failure" : "success"} honestly`, async ({
+      page,
+    }) => {
+      await bootApp(page, {
+        copyFailure,
+        historyEntries: [
+          makeHistoryEntry({
+            id: 7,
+            timestamp: 1_774_000_000,
+            title: "Output test",
+            transcription_text: "Keep this text",
+            file_name: "output.wav",
+            output_report: {
+              outcome: "uncertain",
+              copied: false,
+              submitted: false,
+              message: "Check the destination.",
+            },
+          }),
+        ],
+      });
+      await expect(
+        page.getByText("Check the destination before inserting again"),
+      ).toBeVisible();
+      const button = page.getByRole("button", {
+        name: "Copy transcription to clipboard",
+        exact: true,
+      });
+      await button.click();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              window.__voxJotCommandCalls.filter(
+                (call) => call.cmd === "copy_text_output",
+              ).length,
+          ),
+        )
+        .toBe(1);
+      if (copyFailure) {
+        await expect(
+          page.getByText("Could not copy the text. Please try again."),
+        ).toBeVisible();
+        await expect(button.locator("svg.lucide-check")).toHaveCount(0);
+      } else {
+        await expect(button.locator("svg.lucide-check")).toHaveCount(1);
+      }
+    });
+  }
+
   test("keeps debug section visible and route debugger interactive", async ({
     page,
   }) => {
@@ -1686,4 +2691,1244 @@ test.describe("Vox Jot app", () => {
       page.getByText(/Apple Intelligence is blocked on this device/i).first(),
     ).toBeVisible();
   });
+});
+
+test.describe("shared playback policy with real browser WAV decoding and mocked native admission", () => {
+  for (const [surface, entryPath] of [
+    ["main", "/"],
+    ["detail", "/src/detail/index.html?section=history"],
+  ]) {
+    test(`${surface} keyboard history playback pauses on recording, resumes explicitly and remains decodable`, async ({
+      page,
+    }) => {
+      await bootApp(
+        page,
+        {
+          historyEntries: [
+            makeHistoryEntry({
+              transcription_text: "Audio policy example",
+              duration_ms: 4000,
+            }),
+          ],
+        },
+        entryPath,
+      );
+      const history = page.getByTestId("history-entries");
+      const play = history.getByRole("button", { name: "Play", exact: true });
+      await play.focus();
+      await page.keyboard.press("Enter");
+      const audio = history.locator("audio");
+      await expect
+        .poll(() => audio.evaluate((a: HTMLAudioElement) => a.currentTime))
+        .toBeGreaterThan(0.05);
+      expect(
+        await audio.evaluate((a: HTMLAudioElement) => ({
+          duration: a.duration,
+          error: a.error?.code ?? null,
+        })),
+      ).toEqual({ duration: 4, error: null });
+      await page.evaluate(() => window.__voxJotSetRecording(true));
+      await expect
+        .poll(() => audio.evaluate((a: HTMLAudioElement) => a.paused))
+        .toBe(true);
+      const pausedAt = await audio.evaluate(
+        (a: HTMLAudioElement) => a.currentTime,
+      );
+      await page.evaluate(() => window.__voxJotSetRecording(false));
+      expect(await audio.evaluate((a: HTMLAudioElement) => a.paused)).toBe(
+        true,
+      );
+      expect(
+        await page.evaluate(
+          () =>
+            window.__voxJotCommandCalls.filter(
+              (call) => call.cmd === "begin_audio_playback",
+            ).length,
+        ),
+      ).toBe(1);
+      await play.focus();
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(() => audio.evaluate((a: HTMLAudioElement) => a.currentTime))
+        .toBeGreaterThan(pausedAt);
+      expect(
+        await page.evaluate(
+          () =>
+            window.__voxJotCommandCalls.filter(
+              (call) => call.cmd === "begin_audio_playback",
+            ).length,
+        ),
+      ).toBe(2);
+    });
+  }
+
+  test("a late history file load cannot play after recording and blocked play shows an inline retryable error", async ({
+    page,
+  }) => {
+    await bootApp(page, {
+      delayedAudioRead: true,
+      historyEntries: [
+        makeHistoryEntry({
+          transcription_text: "Delayed audio",
+          duration_ms: 4000,
+        }),
+      ],
+    });
+    const history = page.getByTestId("history-entries");
+    await history.getByRole("button", { name: "Play", exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            window.__voxJotCommandCalls.filter(
+              (call) => call.cmd === "plugin:fs|read_file",
+            ).length,
+        ),
+      )
+      .toBe(1);
+    await page.evaluate(() => {
+      window.__voxJotSetRecording(true);
+      window.__voxJotFinishAudioRead();
+    });
+    await expect(
+      history.getByRole("button", { name: "Play", exact: true }),
+    ).toBeEnabled();
+    expect(await history.locator("audio").getAttribute("src")).toBeNull();
+    await history.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(history.getByRole("alert")).toContainText(
+      "Stop recording before playing audio",
+    );
+    await page.evaluate(() => window.__voxJotSetRecording(false));
+    await history.getByRole("button", { name: "Play", exact: true }).click();
+    await expect
+      .poll(() =>
+        history
+          .locator("audio")
+          .evaluate((a: HTMLAudioElement) => a.currentTime),
+      )
+      .toBeGreaterThan(0.05);
+    await expect(history.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("normal Reader playback and prefetch share one session and resume only after an explicit action", async ({
+    page,
+  }) => {
+    await bootApp(page, { readerDocuments: [storedReaderDocument] });
+    await page.getByRole("button", { name: "Reader", exact: true }).click();
+    await page.getByRole("button", { name: /research\.pdf/ }).click();
+    const bar = page.locator(".reader-docked-player");
+    await bar.getByRole("button", { name: "Play", exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__voxJotAudioElements[0]?.currentTime ?? 0),
+      )
+      .toBeGreaterThan(0.05);
+    expect(
+      await page.evaluate(() => window.__voxJotAudioElements[0].duration),
+    ).toBe(4);
+    const renders = await page.evaluate(() =>
+      window.__voxJotCommandCalls.filter(
+        (call) => call.cmd === "synthesize_reader_audio_unit",
+      ),
+    );
+    expect(renders).toHaveLength(3);
+    expect(renders.map((call) => call.args.intent)).toEqual(
+      Array(3).fill({
+        window_epoch: 0,
+        request_sequence: 1,
+        interruption_epoch: 0,
+      }),
+    );
+    expect(
+      await page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (call) => call.cmd === "begin_audio_playback",
+          ).length,
+      ),
+    ).toBe(0);
+    await page.evaluate(() => window.__voxJotSetRecording(true));
+    await expect(
+      bar.getByRole("button", { name: "Resume", exact: true }),
+    ).toBeVisible();
+    const pausedAt = await page.evaluate(
+      () => window.__voxJotAudioElements[0].currentTime,
+    );
+    await page.evaluate(() => window.__voxJotSetRecording(false));
+    expect(
+      await page.evaluate(() => window.__voxJotAudioElements[0].paused),
+    ).toBe(true);
+    await bar.getByRole("button", { name: "Resume", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__voxJotAudioElements[0].currentTime),
+      )
+      .toBeGreaterThan(pausedAt);
+    expect(
+      await page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (call) => call.cmd === "begin_audio_playback",
+          ).length,
+      ),
+    ).toBe(1);
+    // Completed blobs remain available across pause/resume; no new synthesis.
+    expect(
+      await page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (call) => call.cmd === "synthesize_reader_audio_unit",
+          ).length,
+      ),
+    ).toBe(3);
+  });
+
+  test("Reader recording cancellation fences late current and prefetched native results", async ({
+    page,
+  }) => {
+    await bootApp(page, {
+      readerDocuments: [storedReaderDocument],
+      delayedReaderRender: true,
+    });
+    await page.getByRole("button", { name: "Reader", exact: true }).click();
+    await page.getByRole("button", { name: /research\.pdf/ }).click();
+    const bar = page.locator(".reader-docked-player");
+    await bar.getByRole("button", { name: "Play", exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            window.__voxJotCommandCalls.filter(
+              (call) => call.cmd === "synthesize_reader_audio_unit",
+            ).length,
+        ),
+      )
+      .toBe(3);
+    await page.evaluate(() => {
+      window.__voxJotSetRecording(true);
+      window.__voxJotFinishReaderRender();
+    });
+    await expect(
+      bar.getByRole("button", { name: "Resume", exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => ({
+        src: window.__voxJotAudioElements[0].getAttribute("src"),
+        paused: window.__voxJotAudioElements[0].paused,
+      })),
+    ).toEqual({ src: null, paused: true });
+    await page.evaluate(() => window.__voxJotSetRecording(false));
+    await bar.getByRole("button", { name: "Resume", exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__voxJotAudioElements[0].currentTime),
+      )
+      .toBeGreaterThan(0.05);
+    expect(
+      await page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (call) => call.cmd === "synthesize_reader_audio_unit",
+          ).length,
+      ),
+    ).toBe(6);
+  });
+});
+
+test("noninterrupting recording preserves current history audio when a replacement is rejected", async ({
+  page,
+}) => {
+  await bootApp(page, {
+    historyEntries: [
+      makeHistoryEntry({
+        id: 1,
+        transcription_text: "First audio",
+        duration_ms: 4000,
+      }),
+      makeHistoryEntry({
+        id: 2,
+        file_name: "second.wav",
+        transcription_text: "Second audio",
+        duration_ms: 4000,
+      }),
+    ],
+  });
+  const history = page.getByTestId("history-entries");
+  await history
+    .getByRole("button", { name: "Play", exact: true })
+    .first()
+    .click();
+  const first = history.locator("audio").first();
+  await expect
+    .poll(() => first.evaluate((a: HTMLAudioElement) => a.currentTime))
+    .toBeGreaterThan(0.05);
+  await page.evaluate(() => window.__voxJotSetRecording(true, false));
+  await history.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(history.getByRole("alert")).toContainText("Stop recording");
+  expect(await first.evaluate((a: HTMLAudioElement) => a.paused)).toBe(false);
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (call) => call.cmd === "begin_audio_playback",
+        ).length,
+    ),
+  ).toBe(1);
+  await page.evaluate(() => window.__voxJotSetRecording(false));
+  await history.getByRole("button", { name: "Play", exact: true }).click();
+  await expect
+    .poll(() =>
+      history
+        .locator("audio")
+        .nth(1)
+        .evaluate((a: HTMLAudioElement) => a.currentTime),
+    )
+    .toBeGreaterThan(0.05);
+  expect(await first.evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
+});
+
+test("the transcript dock plays a decodable recording without a source reload and preserves position on interruption", async ({
+  page,
+}) => {
+  await bootApp(page, {
+    historyEntries: [
+      makeHistoryEntry({
+        transcription_text: "Docked playback sample",
+        duration_ms: 4000,
+      }),
+    ],
+  });
+  await page
+    .getByTestId("history-entries")
+    .getByText("Docked playback sample")
+    .click();
+  const dock = page.locator(".history-transcript-docked-player");
+  await expect(dock).toBeVisible();
+  await dock.getByRole("button", { name: "Play", exact: true }).click();
+  const audio = dock.locator("audio");
+  await expect
+    .poll(() => audio.evaluate((a: HTMLAudioElement) => a.currentTime))
+    .toBeGreaterThan(0.05);
+  expect(await audio.evaluate((a: HTMLAudioElement) => a.duration)).toBe(4);
+  await page.evaluate(() => window.__voxJotSetRecording(true));
+  await expect
+    .poll(() => audio.evaluate((a: HTMLAudioElement) => a.paused))
+    .toBe(true);
+  const position = await audio.evaluate((a: HTMLAudioElement) => a.currentTime);
+  await page.evaluate(() => window.__voxJotSetRecording(false));
+  await dock.getByRole("button", { name: "Play", exact: true }).click();
+  await expect
+    .poll(() => audio.evaluate((a: HTMLAudioElement) => a.currentTime))
+    .toBeGreaterThan(position);
+});
+
+const ocrRuntimeFixture: OcrModelDescriptor = {
+  id: "qwen2.5-vl-3b",
+  title: "Qwen2.5 VL 3B",
+  vendor: "Qwen",
+  description: "OCR model",
+  source_kind: "hugging_face",
+  backend: "transformers_vl",
+  size_hint_label: "6 GB",
+  languages_label: "Multilingual",
+  installed: true,
+  storage_location: "local",
+  install_path: "/managed/ocr/qwen",
+  selected: false,
+  runnable: false,
+  hf_repo_id: "Qwen/Qwen2.5-VL-3B-Instruct",
+  license_label: "Qwen Research License",
+  upstream_url: "https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct",
+  hf_repo_url: "https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct",
+};
+
+async function openOcrRuntimeSetup(page: Page, cancelFailures = 0) {
+  await bootApp(page, {
+    ocrModels: [ocrRuntimeFixture],
+    ocrCancelFailures: cancelFailures,
+  });
+  await page.getByRole("button", { name: "Model Hub", exact: true }).click();
+  // The launcher opens the normal separate native detail webview. Load that
+  // same entrypoint here; this harness mocks native window creation.
+  await page.goto("/src/detail/index.html?section=model-hub");
+  await page.getByRole("tab", { name: "Screen OCR", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: "Set up OCR runtime for Qwen2.5 VL 3B",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("progressbar", { name: "Installing OCR runtime..." }),
+  ).toBeVisible();
+}
+
+test("OCR runtime setup supports keyboard cancellation and waits for actual native drain before retry", async ({
+  page,
+}) => {
+  await openOcrRuntimeSetup(page);
+  const cancel = page.getByRole("button", {
+    name: "Cancel download",
+    exact: true,
+  });
+  await cancel.focus();
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Cancel download?", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByText("Cancelling download...", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Cancel download", exact: true }),
+  ).toBeDisabled();
+  await page.waitForTimeout(100);
+  await expect(
+    page.getByText("Cancelling download...", { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishOcrRuntime());
+  await expect(
+    page.getByText("Download cancelled", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(
+    page.getByRole("progressbar", { name: "Installing OCR runtime..." }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishOcrRuntime());
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(page.getByText("Runtime needed", { exact: true })).toHaveCount(
+    0,
+  );
+});
+
+test("failed OCR runtime cancel remains retryable while the native installation continues", async ({
+  page,
+}) => {
+  await openOcrRuntimeSetup(page, 1);
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByText("Could not request cancellation.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Cancel download", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("progressbar", { name: "Installing OCR runtime..." }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishOcrRuntime());
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+const refineFixture: RefineModelDescriptor = {
+  id: "fixture-refine",
+  title: "Tiny Refine",
+  description: "Verified GGUF fixture",
+  source_kind: "hugging_face",
+  source_label: "Hugging Face",
+  runtime_provider_id: "vox_jot_local",
+  runtime_model_id: "fixture-refine",
+  runtime_label: "Vox Jot Local",
+  installed: false,
+  active: false,
+  runnable: false,
+  downloadable: true,
+  requires_api_key: false,
+  source_repo_id: "owner/model",
+  source_file_name: "nested/My Model.gguf",
+  source_url: null,
+  note: null,
+};
+
+async function openRefineInstallation(
+  page: Page,
+  overrides: ScenarioOverrides = {},
+) {
+  await bootApp(page, { refineModels: [refineFixture], ...overrides });
+  // Normal Refine detail entrypoint. Native window creation is mocked.
+  await page.goto("/src/detail/index.html?section=llm-models");
+  await expect(
+    page.getByRole("region", { name: "Custom Import", exact: true }),
+  ).toBeVisible();
+}
+
+test("Refine runtime cancellation keeps keyboard access and reconciles a model committed before cancellation", async ({
+  page,
+}) => {
+  await openRefineInstallation(page, { refineStage: "installing_runtime" });
+  await page
+    .getByRole("button", { name: "Download & Use", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  const cancel = page.getByRole("button", {
+    name: "Cancel Tiny Refine download",
+    exact: true,
+  });
+  await expect(cancel).toBeVisible();
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByRole("progressbar", { name: "Cancelling download..." }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.find(
+          (c) => c.cmd === "install_refine_model",
+        )?.args,
+    ),
+  ).toMatchObject({
+    sourceRepoId: "owner/model",
+    sourceFileName: "nested/My Model.gguf",
+  });
+  await page.evaluate(() =>
+    window.__voxJotFinishRefineInstall("cancelled_after_commit"),
+  );
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(page.getByText("Tiny Refine", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Download & Use", exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (c) => c.cmd === "get_refine_model_catalog",
+        ).length,
+    ),
+  ).toBeGreaterThan(1);
+});
+
+test("Refine publisher verification failure remains visible and allows retry", async ({
+  page,
+}) => {
+  await openRefineInstallation(page);
+  await page
+    .getByRole("button", { name: "Download & Use", exact: true })
+    .click();
+  await page.evaluate(() => window.__voxJotFinishRefineInstall("failed"));
+  await expect(
+    page.getByText("Artifact digest does not match the publisher manifest.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Download & Use", exact: true }),
+  ).toBeEnabled();
+});
+
+test("Ollama transfer success stays busy until the owning import and selection finish", async ({
+  page,
+}) => {
+  const model = {
+    ...refineFixture,
+    source_kind: "ollama" as const,
+    runtime_provider_id: "ollama",
+    runtime_label: "Ollama",
+    source_repo_id: null,
+    source_file_name: null,
+  };
+  await openRefineInstallation(page, { refineModels: [model] });
+  await page
+    .getByRole("button", { name: "Download & Use", exact: true })
+    .click();
+  await page.evaluate(() =>
+    window.__voxJotEmit("ollama-pull-progress", {
+      model: "fixture-refine",
+      status: "success",
+      percent: 100,
+      selection_pending: true,
+    }),
+  );
+  await expect(
+    page.getByRole("progressbar", { name: "Installing into Ollama..." }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Cancel Tiny Refine download",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishRefineInstall());
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("custom GGUF import exposes progress and a retryable cancellation request", async ({
+  page,
+}) => {
+  await openRefineInstallation(page, {
+    refineModels: [],
+    refineCancelFailures: 1,
+  });
+  await page
+    .getByLabel("Hugging Face repo", { exact: true })
+    .fill("owner/custom-model-GGUF");
+  await page
+    .getByLabel("Local model name", { exact: true })
+    .fill("custom-refine");
+  await page
+    .getByLabel("GGUF file", { exact: true })
+    .fill("nested/My Model.gguf");
+  await page.getByRole("button", { name: "Import & Use", exact: true }).click();
+  const cancel = page.getByRole("button", {
+    name: "Cancel owner/custom-model-GGUF download",
+    exact: true,
+  });
+  await cancel.click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByText("Could not request cancellation.", { exact: true }),
+  ).toBeVisible();
+  await expect(cancel).toBeEnabled();
+  await cancel.click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByRole("progressbar", { name: "Cancelling download..." }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.__voxJotFinishRefineInstall("cancelled_after_commit"),
+  );
+  await expect(
+    page.getByRole("button", { name: "Import & Use", exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByText("My Model", { exact: true })).toBeVisible();
+  expect(
+    await page.getByLabel("Hugging Face repo", { exact: true }).inputValue(),
+  ).toBe("owner/custom-model-GGUF");
+});
+
+test("late Refine cancellation acknowledgments cannot overwrite a newer operation", async ({
+  page,
+}) => {
+  await openRefineInstallation(page, { refineDelayedCancelError: true });
+  const download = page.getByRole("button", {
+    name: "Download & Use",
+    exact: true,
+  });
+  const cancel = page.getByRole("button", {
+    name: "Cancel Tiny Refine download",
+    exact: true,
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await download.click();
+    await cancel.click();
+    await page
+      .getByRole("button", { name: "Cancel download", exact: true })
+      .click();
+    await expect(
+      page.getByRole("progressbar", { name: "Cancelling download..." }),
+    ).toBeVisible();
+    if (attempt === 0) {
+      await page.evaluate(() => window.__voxJotFinishRefineInstall("failed"));
+      await expect(download).toBeEnabled();
+    }
+  }
+  await page.evaluate(() => window.__voxJotFinishRefineCancelError(0));
+  await expect(
+    page.getByRole("progressbar", { name: "Cancelling download..." }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Late cancel request failed.", { exact: true }),
+  ).toHaveCount(0);
+  await page.evaluate(() => window.__voxJotFinishRefineInstall());
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.evaluate(() => window.__voxJotFinishRefineCancelError(1));
+  await expect(
+    page.getByText("Late cancel request failed.", { exact: true }),
+  ).toHaveCount(0);
+});
+
+test("standalone Ollama pull completion does not wait for Refine selection", async ({
+  page,
+}) => {
+  await openRefineInstallation(page);
+  await page.evaluate(() =>
+    window.__voxJotEmit("ollama-pull-progress", {
+      model: "fixture-refine",
+      status: "pulling manifest",
+      percent: 50,
+      total: 100,
+      completed: 50,
+      selection_pending: false,
+    }),
+  );
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  await page.evaluate(() =>
+    window.__voxJotEmit("ollama-pull-progress", {
+      model: "fixture-refine",
+      status: "success",
+      percent: 100,
+      selection_pending: false,
+    }),
+  );
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("STT installation cancellation stays visible during native drain and allows a fresh retry", async ({
+  page,
+}) => {
+  await bootApp(page, { models: [availableModel], sttStage: "installing" });
+  await page.getByRole("button", { name: "Model Hub", exact: true }).click();
+  // Native detail-window creation is mocked; inspect the same production section.
+  await page.goto("/src/detail/index.html?section=stt-models");
+  await page.getByRole("button", { name: /Download Parakeet V3/ }).click();
+  const cancel = page.getByRole("button", {
+    name: /^Cancel download$/i,
+    exact: true,
+  });
+  await expect(cancel).toBeVisible();
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByRole("progressbar", { name: "Cancelling download..." }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter((c) => c.cmd === "download_model")
+          .length,
+    ),
+  ).toBe(1);
+  await expect(cancel).toBeDisabled();
+  await page.evaluate(() => window.__voxJotFinishSttInstall("cancelled"));
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  const retry = page.getByRole("button", { name: /Download Parakeet V3/ });
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await page.evaluate(() => window.__voxJotFinishSttInstall("success"));
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Parakeet V3", exact: true }),
+  ).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});
+
+test("STT publisher and cancellation errors stay visible and retryable in Model Hub", async ({
+  page,
+}) => {
+  await bootApp(page, {
+    models: [availableModel],
+    sttStage: "downloading",
+    sttCancelFailures: 1,
+  });
+  await page.getByRole("button", { name: "Model Hub", exact: true }).click();
+  // Native detail-window creation is mocked; inspect the same production section.
+  await page.goto("/src/detail/index.html?section=stt-models");
+  await page.getByRole("button", { name: /Download Parakeet V3/ }).click();
+  const cancel = page.getByRole("button", {
+    name: /^Cancel download$/i,
+    exact: true,
+  });
+  await cancel.click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Cancellation temporarily unavailable",
+  );
+  await expect(cancel).toBeEnabled();
+  await page.evaluate(() => window.__voxJotFinishSttInstall("failed"));
+  await expect(page.getByRole("alert")).toContainText(
+    "Artifact digest does not match",
+  );
+  await expect(
+    page.getByRole("button", { name: /Download Parakeet V3/ }),
+  ).toBeEnabled();
+});
+
+test("onboarding never selects a cancelled STT install and advances only after successful retry", async ({
+  page,
+}) => {
+  await bootApp(page, {
+    models: [availableModel],
+    hasAnyModels: false,
+    sttStage: "installing",
+    settings: { onboarding_completed: false },
+  });
+  await page.getByRole("button", { name: /Set up dictation/i }).click();
+  await page.getByRole("button", { name: /^Continue$/i }).click();
+  await page.getByRole("button", { name: /Continue setup/i }).click();
+  await page.getByRole("button", { name: /Download Parakeet V3/ }).click();
+  await page
+    .getByRole("button", { name: /^Cancel download$/i, exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await expect(
+    page.getByRole("progressbar", { name: "Cancelling download..." }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishSttInstall("cancelled"));
+  await expect(
+    page.getByRole("button", { name: /Download Parakeet V3/ }),
+  ).toBeEnabled();
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter((c) => c.cmd === "set_active_model")
+          .length,
+    ),
+  ).toBe(0);
+  await page.getByRole("button", { name: /Download Parakeet V3/ }).click();
+  await page.evaluate(() => window.__voxJotFinishSttInstall("success"));
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (c) => c.cmd === "set_active_model",
+          ).length,
+      ),
+    )
+    .toBe(1);
+  await expect(
+    page.getByRole("heading", { name: /Refine/i }).first(),
+  ).toBeVisible();
+});
+
+test("onboarding cancellation never auto-selects a model that committed before the cancellation reached native code", async ({
+  page,
+}) => {
+  await bootApp(page, {
+    models: [availableModel],
+    hasAnyModels: false,
+    sttStage: "installing",
+    settings: { onboarding_completed: false },
+  });
+  await page.getByRole("button", { name: /Set up dictation/i }).click();
+  await page.getByRole("button", { name: /^Continue$/i }).click();
+  await page.getByRole("button", { name: /Continue setup/i }).click();
+  await page.getByRole("button", { name: /Download Parakeet V3/ }).click();
+  await page
+    .getByRole("button", { name: /^Cancel download$/i, exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await page.evaluate(() => window.__voxJotFinishSttInstall("success"));
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", {
+      name: /Pick the model that turns speech into text/i,
+    }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter((c) => c.cmd === "set_active_model")
+          .length,
+    ),
+  ).toBe(0);
+  await expect(page.getByRole("button", { name: /^Continue$/i })).toBeEnabled();
+  await page.getByRole("button", { name: /^Continue$/i }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (c) => c.cmd === "set_active_model",
+          ).length,
+      ),
+    )
+    .toBe(1);
+  await expect(
+    page.getByRole("heading", { name: /Refine/i }).first(),
+  ).toBeVisible();
+});
+
+async function openOcrImport(page: Page, installed = false) {
+  await bootApp(page, {
+    ocrModels: [{ ...ocrRuntimeFixture, installed, runnable: installed }],
+  });
+  await page.getByRole("button", { name: "Model Hub", exact: true }).click();
+  await page.goto("/src/detail/index.html?section=model-hub");
+  await page.getByRole("tab", { name: "Screen OCR", exact: true }).click();
+}
+test("OCR folder import cancels through native drain and retries the chosen snapshot without a network download", async ({
+  page,
+}) => {
+  await openOcrImport(page);
+  const pick = page.getByRole("button", {
+    name: "Import from folder",
+    exact: true,
+  });
+  await pick.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await page.evaluate(() =>
+    window.__voxJotEmit("ocr-download-progress", {
+      catalog_id: "qwen2.5-vl-3b",
+      stage: "complete",
+      percentage: 100,
+      operation: "import",
+    }),
+  );
+  await expect(
+    page.getByRole("progressbar", { name: "Cancelling download..." }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishOcrImport("success"));
+  await expect(
+    page.getByRole("button", { name: "Resume", exact: true }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (c) => c.cmd === "plugin:dialog|open",
+        ).length,
+    ),
+  ).toBe(1);
+  expect(
+    await page.evaluate(() =>
+      window.__voxJotCommandCalls
+        .filter((c) => c.cmd === "import_ocr_model_from_disk")
+        .map((c) => c.args),
+    ),
+  ).toEqual([
+    {
+      catalogId: "qwen2.5-vl-3b",
+      sourceDir: "/chosen/ocr-folder",
+      replaceExisting: false,
+    },
+    {
+      catalogId: "qwen2.5-vl-3b",
+      sourceDir: "/chosen/ocr-folder",
+      replaceExisting: false,
+    },
+  ]);
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (c) => c.cmd === "download_ocr_model",
+        ).length,
+    ),
+  ).toBe(0);
+  await page.evaluate(() => window.__voxJotFinishOcrImport("success"));
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (c) => c.cmd === "set_ocr_model_selection",
+        ).length,
+    ),
+  ).toBe(0);
+  await expect(
+    page.getByRole("button", { name: "Replace from folder", exact: true }),
+  ).toBeVisible();
+});
+test("OCR folder replacement confirms without deleting the current model and preserves a retryable validation failure", async ({
+  page,
+}) => {
+  await openOcrImport(page, true);
+  await page
+    .getByRole("button", { name: "Replace from folder", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      /current model stays available until verification succeeds/i,
+    ),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (c) => c.cmd === "import_ocr_model_from_disk",
+        ).length,
+    ),
+  ).toBe(0);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Replace from folder", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  expect(
+    await page.evaluate(() =>
+      window.__voxJotCommandCalls
+        .filter((c) => c.cmd === "import_ocr_model_from_disk")
+        .map((c) => c.args.replaceExisting),
+    ),
+  ).toEqual([true]);
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter((c) => c.cmd === "delete_ocr_model")
+          .length,
+    ),
+  ).toBe(0);
+  await page.evaluate(() => window.__voxJotFinishOcrImport("failed"));
+  await expect(
+    page.getByText("The imported model is missing weight shards.").first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  await page.evaluate(() => window.__voxJotFinishOcrImport("success"));
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+test("OCR cancellation after durable import retains the model and requires an explicit selection", async ({
+  page,
+}) => {
+  await openOcrImport(page);
+  await page
+    .getByRole("button", { name: "Import from folder", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel download", exact: true })
+    .click();
+  await page.evaluate(() =>
+    window.__voxJotFinishOcrImport("cancelled_after_commit"),
+  );
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        window.__voxJotCommandCalls.filter(
+          (c) => c.cmd === "set_ocr_model_selection",
+        ).length,
+    ),
+  ).toBe(0);
+  await page
+    .getByRole("group", { name: "Download cancelled", exact: true })
+    .getByRole("button", { name: "Dismiss", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Replace from folder", exact: true }),
+  ).toBeVisible();
+  const use = page.getByRole("button", {
+    name: "Use Qwen2.5 VL 3B",
+    exact: true,
+  });
+  await use.focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.__voxJotCommandCalls
+          .filter((c) => c.cmd === "set_ocr_model_selection")
+          .map((c) => c.args.neuralModelId),
+      ),
+    )
+    .toEqual(["qwen2.5-vl-3b"]);
+});
+
+function voiceControlScenario(empty: boolean): ScenarioOverrides {
+  const declared = ttsControlContract.models.find(
+    (model) =>
+      model.provider_id === "mlx_chatterbox" && model.id === "chatterbox",
+  )!;
+  const runtime = {
+    id: "owned-mlx",
+    label: "MLX speech",
+    engine_family: "mlx_audio",
+    auto_routed: true,
+  };
+  const capabilities = {
+    downloadable: true,
+    loadable: true,
+    local_only: true,
+    supports_translation: false,
+    supports_streaming: false,
+    supports_voice_cloning: false,
+    supports_instruction_prompt: true,
+    supports_inline_tags: false,
+  };
+  const model: ModelPlatformOverview["tts"]["models"][number] = {
+    ...declared,
+    domain: "tts",
+    source_kind: "runtime",
+    label: "Kokoro XTTS Supertonic Chatterbox",
+    description: "Model names do not grant controls.",
+    installed: true,
+    selected: true,
+    active: true,
+    runnable: true,
+    downloadable: true,
+    source_label: "Native contract",
+    source_url: null,
+    runtime,
+    license_label: null,
+    locale: "en",
+    supported_languages: ["en"],
+    readiness_status: "ready",
+    readiness_issues: [],
+    capabilities,
+    delivery_support: empty
+      ? { expressiveness_mode: "unsupported", advanced_controls: [] }
+      : (declared.delivery_support as ModelPlatformOverview["tts"]["models"][number]["delivery_support"]),
+  };
+  const preset: TtsVoicePreset = {
+    id: "control-test-preset",
+    label: "Control test voice",
+    provider_id: model.provider_id,
+    model_id: model.id,
+    voice_id: null,
+    voice_profile_id: null,
+    voice_label_snapshot: "Control test voice",
+    locale_snapshot: "en",
+    tuning: {
+      tempo_rate: 1,
+      expressiveness: 0.5,
+      exaggeration: 0.5,
+      randomness: 0.7,
+      guidance: 0.5,
+      stability: 0.5,
+      repetition_penalty: 1.2,
+      style_instructions: null,
+      advanced_overrides: {},
+    },
+  };
+  return {
+    settings: {
+      tts_enabled: true,
+      tts_active_preset_id: preset.id,
+      selected_tts_provider_id: model.provider_id,
+      selected_tts_model_id: model.id,
+    },
+    ttsPresets: [preset],
+    modelOverview: {
+      stt: { providers: [], models: [] },
+      llm: { providers: [], models: [] },
+      tts: {
+        providers: [
+          {
+            id: model.provider_id,
+            domain: "tts",
+            source_kind: "runtime",
+            label: "Native control test",
+            description: "Native fixture",
+            source_label: "Native contract",
+            source_url: null,
+            runtime,
+            available: true,
+            local_only: true,
+            license_label: null,
+            capabilities,
+          },
+        ],
+        models: [model],
+      },
+      selection: {
+        selected_stt_provider_id: null,
+        selected_stt_model_id: null,
+        selected_llm_provider_id: null,
+        selected_llm_model_id: null,
+        selected_tts_provider_id: model.provider_id,
+        selected_tts_model_id: model.id,
+        selected_tts_voice_id: null,
+        selected_tts_profile_id: null,
+        active_tts_provider_id: model.provider_id,
+        active_tts_model_id: model.id,
+      },
+    },
+  };
+}
+
+async function openVoiceTuning(page: Page) {
+  await page.getByRole("tab", { name: "Listen", exact: true }).click();
+  await page.getByRole("button", { name: "Voice Design", exact: true }).click();
+  const tuning = page
+    .getByRole("group", { name: "Voice Design tools" })
+    .getByRole("button", { name: "Tuning", exact: true });
+  await tuning.focus();
+  await page.keyboard.press("Enter");
+  await expect(tuning).toHaveAttribute("aria-pressed", "true");
+}
+
+test("native tuning controls preserve keyboard changes through the preview request", async ({
+  page,
+}) => {
+  await bootApp(page, voiceControlScenario(false));
+  await openVoiceTuning(page);
+  const exaggeration = page.getByRole("slider", {
+    name: "Exaggeration",
+    exact: true,
+  });
+  await expect(exaggeration).toHaveAttribute("min", "0.25");
+  await expect(exaggeration).toHaveAttribute("max", "2");
+  await exaggeration.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(exaggeration).toHaveValue("0.55");
+  await expect(exaggeration).toBeFocused();
+  expect(
+    await exaggeration.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.outlineStyle !== "none" || style.boxShadow !== "none";
+    }),
+  ).toBe(true);
+  await page
+    .getByRole("button", { name: "Preview current tuning", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (call) => call.cmd === "preview_tts_voice_preset_draft",
+          ).length,
+      ),
+    )
+    .toBe(1);
+  const input = await page.evaluate(
+    () =>
+      window.__voxJotCommandCalls.find(
+        (call) => call.cmd === "preview_tts_voice_preset_draft",
+      )?.args.input,
+  );
+  expect(input).toMatchObject({
+    provider_id: "mlx_chatterbox",
+    model_id: "chatterbox",
+    tuning: { exaggeration: 0.55 },
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.__voxJotCommandCalls.filter(
+            (call) => call.cmd === "get_model_platform_overview_json",
+          ).length,
+      ),
+    )
+    .toBe(0);
+});
+
+test("native absence prevents label-inferred tuning and instructions from reappearing", async ({
+  page,
+}) => {
+  await bootApp(page, voiceControlScenario(true));
+  await openVoiceTuning(page);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect(page.locator("main textarea")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Preview current tuning", exact: true }),
+  ).toBeVisible();
 });

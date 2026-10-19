@@ -105,4 +105,31 @@ describe("media transcription workflow", () => {
       "/exports/talk.vtt",
     );
   });
+
+  it("shows copied only after the clipboard write succeeds", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await act(async () => workflow.runMediaAction("/audio/talk.wav"));
+    await act(async () => workflow.setError("Earlier failure"));
+    await act(async () => workflow.handleCopy());
+    expect(writeText).toHaveBeenCalledWith("Hello");
+    expect(workflow.copyFeedback).toBe(true);
+    expect(workflow.error).toBe("");
+  });
+
+  it("keeps the transcript in place when copying fails", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await act(async () => workflow.runMediaAction("/audio/talk.wav"));
+    await act(async () => workflow.handleCopy());
+    expect(workflow.copyFeedback).toBe(false);
+    expect(workflow.error).toBe("Failed to copy transcription.");
+    expect(workflow.transcription).toBe("Hello");
+  });
 });

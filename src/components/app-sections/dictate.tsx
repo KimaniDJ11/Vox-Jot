@@ -119,7 +119,7 @@ const commonFavoriteWordStopWords = new Set([
 ]);
 
 const getHistoryEntryText = (entry: HistoryEntry): string =>
-  entry.pasted_text?.trim() ||
+  entry.output_text?.trim() ||
   entry.post_processed_text?.trim() ||
   entry.transcription_text.trim();
 

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, Weak,
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -16,41 +16,179 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const DOWNLOAD_CANCELLED_MESSAGE: &str = "Download cancelled.";
 
-static DOWNLOAD_CANCEL_FLAGS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> =
+mod verified;
+pub(crate) use verified::resolve_publisher_source;
+pub(crate) mod archive;
+pub(crate) mod hf;
+
+static DOWNLOAD_JOBS: Lazy<Mutex<HashMap<String, JobRegistration>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 pub fn download_job_key(domain: &str, artifact_id: &str) -> String {
     format!("{domain}:{artifact_id}")
 }
 
-pub fn register_download_cancel_flag(domain: &str, artifact_id: &str) -> Arc<AtomicBool> {
+/// Own a registration until the actual job drains. A duplicate never replaces
+/// the current token, and an old guard cannot unregister a newer generation.
+pub(crate) struct DownloadJob {
+    lifetime: Arc<JobLifetime>,
+}
+
+struct JobRegistration {
+    flag: Arc<AtomicBool>,
+    lifetime: Weak<JobLifetime>,
+    accepting_cancel: bool,
+    downloading: bool,
+}
+
+struct JobLifetime {
+    key: String,
+    flag: Arc<AtomicBool>,
+}
+
+pub(crate) struct DownloadScope {
+    flag: Arc<AtomicBool>,
+    armed: bool,
+}
+impl DownloadScope {
+    pub(crate) fn new(flag: Option<Arc<AtomicBool>>) -> Self {
+        Self {
+            flag: flag.unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
+            armed: true,
+        }
+    }
+    pub(crate) fn flag(&self) -> Arc<AtomicBool> {
+        self.flag.clone()
+    }
+    pub(crate) fn finish(&mut self) {
+        self.armed = false;
+    }
+}
+impl Drop for DownloadScope {
+    fn drop(&mut self) {
+        if self.armed {
+            self.flag.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl DownloadJob {
+    pub(crate) fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.lifetime.flag)
+    }
+
+    /// Seal the outcome only after native work has drained. A cancellation
+    /// accepted before this point remains authoritative even after activation;
+    /// later requests cannot change the completed operation's result.
+    pub(crate) fn close_for_completion(&self) -> bool {
+        let mut jobs = DOWNLOAD_JOBS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(job) = jobs
+            .get_mut(&self.lifetime.key)
+            .filter(|job| Arc::ptr_eq(&job.flag, &self.lifetime.flag))
+        {
+            job.accepting_cancel = false;
+        }
+        self.lifetime.flag.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for DownloadJob {
+    fn drop(&mut self) {
+        self.lifetime.flag.store(true, Ordering::Release);
+    }
+}
+
+impl Drop for JobLifetime {
+    fn drop(&mut self) {
+        let mut jobs = DOWNLOAD_JOBS.lock().unwrap_or_else(|err| err.into_inner());
+        if jobs
+            .get(&self.key)
+            .is_some_and(|job| Arc::ptr_eq(&job.flag, &self.flag))
+        {
+            jobs.remove(&self.key);
+        }
+    }
+}
+
+pub(crate) fn begin_download_job(domain: &str, artifact_id: &str) -> Result<DownloadJob, String> {
+    begin_job(domain, artifact_id, true)
+}
+
+pub(crate) fn begin_mutation_job(domain: &str, artifact_id: &str) -> Result<DownloadJob, String> {
+    begin_job(domain, artifact_id, false)
+}
+
+fn begin_job(domain: &str, artifact_id: &str, downloading: bool) -> Result<DownloadJob, String> {
     let key = download_job_key(domain, artifact_id);
     let flag = Arc::new(AtomicBool::new(false));
-    DOWNLOAD_CANCEL_FLAGS
-        .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .insert(key, Arc::clone(&flag));
-    flag
+    let mut jobs = DOWNLOAD_JOBS.lock().unwrap_or_else(|err| err.into_inner());
+    if jobs
+        .get(&key)
+        .is_some_and(|job| job.lifetime.strong_count() > 0)
+    {
+        return Err("This download is already running; cancel it or wait for it to finish.".into());
+    }
+    let lifetime = Arc::new(JobLifetime {
+        key: key.clone(),
+        flag: flag.clone(),
+    });
+    jobs.insert(
+        key,
+        JobRegistration {
+            flag,
+            lifetime: Arc::downgrade(&lifetime),
+            accepting_cancel: downloading,
+            downloading,
+        },
+    );
+    Ok(DownloadJob { lifetime })
 }
 
 pub fn cancel_download_job(domain: &str, artifact_id: &str) -> bool {
     let key = download_job_key(domain, artifact_id);
-    DOWNLOAD_CANCEL_FLAGS
+    DOWNLOAD_JOBS
         .lock()
         .unwrap_or_else(|err| err.into_inner())
         .get(&key)
-        .map(|flag| {
-            flag.store(true, Ordering::Relaxed);
+        .filter(|job| job.lifetime.strong_count() > 0 && job.accepting_cancel)
+        .map(|job| {
+            job.flag.store(true, Ordering::Relaxed);
             true
         })
         .unwrap_or(false)
 }
 
-pub fn clear_download_cancel_flag(domain: &str, artifact_id: &str) {
-    DOWNLOAD_CANCEL_FLAGS
+pub(crate) fn active_download_jobs(domain: &str) -> Vec<String> {
+    let prefix = format!("{domain}:");
+    let mut ids: Vec<_> = DOWNLOAD_JOBS
         .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .remove(&download_job_key(domain, artifact_id));
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(_, job)| job.lifetime.strong_count() > 0 && job.downloading)
+        .filter_map(|(key, _)| key.strip_prefix(&prefix).map(str::to_string))
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Retain native admission through queued/running preparation even if its
+/// awaiting request is abandoned. The caller's drop signals cancellation; the
+/// last actual worker releases registration. No preparation work or new lock is
+/// added to capture/inference paths.
+pub(super) fn spawn_preparation<T: Send + 'static>(
+    cancel: Option<Arc<AtomicBool>>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    let lifetime = cancel.and_then(|flag| {
+        let jobs = DOWNLOAD_JOBS.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.values()
+            .find(|job| Arc::ptr_eq(&job.flag, &flag))
+            .and_then(|job| job.lifetime.upgrade())
+    });
+    tokio::task::spawn_blocking(move || {
+        let _lifetime = lifetime;
+        work()
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -70,10 +208,36 @@ pub struct ArtifactProgress {
 pub type ProgressCallback = Arc<dyn Fn(ArtifactProgress) + Send + Sync>;
 pub type HfFileFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
-#[derive(Debug, Clone)]
-pub struct HfRepoFile {
-    pub path: String,
-    pub size: Option<u64>,
+#[derive(Clone)]
+pub(crate) enum HfValidation {
+    CompleteManifest,
+    RequiredFiles(Vec<String>),
+    SharedModel(String),
+}
+
+impl HfValidation {
+    pub(crate) fn check(&self, root: &Path) -> Result<(), String> {
+        match self {
+            Self::CompleteManifest => Ok(()),
+            Self::RequiredFiles(files) => {
+                for path in files {
+                    let path = safe_join(root, path)?;
+                    if !path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+                        return Err("The publisher snapshot is missing required installation files; the prior model was preserved.".into());
+                    }
+                }
+                Ok(())
+            }
+            Self::SharedModel(id) => {
+                if crate::shared_model_assets::is_shared_model_asset(id)
+                    && !crate::shared_model_assets::shared_model_has_required_files(id, root)
+                {
+                    return Err(format!("The {id} snapshot is missing required files; the prior model was preserved."));
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -81,22 +245,46 @@ pub struct HfRepoDownloadOptions {
     pub domain: String,
     pub artifact_id: String,
     pub repo_id: String,
-    pub staging_dir: PathBuf,
     pub final_dir: PathBuf,
     pub token: Option<String>,
-    pub gated: bool,
-    pub resume_existing_staging: bool,
+    pub(crate) validation: HfValidation,
     pub cancel_flag: Option<Arc<AtomicBool>>,
     pub file_filter: Option<HfFileFilter>,
     pub progress: Option<ProgressCallback>,
 }
 
-#[derive(Debug, Clone)]
-pub struct HfRepoDownloadReport {
-    pub final_dir: PathBuf,
-    pub file_count: usize,
-    pub downloaded_bytes: u64,
-    pub total_bytes: u64,
+/// A download credential is bound to the origin that issued it. A verified
+/// publisher URL may change hosts; its credential must never follow that change.
+#[derive(Clone)]
+pub struct DownloadAuthorization {
+    origin: String,
+    token: String,
+}
+
+impl DownloadAuthorization {
+    pub(crate) fn for_origin(origin: &str, token: Option<String>) -> Option<Self> {
+        let origin = reqwest::Url::parse(origin)
+            .ok()?
+            .origin()
+            .ascii_serialization();
+        let token = token?.trim().to_string();
+        if token.is_empty() {
+            return None;
+        }
+        Some(Self { origin, token })
+    }
+
+    pub(crate) fn hugging_face(token: Option<String>) -> Option<Self> {
+        Self::for_origin("https://huggingface.co", token)
+    }
+
+    fn applies_to(&self, url: &str) -> bool {
+        reqwest::Url::parse(url).is_ok_and(|url| {
+            url.origin().ascii_serialization() == self.origin
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -108,28 +296,9 @@ pub struct FileDownloadOptions {
     pub final_path: PathBuf,
     pub expected_sha256: Option<String>,
     pub expected_size: Option<u64>,
-    pub bearer_token: Option<String>,
+    pub authorization: Option<DownloadAuthorization>,
     pub cancel_flag: Option<Arc<AtomicBool>>,
     pub progress: Option<ProgressCallback>,
-}
-
-#[derive(Debug, Clone)]
-pub struct FileDownloadReport {
-    pub final_path: PathBuf,
-    pub downloaded_bytes: u64,
-    pub total_bytes: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct HfSibling {
-    rfilename: String,
-    size: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-struct HfModelInfo {
-    #[serde(default)]
-    siblings: Vec<HfSibling>,
 }
 
 pub fn default_hf_file_filter(path: &str) -> bool {
@@ -138,6 +307,9 @@ pub fn default_hf_file_filter(path: &str) -> bool {
         && !path.starts_with(".cache/")
         && !path.contains("/.git/")
         && !path.starts_with(".git/")
+        && !path
+            .split('/')
+            .any(|part| part.starts_with("._") || part == "__MACOSX")
 }
 
 /// Percent-encode each path segment of a Hugging Face repo-relative path.
@@ -201,12 +373,6 @@ pub fn progress(
     }
 }
 
-fn emit(options: &HfRepoDownloadOptions, progress: ArtifactProgress) {
-    if let Some(callback) = &options.progress {
-        callback(progress);
-    }
-}
-
 fn emit_file(options: &FileDownloadOptions, progress: ArtifactProgress) {
     if let Some(callback) = &options.progress {
         callback(progress);
@@ -228,121 +394,25 @@ pub fn is_cancelled_error(error: &str) -> bool {
     error == DOWNLOAD_CANCELLED_MESSAGE
 }
 
-fn hf_request<'a>(
-    client: &'a reqwest::Client,
-    url: &'a str,
-    token: Option<&'a str>,
-) -> reqwest::RequestBuilder {
-    let request = client.get(url);
-    if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
-        request.bearer_auth(token)
-    } else {
-        request
+/// Legacy download callers pass an atomic flag. Poll only while network IO is
+/// pending, off every speech hot path, so cancellation can close a stalled HTTP
+/// exchange instead of waiting for its request timeout or another body chunk.
+pub(crate) async fn cancellable<T>(
+    cancel: Option<&Arc<AtomicBool>>,
+    work: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
+    ensure_download_not_cancelled(cancel)?;
+    if cancel.is_none() {
+        return Ok(work.await);
     }
-}
-
-fn hf_head_request<'a>(
-    client: &'a reqwest::Client,
-    url: &'a str,
-    token: Option<&'a str>,
-) -> reqwest::RequestBuilder {
-    let request = client.head(url);
-    if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
-        request.bearer_auth(token)
-    } else {
-        request
-    }
-}
-
-pub async fn fetch_hf_repo_files<F>(
-    client: &reqwest::Client,
-    repo_id: &str,
-    token: Option<&str>,
-    gated: bool,
-    filter: F,
-) -> Result<Vec<HfRepoFile>, String>
-where
-    F: Fn(&str) -> bool,
-{
-    if gated && token.is_none() {
-        return Err(format!(
-            "{repo_id} requires Hugging Face access. Accept the model terms and save a read token before downloading."
-        ));
-    }
-
-    let url = format!("https://huggingface.co/api/models/{repo_id}");
-    let resp = hf_request(client, &url, token)
-        .send()
-        .await
-        .map_err(|err| format!("Failed to query {repo_id}: {err}"))?;
-
-    if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
-        let token_hint = if gated {
-            " Accept the model terms on Hugging Face, then save a read token in Vox Jot."
-        } else {
-            " Save a Hugging Face read token if this repo requires authentication."
-        };
-        return Err(format!(
-            "{repo_id} cannot be accessed from Hugging Face.{token_hint}"
-        ));
-    }
-    if resp.status().as_u16() == 404 {
-        return Err(format!("{repo_id} was not found on Hugging Face."));
-    }
-    if !resp.status().is_success() {
-        return Err(format!(
-            "Failed to fetch repo info for {repo_id}: HTTP {}",
-            resp.status()
-        ));
-    }
-
-    let info: HfModelInfo = resp
-        .json()
-        .await
-        .map_err(|err| format!("Failed to decode repo info for {repo_id}: {err}"))?;
-    let files = info
-        .siblings
-        .into_iter()
-        .filter(|sibling| filter(&sibling.rfilename))
-        .map(|sibling| HfRepoFile {
-            path: sibling.rfilename,
-            size: sibling.size,
-        })
-        .collect::<Vec<_>>();
-
-    if files.is_empty() {
-        return Err(format!("No downloadable files in {repo_id}."));
-    }
-
-    Ok(files)
-}
-
-pub async fn resolve_remote_file_size(
-    client: &reqwest::Client,
-    url: &str,
-    token: Option<&str>,
-) -> Option<u64> {
-    if let Ok(no_redir) = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    {
-        if let Ok(resp) = hf_head_request(&no_redir, url, token).send().await {
-            if let Some(linked) = resp
-                .headers()
-                .get("x-linked-size")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-            {
-                return Some(linked);
-            }
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            _ = tokio::time::sleep(Duration::from_millis(25)) => ensure_download_not_cancelled(cancel)?,
+            result = &mut work => { ensure_download_not_cancelled(cancel)?; return Ok(result); }
         }
     }
-
-    hf_head_request(client, url, token)
-        .send()
-        .await
-        .ok()
-        .and_then(|resp| resp.content_length())
 }
 
 async fn local_file_len(path: &Path) -> Result<Option<u64>, String> {
@@ -370,25 +440,13 @@ pub(crate) fn safe_join(root: &Path, rel_path: &str) -> Result<PathBuf, String> 
     Ok(root.join(safe))
 }
 
-pub async fn download_hf_repo(
+pub(crate) async fn download_hf_repo(
     options: HfRepoDownloadOptions,
-) -> Result<HfRepoDownloadReport, String> {
-    if !options.repo_id.contains('/') {
-        return Err(format!(
-            "Invalid Hugging Face repo id '{}'.",
-            options.repo_id
-        ));
-    }
-
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
-    let token = options.token.as_deref();
-
-    emit(
-        &options,
-        progress(
+) -> Result<crate::artifact_install::InstallReceipt, String> {
+    let source = hf::HfSource::managed(options.token.clone())?;
+    let filter = options.file_filter.clone();
+    if let Some(emit) = &options.progress {
+        emit(progress(
             &options.domain,
             &options.artifact_id,
             "preparing",
@@ -398,284 +456,28 @@ pub async fn download_hf_repo(
             0,
             0,
             None,
-        ),
-    );
-
-    let file_filter = options.file_filter.clone();
-    let mut files = fetch_hf_repo_files(&client, &options.repo_id, token, options.gated, |path| {
-        default_hf_file_filter(path)
-            && match &file_filter {
-                Some(filter) => filter(path),
-                None => true,
-            }
-    })
-    .await?;
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let mut total_bytes = 0u64;
-    for file in &mut files {
-        ensure_not_cancelled(options.cancel_flag.as_ref())?;
-        if file.size.is_none() {
-            let url = format!(
-                "https://huggingface.co/{}/resolve/main/{}",
-                options.repo_id,
-                encode_hf_path(&file.path)
-            );
-            file.size = resolve_remote_file_size(&client, &url, token).await;
-        }
-        if let Some(size) = file.size {
-            total_bytes = total_bytes.saturating_add(size);
-        }
+        ));
     }
-
-    let had_staging = options.staging_dir.exists();
-    if had_staging && !options.resume_existing_staging {
-        tokio_fs::remove_dir_all(&options.staging_dir)
-            .await
-            .map_err(|err| format!("Failed to clear staging dir: {err}"))?;
-    } else if had_staging && !options.staging_dir.is_dir() {
-        tokio_fs::remove_file(&options.staging_dir)
-            .await
-            .map_err(|err| format!("Failed to clear invalid staging file: {err}"))?;
-    }
-    tokio_fs::create_dir_all(&options.staging_dir)
+    let files = source
+        .files(&options.repo_id, options.cancel_flag.as_ref(), |path| {
+            filter.as_ref().is_none_or(|filter| filter(path))
+        })
+        .await?;
+    source
+        .install(
+            &options.final_dir,
+            &options.domain,
+            &options.artifact_id,
+            files,
+            options.cancel_flag,
+            options.progress,
+            move |root| options.validation.check(root),
+        )
         .await
-        .map_err(|err| format!("Failed to create staging dir: {err}"))?;
-
-    let file_count = files.len();
-    let mut downloaded_bytes = 0u64;
-    let initial_phase = if had_staging && options.resume_existing_staging {
-        "recovering"
-    } else {
-        "downloading"
-    };
-    emit(
-        &options,
-        progress(
-            &options.domain,
-            &options.artifact_id,
-            initial_phase,
-            None,
-            Some(0),
-            Some(file_count),
-            0,
-            total_bytes,
-            None,
-        ),
-    );
-
-    for (index, file) in files.iter().enumerate() {
-        ensure_not_cancelled(options.cancel_flag.as_ref())?;
-        let target = safe_join(&options.staging_dir, &file.path)?;
-        if let Some(parent) = target.parent() {
-            tokio_fs::create_dir_all(parent)
-                .await
-                .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
-        }
-
-        let existing_len = local_file_len(&target).await?.unwrap_or(0);
-        if let Some(expected) = file.size {
-            if existing_len == expected {
-                downloaded_bytes = downloaded_bytes.saturating_add(existing_len);
-                emit(
-                    &options,
-                    progress(
-                        &options.domain,
-                        &options.artifact_id,
-                        initial_phase,
-                        Some(&file.path),
-                        Some(index + 1),
-                        Some(file_count),
-                        downloaded_bytes,
-                        total_bytes,
-                        None,
-                    ),
-                );
-                continue;
-            }
-        }
-
-        let mut resume_from = match file.size {
-            Some(expected) if existing_len > 0 && existing_len < expected => existing_len,
-            _ => 0,
-        };
-        downloaded_bytes = downloaded_bytes.saturating_add(resume_from);
-
-        let url = format!(
-            "https://huggingface.co/{}/resolve/main/{}",
-            options.repo_id,
-            encode_hf_path(&file.path)
-        );
-        let mut request = hf_request(&client, &url, token);
-        if resume_from > 0 {
-            request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
-        }
-
-        emit(
-            &options,
-            progress(
-                &options.domain,
-                &options.artifact_id,
-                "downloading",
-                Some(&file.path),
-                Some(index + 1),
-                Some(file_count),
-                downloaded_bytes,
-                total_bytes,
-                None,
-            ),
-        );
-
-        let response = request
-            .send()
-            .await
-            .map_err(|err| format!("Failed to fetch {}: {err}", file.path))?;
-        let status = response.status();
-        let is_resuming = resume_from > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT;
-        if !status.is_success() {
-            return Err(format!("Failed to download {}: HTTP {status}", file.path));
-        }
-        if resume_from > 0 && !is_resuming {
-            downloaded_bytes = downloaded_bytes.saturating_sub(resume_from);
-            resume_from = 0;
-        }
-
-        let mut open_options = tokio_fs::OpenOptions::new();
-        open_options.create(true).write(true);
-        if is_resuming {
-            open_options.append(true);
-        } else {
-            open_options.truncate(true);
-        }
-        let mut output = open_options
-            .open(&target)
-            .await
-            .map_err(|err| format!("Failed to open {}: {err}", target.display()))?;
-
-        let mut stream = response.bytes_stream();
-        let mut last_emit = Instant::now();
-        let throttle = Duration::from_millis(200);
-        while let Some(chunk) = stream.next().await {
-            ensure_not_cancelled(options.cancel_flag.as_ref())?;
-            let chunk = chunk.map_err(|err| format!("Stream failed for {}: {err}", file.path))?;
-            output
-                .write_all(&chunk)
-                .await
-                .map_err(|err| format!("Failed to write {}: {err}", file.path))?;
-            downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
-
-            if last_emit.elapsed() >= throttle {
-                emit(
-                    &options,
-                    progress(
-                        &options.domain,
-                        &options.artifact_id,
-                        "downloading",
-                        Some(&file.path),
-                        Some(index + 1),
-                        Some(file_count),
-                        downloaded_bytes,
-                        total_bytes,
-                        None,
-                    ),
-                );
-                last_emit = Instant::now();
-            }
-        }
-        output
-            .flush()
-            .await
-            .map_err(|err| format!("Failed to flush {}: {err}", file.path))?;
-
-        if let Some(expected) = file.size {
-            let actual = local_file_len(&target).await?.unwrap_or(0);
-            if actual != expected {
-                return Err(format!(
-                    "Downloaded {} but expected {expected} bytes and found {actual} bytes.",
-                    file.path
-                ));
-            }
-        }
-
-        if resume_from == 0 && file.size.is_none() {
-            downloaded_bytes = downloaded_bytes.max(local_file_len(&target).await?.unwrap_or(0));
-        }
-        emit(
-            &options,
-            progress(
-                &options.domain,
-                &options.artifact_id,
-                "downloading",
-                Some(&file.path),
-                Some(index + 1),
-                Some(file_count),
-                downloaded_bytes,
-                total_bytes,
-                None,
-            ),
-        );
-    }
-
-    ensure_not_cancelled(options.cancel_flag.as_ref())?;
-    emit(
-        &options,
-        progress(
-            &options.domain,
-            &options.artifact_id,
-            "installing",
-            None,
-            Some(file_count),
-            Some(file_count),
-            downloaded_bytes,
-            total_bytes,
-            None,
-        ),
-    );
-
-    if let Some(parent) = options.final_dir.parent() {
-        tokio_fs::create_dir_all(parent)
-            .await
-            .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
-    }
-    if options.final_dir.exists() {
-        tokio_fs::remove_dir_all(&options.final_dir)
-            .await
-            .map_err(|err| format!("Failed to clear existing install: {err}"))?;
-    }
-    tokio_fs::rename(&options.staging_dir, &options.final_dir)
-        .await
-        .map_err(|err| {
-            format!(
-                "Failed to move staging into place ({} -> {}): {err}",
-                options.staging_dir.display(),
-                options.final_dir.display()
-            )
-        })?;
-
-    emit(
-        &options,
-        progress(
-            &options.domain,
-            &options.artifact_id,
-            "complete",
-            None,
-            Some(file_count),
-            Some(file_count),
-            downloaded_bytes,
-            total_bytes,
-            None,
-        ),
-    );
-
-    Ok(HfRepoDownloadReport {
-        final_dir: options.final_dir,
-        file_count,
-        downloaded_bytes,
-        total_bytes,
-    })
 }
 
-pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadReport, String> {
+pub async fn download_file(options: FileDownloadOptions) -> Result<(), String> {
+    ensure_not_cancelled(options.cancel_flag.as_ref())?;
     let client = reqwest::Client::new();
     if let Some(parent) = options.partial_path.parent() {
         tokio_fs::create_dir_all(parent)
@@ -699,17 +501,28 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
         ),
     );
 
-    let mut response =
-        get_file_with_optional_auth(&client, &options.url, Some(resume_from), &options)
+    if options.expected_size.is_some_and(|size| resume_from > size) {
+        tokio_fs::remove_file(&options.partial_path)
             .await
-            .map_err(|err| format!("Failed to download {}: {err}", options.url))?;
+            .map_err(|e| e.to_string())?;
+        resume_from = 0;
+    }
+    let mut response = cancellable(
+        options.cancel_flag.as_ref(),
+        get_file_with_optional_auth(&client, &options.url, Some(resume_from), &options),
+    )
+    .await?
+    .map_err(|_| format!("Failed to download {}.", options.artifact_id))?;
     let status = response.status();
-    if resume_from > 0 && status == reqwest::StatusCode::OK {
+    if resume_from > 0 && status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
         let _ = tokio_fs::remove_file(&options.partial_path).await;
         resume_from = 0;
-        response = get_file_with_optional_auth(&client, &options.url, None, &options)
-            .await
-            .map_err(|err| format!("Failed to restart {}: {err}", options.url))?;
+        response = cancellable(
+            options.cancel_flag.as_ref(),
+            get_file_with_optional_auth(&client, &options.url, None, &options),
+        )
+        .await?
+        .map_err(|_| format!("Failed to restart {}.", options.artifact_id))?;
     }
     let status = response.status();
     let is_resuming = resume_from > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT;
@@ -718,6 +531,36 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
             "Failed to download {}: HTTP {}",
             options.artifact_id, status
         ));
+    }
+    if status == reqwest::StatusCode::PARTIAL_CONTENT {
+        let valid = response
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("bytes "))
+            .and_then(|v| v.split_once('/'))
+            .and_then(|(range, total)| {
+                range
+                    .split_once('-')
+                    .map(|(start, end)| (start, end, total))
+            })
+            .is_some_and(|(start, end, total)| {
+                start.parse::<u64>().ok() == Some(resume_from)
+                    && end
+                        .parse::<u64>()
+                        .ok()
+                        .zip(total.parse::<u64>().ok())
+                        .is_some_and(|(end, total)| {
+                            end >= resume_from
+                                && end < total
+                                && options
+                                    .expected_size
+                                    .is_none_or(|expected| expected == total)
+                        })
+            });
+        if !valid {
+            return Err("The server returned an invalid download resume range; existing installation preserved.".into());
+        }
     }
     if resume_from > 0 && !is_resuming {
         let _ = tokio_fs::remove_file(&options.partial_path).await;
@@ -748,14 +591,21 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
     let mut stream = response.bytes_stream();
     let throttle = Duration::from_millis(200);
     let mut last_emit = Instant::now();
-    while let Some(chunk) = stream.next().await {
+    while let Some(chunk) = cancellable(options.cancel_flag.as_ref(), stream.next()).await? {
         ensure_not_cancelled(options.cancel_flag.as_ref())?;
-        let chunk = chunk.map_err(|err| format!("Download stream failed: {err}"))?;
+        let chunk =
+            chunk.map_err(|_| "Download stream was interrupted; retry to resume.".to_string())?;
         output
             .write_all(&chunk)
             .await
             .map_err(|err| format!("Failed to write {}: {err}", options.partial_path.display()))?;
         downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if options
+            .expected_size
+            .is_some_and(|expected| downloaded > expected)
+        {
+            return Err("Downloaded data exceeds the publisher's file size.".into());
+        }
         if last_emit.elapsed() >= throttle {
             emit_file(
                 &options,
@@ -779,7 +629,12 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
         .await
         .map_err(|err| format!("Failed to flush {}: {err}", options.partial_path.display()))?;
 
-    if response_total > 0 && downloaded != response_total {
+    drop(output);
+    if (response_total > 0 && downloaded != response_total)
+        || options
+            .expected_size
+            .is_some_and(|expected| downloaded != expected)
+    {
         let _ = tokio_fs::remove_file(&options.partial_path).await;
         return Err(format!(
             "Download incomplete for {}: got {downloaded} bytes, expected {response_total}.",
@@ -788,7 +643,11 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
     }
 
     if let Some(expected_sha256) = options.expected_sha256.as_deref() {
-        let actual = sha256_file(&options.partial_path).await?;
+        let actual = cancellable(
+            options.cancel_flag.as_ref(),
+            sha256_file(&options.partial_path),
+        )
+        .await??;
         if !actual.eq_ignore_ascii_case(expected_sha256.trim()) {
             let _ = tokio_fs::remove_file(&options.partial_path).await;
             return Err(format!(
@@ -803,6 +662,7 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
             .await
             .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
     }
+    ensure_not_cancelled(options.cancel_flag.as_ref())?;
     tokio_fs::rename(&options.partial_path, &options.final_path)
         .await
         .map_err(|err| {
@@ -828,11 +688,7 @@ pub async fn download_file(options: FileDownloadOptions) -> Result<FileDownloadR
         ),
     );
 
-    Ok(FileDownloadReport {
-        final_path: options.final_path,
-        downloaded_bytes: downloaded,
-        total_bytes: response_total,
-    })
+    Ok(())
 }
 
 async fn get_file_with_optional_auth(
@@ -841,13 +697,12 @@ async fn get_file_with_optional_auth(
     range_start: Option<u64>,
     options: &FileDownloadOptions,
 ) -> Result<reqwest::Response, String> {
-    if let Some(token) = options
-        .bearer_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
+    if let Some(authorization) = options
+        .authorization
+        .as_ref()
+        .filter(|authorization| authorization.applies_to(url))
     {
-        let mut request = client.get(url).bearer_auth(token);
+        let mut request = client.get(url).bearer_auth(&authorization.token);
         if let Some(start) = range_start.filter(|start| *start > 0) {
             request = request.header(reqwest::header::RANGE, format!("bytes={start}-"));
         }
@@ -867,7 +722,10 @@ async fn sha256_file(path: &Path) -> Result<String, String> {
         .await
         .map_err(|err| format!("Failed to open {} for checksum: {err}", path.display()))?;
     let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 1024 * 1024];
+    // This buffer lives across read().await. An inline array made every caller's
+    // future exceed a megabyte even when no checksum/download was needed.
+    // Allocate the bounded buffer only when verification actually runs.
+    let mut buffer = vec![0_u8; 1024 * 1024];
     loop {
         let bytes_read = file
             .read(&mut buffer)
@@ -882,13 +740,58 @@ async fn sha256_file(path: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
-        cancel_download_job, clear_download_cancel_flag, default_hf_file_filter, encode_hf_path,
-        register_download_cancel_flag, safe_join,
+        begin_download_job, cancel_download_job, default_hf_file_filter, encode_hf_path, safe_join,
     };
     use std::path::Path;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn checksum_streams_all_chunks_on_a_small_standard_stack() {
+        fn layout<F, R>(_: F) -> usize
+        where
+            F: FnOnce(&'static Path) -> R,
+        {
+            std::mem::size_of::<R>()
+        }
+        // Fail before starting the small worker if an inline buffer regresses.
+        let bytes = layout(super::sha256_file);
+        assert!(bytes < 16 * 1024, "checksum future grew to {bytes} bytes");
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("multi-chunk.bin");
+        let content: Vec<u8> = (0..2 * 1024 * 1024 + 73).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, content).unwrap();
+        let worker = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(async {
+                    assert_eq!(
+                        super::sha256_file(&path).await.unwrap(),
+                        "4f1d274e7808483b6c4d7964f3527f657fc92930df3aadb246131654e47fc467"
+                    );
+                    let empty = directory.path().join("empty.bin");
+                    std::fs::write(&empty, []).unwrap();
+                    assert_eq!(
+                        super::sha256_file(&empty).await.unwrap(),
+                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                    );
+                    assert!(super::sha256_file(&directory.path().join("missing.bin"))
+                        .await
+                        .unwrap_err()
+                        .contains("checksum"));
+                });
+            })
+            .unwrap();
+        worker.join().unwrap();
+    }
 
     #[test]
     fn hf_path_encoding_preserves_segments() {
@@ -933,11 +836,12 @@ mod tests {
 
     #[test]
     fn cancel_download_job_sets_registered_flag() {
-        let flag = register_download_cancel_flag("tts", "org/model");
+        let job = begin_download_job("tts", "org/model").unwrap();
+        let flag = job.flag();
         assert!(!flag.load(Ordering::Relaxed));
         assert!(cancel_download_job("tts", "org/model"));
         assert!(flag.load(Ordering::Relaxed));
-        clear_download_cancel_flag("tts", "org/model");
+        drop(job);
     }
 
     #[test]

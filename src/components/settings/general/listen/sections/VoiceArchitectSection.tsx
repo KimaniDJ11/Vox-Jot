@@ -102,6 +102,9 @@ export const VoiceArchitectSection: React.FC<{
     initialUiDraft.createVoiceTool === "tuning" ? "tuning" : "my-voices",
   );
   const lastDraftSelectionKeyRef = useRef<string | null>(null);
+  const draftVoiceSelectionRef = useRef("");
+  const draftVoiceAttemptRef = useRef(0);
+  const [draftVoiceAttempt, setDraftVoiceAttempt] = useState(0);
   const hasTunedVoiceChanges = useMemo(
     () => !voiceTuningMatchesDefault(draftTuning),
     [draftTuning],
@@ -221,6 +224,12 @@ export const VoiceArchitectSection: React.FC<{
       providerIdForControls === speech.activePreset.provider_id &&
       modelIdForControls === speech.activePreset.model_id;
 
+    const selectionKey = `${providerIdForControls}::${modelIdForControls}`;
+    if (draftVoiceSelectionRef.current !== selectionKey) {
+      draftVoiceSelectionRef.current = selectionKey;
+      draftVoiceAttemptRef.current = 0;
+    }
+
     if (!providerIdForControls || !modelIdForControls) {
       setDraftVoices([]);
       return;
@@ -246,6 +255,11 @@ export const VoiceArchitectSection: React.FC<{
       })
       .catch((error) => {
         if (cancelled) return;
+        if (draftVoiceAttemptRef.current < 1) {
+          draftVoiceAttemptRef.current += 1;
+          setDraftVoiceAttempt((attempt) => attempt + 1);
+          return;
+        }
         console.warn("Failed to load voices for the draft model:", error);
         setDraftVoices([]);
       });
@@ -254,13 +268,14 @@ export const VoiceArchitectSection: React.FC<{
       cancelled = true;
     };
   }, [
+    availableDraftModels,
     draftModelId,
     draftProviderId,
+    draftVoiceAttempt,
     speech.activePreset,
     speech.loadingVoices,
     speech.settings,
     speech.setStatusMessage,
-    availableDraftModels,
     speech.voices,
   ]);
 

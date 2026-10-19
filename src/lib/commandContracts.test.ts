@@ -1,24 +1,24 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { commands } from "@/bindings";
-import type { commands as publishedCommands } from "../../tests/contracts/native-api.v1";
+import type { commands as publishedCommands } from "../../tests/contracts/native-api";
 
 // TypeScript checks argument and response shapes structurally, so moving a
 // response into a named type cannot hide a breaking change or fail spuriously.
 const publicApi: typeof publishedCommands = commands;
 
-describe("published native command contracts", () => {
-  const source = readFileSync("tests/contracts/native-api.v1.ts", "utf8");
+describe("canonical native command contracts", () => {
+  const source = readFileSync("tests/contracts/native-api.ts", "utf8");
 
-  it("preserves every published command name, arguments and return type", () => {
+  it("covers every canonical command name, arguments and return type", () => {
     const names = [...source.matchAll(/^\s+(\w+): \(/gm)];
-    expect(names).toHaveLength(381);
+    expect(names.length).toBe(Object.keys(commands).length);
     for (const match of names) {
       expect(publicApi, match[1]).toHaveProperty(match[1]);
     }
   });
 
-  it("permits every published command through the app capability", () => {
+  it("permits every canonical command through the app capability", () => {
     const permissions = readFileSync(
       "src-tauri/permissions/app-commands.toml",
       "utf8",

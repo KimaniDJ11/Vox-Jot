@@ -1,4 +1,4 @@
-use crate::audio_playback;
+use crate::owned_speech_runtime::{SpeechOperation, SpeechRuntimeSession};
 use crate::settings::{
     sanitize_tts_voice_tuning_for_target, TtsVoiceTuningSettings, TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
 };
@@ -7,6 +7,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -17,7 +18,32 @@ pub const DEFAULT_SIDECAR_URL: &str = "http://127.0.0.1:8008/v1/audio/speech";
 pub const RUNTIME_TTS_REQUEST_TIMEOUT_SECS: u64 = 180;
 const SIDECAR_CANCEL_POLL_MS: u64 = 100;
 
+/// The request carries either an app-owned session or an explicitly configured
+/// external endpoint. External servers are never adopted as app-owned workers.
+#[derive(Clone)]
+pub enum SidecarTransport {
+    Managed(Arc<SpeechRuntimeSession>),
+    Configured(crate::http_transport::Endpoint),
+}
+
+impl SidecarTransport {
+    pub fn configured(url: &str, access: crate::http_transport::Access) -> Result<Self, String> {
+        Ok(Self::Configured(
+            crate::http_transport::Endpoint::parse(url, access)?
+                .with_connect_timeout(Duration::from_secs(5)),
+        ))
+    }
+
+    fn synthesis_request(&self, timeout: Duration) -> Result<reqwest::RequestBuilder, String> {
+        match self {
+            Self::Managed(session) => session.request(SpeechOperation::Synthesize, timeout),
+            Self::Configured(endpoint) => Ok(endpoint.post()?.timeout(timeout)),
+        }
+    }
+}
+
 pub fn synthesize_sidecar_chunk(
+    transport: &SidecarTransport,
     text: &str,
     provider_id: &str,
     model_id: Option<&str>,
@@ -32,8 +58,6 @@ pub fn synthesize_sidecar_chunk(
         return Err("Speech output was cancelled.".to_string());
     }
 
-    let sidecar_url = std::env::var("VOX_JOT_TTS_SIDECAR_URL")
-        .unwrap_or_else(|_| DEFAULT_SIDECAR_URL.to_string());
     let runtime_target = sidecar_runtime_target(provider_id, model_id);
 
     let payload = build_sidecar_request_payload(
@@ -50,7 +74,7 @@ pub fn synthesize_sidecar_chunk(
     let http_timeout_secs = RUNTIME_TTS_REQUEST_TIMEOUT_SECS;
 
     let (bytes, content_type) = run_sidecar_request_blocking(
-        sidecar_url,
+        transport,
         runtime_target,
         payload,
         http_timeout_secs,
@@ -69,42 +93,34 @@ pub fn synthesize_sidecar_chunk(
 }
 
 fn run_sidecar_request_blocking(
-    sidecar_url: String,
+    transport: &SidecarTransport,
     runtime_target: String,
     payload: serde_json::Value,
     http_timeout_secs: u64,
     stop_flag: &AtomicBool,
 ) -> Result<(Vec<u8>, Option<String>), String> {
     let future = fetch_sidecar_audio(
-        sidecar_url,
+        transport,
         runtime_target,
         payload,
         http_timeout_secs,
         stop_flag,
     );
 
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("Failed to start TTS sidecar runtime: {err}"))?
-        .block_on(future)
+    crate::owned_speech_runtime::speech_block_on(future)?
 }
 
 async fn fetch_sidecar_audio(
-    sidecar_url: String,
+    transport: &SidecarTransport,
     runtime_target: String,
     payload: serde_json::Value,
     http_timeout_secs: u64,
     stop_flag: &AtomicBool,
 ) -> Result<(Vec<u8>, Option<String>), String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(http_timeout_secs))
-        .build()
-        .map_err(|err| format!("Failed to create TTS sidecar client: {err}"))?;
     let response = await_sidecar_cancelable(
         async {
-            client
-                .post(&sidecar_url)
+            transport
+                .synthesis_request(Duration::from_secs(http_timeout_secs))?
                 .json(&payload)
                 .send()
                 .await
@@ -124,7 +140,11 @@ async fn fetch_sidecar_audio(
     .await?;
     if !response.status().is_success() {
         let status = response.status();
-        let body = response.text().await.unwrap_or_default();
+        let body = await_sidecar_cancelable(
+            async { Ok(response.text().await.unwrap_or_default()) },
+            stop_flag,
+        )
+        .await?;
         let detail = sidecar_error_detail(&body);
         return Err(if detail.is_empty() {
             format!("{runtime_target} returned HTTP {status}")
@@ -149,6 +169,70 @@ async fn fetch_sidecar_audio(
     )
     .await?;
     Ok((bytes, content_type))
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+
+    #[test]
+    fn cancelling_pending_audio_and_error_bodies_returns_promptly() {
+        for status in ["200 OK", "500 Internal Server Error"] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let (headers_sent, headers_received) = mpsc::channel();
+            let (release, released) = mpsc::channel();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 100000\r\nContent-Type: audio/wav\r\n\r\n").unwrap();
+                stream.flush().unwrap();
+                headers_sent.send(()).unwrap();
+                let _ = released.recv_timeout(Duration::from_secs(5));
+            });
+            let stop = Arc::new(AtomicBool::new(false));
+            let requesting_stop = Arc::clone(&stop);
+            let (completed, result) = mpsc::channel();
+            let requesting = std::thread::spawn(move || {
+                let transport = SidecarTransport::configured(
+                    &format!("http://{address}/speech"),
+                    crate::http_transport::Access::LocalOnly,
+                )
+                .unwrap();
+                completed
+                    .send(run_sidecar_request_blocking(
+                        &transport,
+                        "test".into(),
+                        serde_json::json!({}),
+                        3,
+                        &requesting_stop,
+                    ))
+                    .unwrap();
+            });
+            headers_received
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            stop.store(true, Ordering::Release);
+            let response = result.recv_timeout(Duration::from_secs(1));
+            release.send(()).unwrap();
+            server.join().unwrap();
+            requesting.join().unwrap();
+            assert!(response.unwrap().unwrap_err().contains("cancelled"));
+        }
+    }
 }
 
 async fn await_sidecar_cancelable<T, F>(future: F, stop_flag: &AtomicBool) -> Result<T, String>
@@ -186,38 +270,6 @@ where
     }
 }
 
-#[allow(dead_code)]
-pub fn speak_sidecar_chunk(
-    text: &str,
-    provider_id: &str,
-    model_id: Option<&str>,
-    profile_id: Option<&str>,
-    locale: Option<&str>,
-    preferred_voice_id: Option<&str>,
-    voice: Option<&VoiceInfo>,
-    tuning: &TtsVoiceTuningSettings,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let temp_file = synthesize_sidecar_chunk(
-        text,
-        provider_id,
-        model_id,
-        profile_id,
-        locale,
-        preferred_voice_id,
-        voice,
-        tuning,
-        stop_flag,
-    )?;
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&temp_file, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play sidecar speech audio: {err}"));
-    let _ = fs::remove_file(&temp_file);
-    play_result
-}
-
 pub fn sidecar_audio_extension(content_type: Option<&str>, bytes: &[u8]) -> &'static str {
     let normalized = content_type
         .unwrap_or_default()
@@ -238,17 +290,6 @@ pub fn sidecar_audio_extension(content_type: Option<&str>, bytes: &[u8]) -> &'st
         _ if bytes.len() > 8 && &bytes[4..8] == b"ftyp" => "m4a",
         _ => "bin",
     }
-}
-
-pub fn sidecar_request_url_from_base(base_url: &str, path: &str) -> Option<reqwest::Url> {
-    let mut url = reqwest::Url::parse(base_url).ok()?;
-    url.set_path("/");
-    url.set_query(None);
-    url.set_fragment(None);
-    if path.is_empty() || path == "/" {
-        return Some(url);
-    }
-    url.join(path).ok()
 }
 
 pub fn sidecar_runtime_target(provider_id: &str, model_id: Option<&str>) -> String {

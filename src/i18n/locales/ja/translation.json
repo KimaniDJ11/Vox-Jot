@@ -1785,69 +1785,14 @@
     "speed": "速度"
   },
   "convo": {
-    "title": "コンボ",
-    "selection": {
-      "label": "選択",
-      "title": "選択",
-      "emptyState": "アプリ内のテキストをハイライト表示して、それについて会話を始めます。",
-      "pastePrompt": "または、以下のテキストを貼り付けて議論してください。",
-      "refreshSelection": "選択範囲を更新",
-      "copyLastReply": "最後の返信をコピー",
-      "refreshFailed": "現在、選択範囲またはクリップボードのスニペットをキャプチャできませんでした。",
-      "copiedReply": "最後の返信をコピーしました。",
-      "starterPrompts": [
-        "選択したテキストを要約します",
-        "もっとわかりやすく書き直してください",
-        "アクションアイテムを引き出す"
-      ]
-    },
     "settingsCoach": {
-      "label": "設定コーチ",
       "title": "設定コーチ",
-      "emptyState": "Vox Jot の機能や設定について何でも聞いてください。",
-      "openFailed": "その設定セクションを開けませんでした。",
-      "starterPrompts": [
-        "ディクテーションの待ち時間を短縮してください",
-        "後処理セットアップの説明",
-        "プライバシー関連の設定を表示する"
-      ],
       "description": "Vox Jot の設定がどこにあるかを質問すると、おすすめのパネルに直接移動できます。",
       "placeholder": "プッシュトゥトークを有効にするには？",
       "inputAriaLabel": "設定コーチに質問",
       "ask": "質問",
       "asking": "質問中...",
       "failed": "設定コーチに失敗しました。"
-    },
-    "filesContext": {
-      "label": "ファイルとコンテキスト",
-      "title": "ファイルとコンテキスト",
-      "emptyState": "テキストを貼り付けたり、ファイルを添付したり、ディスカッションするフォルダーを選択したりできます。",
-      "attachFiles": "ファイルを添付する",
-      "attachFolder": "フォルダーの添付",
-      "pasteText": "テキストを貼り付け",
-      "cancel": "キャンセル",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "添付されたコンテキストを要約する",
-        "主要な詳細を比較する",
-        "このコンテキストから応答の草案を作成する"
-      ]
-    },
-    "common": {
-      "speakReplies": "返事を話す",
-      "resetConversation": "会話をリセット",
-      "typeMessage": "メッセージを入力してください...",
-      "send": "送信",
-      "holdToSpeak": "押し続けて話す",
-      "recording": "録音中...",
-      "thinking": "考え中...",
-      "unavailable": "PersonaPlex 会話には Apple Silicon (M1 以降) が必要です。",
-      "helperNotRunning": "PersonaPlex ヘルパーが実行されていません。ポート 8765 でオーディオサーバーを起動します。",
-      "helperStarting": "PersonaPlex ヘルパーを開始しています...",
-      "helperStartFailed": "PersonaPlex オーディオ ヘルパーを開始できませんでした。",
-      "sendFailed": "アシスタントはそのメッセージに応答できませんでした。",
-      "audioCaptureFailed": "オーディオキャプチャを開始できませんでした。マイクの許可を確認してください。",
-      "audioTurnFailed": "オーディオターンに失敗しました。もう一度試すか、代わりに入力してください。"
     }
   },
   "listen": {
@@ -1917,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "マイクを起動しています…",
       "cloneProfiles": "プロファイルのクローンを作成する",
       "cloneProfilesDescription": "再利用可能な音声クローン ソース プロファイルを作成し、準備ができたプロファイルを保存された音声プリセットに変換します。",
       "refresh": "リフレッシュ",
@@ -1958,6 +1904,7 @@
       "profiles": "プロフィール"
     },
     "voiceChanger": {
+      "startingRecording": "マイクを起動しています…",
       "title": "ボイスチェンジャー",
       "downloadingOpenVoice": "オフライン音声変更用に OpenVoice を準備しています。",
       "preparing": "オフラインボイスチェンジャーを準備中です。",
@@ -2060,6 +2007,8 @@
       "tunedVoice": "調整済み",
       "unavailableVoiceModel": "モデルを利用できません",
       "loadingVoices": "利用可能な音声を読み込んでいます...",
+      "voiceLoadFailed": "一部の音声を読み込めませんでした。",
+      "retryVoiceLoad": "再試行",
       "noVoiceSearchResults": "これらのフィルターに一致するインストール済み音声プリセットはありません。",
       "tuning": "調整",
       "saveTunedVoice": "調整済み音声を保存",
@@ -2452,7 +2401,8 @@
         "playbackFailed": "リーダーの再生に失敗しました。",
         "copyFailed": "書類のテキストをコピーできませんでした。",
         "audioPrepareFailed": "リーダー音声を準備できませんでした。",
-        "audioExportFailed": "リーダー音声を書き出せませんでした。"
+        "audioExportFailed": "リーダー音声を書き出せませんでした。",
+        "removeFailed": "書類を削除できませんでした。"
       },
       "title": "リーダー",
       "description": "文書を取り込み、音声で読み上げ、ローカルの読書ライブラリに保存します。",
@@ -2655,7 +2605,8 @@
       "empty": "現在のフィルターに一致する OCR エンジンはありません。",
       "download": {
         "preparing": "ダウンロードを準備しています…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "モデルファイルをインポート中..."
       }
     },
     "tts": {
@@ -2687,7 +2638,8 @@
       "failed": "ダウンロードに失敗しました",
       "retry": "もう一度試す",
       "dismiss": "閉じる",
-      "cancel": "ダウンロードをキャンセル"
+      "cancel": "ダウンロードをキャンセル",
+      "cancelling": "ダウンロードをキャンセル中..."
     },
     "creativeAudio": {
       "title": "クリエイティブ音声",

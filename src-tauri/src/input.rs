@@ -27,7 +27,7 @@ pub fn ensure_enigo_initialized(app_handle: &AppHandle) -> Result<(), String> {
 /// Returns None if the state is not available or if getting the location fails.
 pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
     let enigo_state = app_handle.try_state::<EnigoState>()?;
-    let enigo = enigo_state.0.lock().ok()?;
+    let enigo = enigo_state.0.try_lock().ok()?;
     enigo.location().ok()
 }
 
@@ -43,107 +43,64 @@ pub fn send_paste_ctrl_v(enigo: &mut Enigo) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let (modifier_key, v_key_code) = (Key::Control, Key::Unicode('v'));
 
-    // Press modifier + V
-    enigo
-        .key(modifier_key, enigo::Direction::Press)
-        .map_err(|e| format!("Failed to press modifier key: {}", e))?;
-    enigo
-        .key(v_key_code, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click V key: {}", e))?;
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    enigo
-        .key(modifier_key, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release modifier key: {}", e))?;
-
-    Ok(())
+    send_chord(enigo, &[modifier_key], v_key_code, 100)
 }
 
-/// Sends a Ctrl+C or Cmd+C copy command using platform-specific virtual key codes.
 pub fn send_copy_ctrl_c(enigo: &mut Enigo) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    let (modifier_key, c_key_code) = (Key::Meta, Key::Other(8));
+    let (modifier, key) = (Key::Meta, Key::Other(8));
     #[cfg(target_os = "windows")]
-    let (modifier_key, c_key_code) = (Key::Control, Key::Other(0x43)); // VK_C
+    let (modifier, key) = (Key::Control, Key::Other(0x43));
     #[cfg(target_os = "linux")]
-    let (modifier_key, c_key_code) = (Key::Control, Key::Unicode('c'));
-
-    enigo
-        .key(modifier_key, enigo::Direction::Press)
-        .map_err(|e| format!("Failed to press modifier key: {}", e))?;
-    enigo
-        .key(c_key_code, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click C key: {}", e))?;
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    enigo
-        .key(modifier_key, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release modifier key: {}", e))?;
-
-    Ok(())
+    let (modifier, key) = (Key::Control, Key::Unicode('c'));
+    send_chord(enigo, &[modifier], key, 100)
 }
 
-/// Sends a Ctrl+Shift+V paste command.
-/// This is commonly used in terminal applications on Linux to paste without formatting.
-/// Note: On Wayland, this may not work - callers should check for Wayland and use alternative methods.
 pub fn send_paste_ctrl_shift_v(enigo: &mut Enigo) -> Result<(), String> {
-    // Platform-specific key definitions
     #[cfg(target_os = "macos")]
-    let (modifier_key, v_key_code) = (Key::Meta, Key::Other(9)); // Cmd+Shift+V on macOS
+    let (modifier, key) = (Key::Meta, Key::Other(9));
     #[cfg(target_os = "windows")]
-    let (modifier_key, v_key_code) = (Key::Control, Key::Other(0x56)); // VK_V
+    let (modifier, key) = (Key::Control, Key::Other(0x56));
     #[cfg(target_os = "linux")]
-    let (modifier_key, v_key_code) = (Key::Control, Key::Unicode('v'));
-
-    // Press Ctrl/Cmd + Shift + V
-    enigo
-        .key(modifier_key, enigo::Direction::Press)
-        .map_err(|e| format!("Failed to press modifier key: {}", e))?;
-    enigo
-        .key(Key::Shift, enigo::Direction::Press)
-        .map_err(|e| format!("Failed to press Shift key: {}", e))?;
-    enigo
-        .key(v_key_code, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click V key: {}", e))?;
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    enigo
-        .key(Key::Shift, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release Shift key: {}", e))?;
-    enigo
-        .key(modifier_key, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release modifier key: {}", e))?;
-
-    Ok(())
+    let (modifier, key) = (Key::Control, Key::Unicode('v'));
+    send_chord(enigo, &[modifier, Key::Shift], key, 100)
 }
 
-/// Sends a Shift+Insert paste command (Windows and Linux only).
-/// This is more universal for terminal applications and legacy software.
-/// Note: On Wayland, this may not work - callers should check for Wayland and use alternative methods.
 pub fn send_paste_shift_insert(enigo: &mut Enigo) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let insert_key_code = Key::Other(0x2D); // VK_INSERT
+    let key = Key::Other(0x2D);
     #[cfg(not(target_os = "windows"))]
-    let insert_key_code = Key::Other(0x76); // XK_Insert (keycode 118 / 0x76, also used as fallback)
+    let key = Key::Other(0x76);
+    send_chord(enigo, &[Key::Shift], key, 100)
+}
 
-    // Press Shift + Insert
-    enigo
-        .key(Key::Shift, enigo::Direction::Press)
-        .map_err(|e| format!("Failed to press Shift key: {}", e))?;
-    enigo
-        .key(insert_key_code, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click Insert key: {}", e))?;
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    enigo
-        .key(Key::Shift, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release Shift key: {}", e))?;
-
-    Ok(())
+/// Every return attempts to release all possibly pressed modifiers. The
+/// preserved key hold runs only on an output/selection background worker.
+pub(crate) fn send_chord(
+    enigo: &mut Enigo,
+    modifiers: &[Key],
+    key: Key,
+    hold_ms: u64,
+) -> Result<(), String> {
+    let result = (|| {
+        for modifier in modifiers {
+            enigo
+                .key(*modifier, enigo::Direction::Press)
+                .map_err(|e| e.to_string())?;
+        }
+        enigo
+            .key(key, enigo::Direction::Click)
+            .map_err(|e| e.to_string())?;
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+        Ok(())
+    })();
+    let mut release_error = None;
+    for modifier in modifiers.iter().rev() {
+        if let Err(error) = enigo.key(*modifier, enigo::Direction::Release) {
+            release_error = Some(error.to_string());
+        }
+    }
+    result.and(release_error.map_or(Ok(()), Err))
 }
 
 /// Pastes text directly using the enigo text method.

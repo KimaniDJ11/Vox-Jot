@@ -1,5 +1,4 @@
 pub mod audio;
-pub mod convo;
 pub mod corrections;
 pub mod denoise;
 pub mod history;
@@ -9,12 +8,15 @@ pub mod pinned_target;
 pub mod post_process;
 pub mod reader;
 pub mod settings;
+pub mod settings_coach;
 pub mod snippets;
 pub mod speech_analysis;
 pub mod stats;
 pub mod story_studio;
+pub mod text_output;
 pub mod transcription;
 pub mod tts;
+pub mod voice_sample;
 pub mod write_rules;
 
 use crate::actions::PostProcessRouteDebug;

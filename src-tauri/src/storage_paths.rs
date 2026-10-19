@@ -14,8 +14,6 @@ const TTS_RUNTIME_DIR: &str = "runtime";
 const TTS_DOWNLOADS_DIR: &str = "downloads";
 const LLM_MODELS_DIR: &str = "llm";
 const QWEN3_CACHE_DIR: &str = "qwen3-cache";
-const PERSONAPLEX_DIR: &str = "personaplex";
-const PERSONAPLEX_HELPER_NAME: &str = "audio-server";
 const LFM_AUDIO_GGUF_DIR: &str = "lfm-audio-gguf";
 const VIBEVOICE_DIR: &str = "vibevoice";
 const LFM2_TOOL_DIR: &str = "lfm2-tool";
@@ -64,7 +62,7 @@ fn is_reserved_top_level_model_dir(name: &str) -> bool {
             | TTS_RUNTIME_DIR
             | LLM_MODELS_DIR
             | QWEN3_CACHE_DIR
-            | PERSONAPLEX_DIR
+            | "personaplex" // Preserve existing orphan assets; never import or launch them.
             | LFM2_TOOL_DIR
             | OCR_MODELS_DIR
             | OCR_RUNTIME_DIR
@@ -157,14 +155,6 @@ pub fn llm_models_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
 
 pub fn qwen3_cache_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
     Ok(llm_models_dir(app)?.join(QWEN3_CACHE_DIR))
-}
-
-pub fn personaplex_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(llm_models_dir(app)?.join(PERSONAPLEX_DIR))
-}
-
-pub fn personaplex_helper_path(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(personaplex_dir(app)?.join(PERSONAPLEX_HELPER_NAME))
 }
 
 pub fn lfm_audio_gguf_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
@@ -367,14 +357,8 @@ fn migrate_legacy_llm_layout(app: &AppHandle) -> Result<(), String> {
         llm_models_dir(app).map_err(|err| format!("Failed to resolve LLM model dir: {err}"))?;
     let qwen_cache_dir =
         qwen3_cache_dir(app).map_err(|err| format!("Failed to resolve Qwen cache dir: {err}"))?;
-    let personaplex_dir =
-        personaplex_dir(app).map_err(|err| format!("Failed to resolve PersonaPlex dir: {err}"))?;
-    let personaplex_helper = personaplex_helper_path(app)
-        .map_err(|err| format!("Failed to resolve PersonaPlex helper path: {err}"))?;
-
     ensure_dir(&llm_dir)?;
     ensure_dir(&qwen_cache_dir)?;
-    ensure_dir(&personaplex_dir)?;
 
     if let Some(home) = dirs::home_dir() {
         let legacy_qwen_cache = home.join("Apps").join("Models").join(QWEN3_CACHE_DIR);
@@ -393,39 +377,6 @@ fn migrate_legacy_llm_layout(app: &AppHandle) -> Result<(), String> {
                     "legacy Qwen cache",
                 )?;
             }
-        }
-
-        for legacy_helper in [
-            home.join("Apps")
-                .join("speech-swift")
-                .join(".build")
-                .join("release")
-                .join(PERSONAPLEX_HELPER_NAME),
-            home.join("Apps")
-                .join("speech-swift")
-                .join(".build")
-                .join("arm64-apple-macosx")
-                .join("release")
-                .join(PERSONAPLEX_HELPER_NAME),
-            home.join("Apps")
-                .join("Models")
-                .join("speech-swift")
-                .join(".build")
-                .join("release")
-                .join(PERSONAPLEX_HELPER_NAME),
-            home.join("Apps")
-                .join("Models")
-                .join("speech-swift")
-                .join(".build")
-                .join("arm64-apple-macosx")
-                .join("release")
-                .join(PERSONAPLEX_HELPER_NAME),
-        ] {
-            copy_dir_if_missing(
-                &legacy_helper,
-                &personaplex_helper,
-                "PersonaPlex helper binary",
-            )?;
         }
     }
 
@@ -521,7 +472,6 @@ pub fn ensure_model_storage_layout(app: &AppHandle) -> Result<(), String> {
             .map_err(|err| format!("Failed to resolve TTS download dir: {err}"))?,
         llm_models_dir(app).map_err(|err| format!("Failed to resolve LLM dir: {err}"))?,
         qwen3_cache_dir(app).map_err(|err| format!("Failed to resolve Qwen cache: {err}"))?,
-        personaplex_dir(app).map_err(|err| format!("Failed to resolve PersonaPlex dir: {err}"))?,
     ] {
         if let Err(err) = ensure_dir(&dir) {
             warn!("{err}");
@@ -551,7 +501,6 @@ pub fn ensure_model_storage_layout(app: &AppHandle) -> Result<(), String> {
     migrate_legacy_llm_layout(app)?;
     migrate_local_model_snapshots(app)?;
     migrate_legacy_creative_audio_layout(app)?;
-    crate::ocr_models::migrate_local_ocr_snapshots(app);
 
     Ok(())
 }

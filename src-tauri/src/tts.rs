@@ -1,26 +1,19 @@
 use crate::model_platform::{
     CapabilityFlags, CatalogModelDescriptor, CatalogSourceKind, DomainCatalog, ModelDomain,
-    ProviderDescriptor, RuntimeRequirement, TtsAdvancedControlDescriptor, TtsAdvancedControlKind,
-    TtsControlGroup, TtsDeliverySupport, TtsExpressivenessMode,
+    ProviderDescriptor, RuntimeRequirement,
 };
+use crate::owned_speech_runtime::{SpeechOperation, SpeechRuntimeSession};
 use crate::portable;
 use crate::settings::{
     default_tts_model_store_dir, get_settings, is_local_base_url, AppSettings, TtsEnginePreference,
-    TtsStyleControlValue, TtsVoicePreset, TtsVoiceTuningSettings,
-    TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID, TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID,
-    TTS_MODEL_SYSTEM_DEFAULT_ID, TTS_MODEL_VIBEVOICE_DEFAULT_ID, TTS_PROVIDER_CHATTERBOX_ID,
-    TTS_PROVIDER_KOKORO_ID, TTS_PROVIDER_LFM_AUDIO_GGUF_ID, TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
-    TTS_PROVIDER_MLX_BARK_ID, TTS_PROVIDER_MLX_BREEZE_TTS_ID, TTS_PROVIDER_MLX_CHATTERBOX_ID,
-    TTS_PROVIDER_MLX_DIA_ID, TTS_PROVIDER_MLX_FISH_AUDIO_ID, TTS_PROVIDER_MLX_HIGGS_AUDIO_ID,
-    TTS_PROVIDER_MLX_INDEXTTS_ID, TTS_PROVIDER_MLX_IRODORI_TTS_ID, TTS_PROVIDER_MLX_KOKORO_ID,
-    TTS_PROVIDER_MLX_KUGEL_ID, TTS_PROVIDER_MLX_LFM_AUDIO_ID, TTS_PROVIDER_MLX_LONGCAT_AUDIODIT_ID,
-    TTS_PROVIDER_MLX_MELOTTS_ID, TTS_PROVIDER_MLX_MING_OMNI_ID, TTS_PROVIDER_MLX_MOSS_TTS_ID,
-    TTS_PROVIDER_MLX_OMNIVOICE_ID, TTS_PROVIDER_MLX_ORPHEUS_ID, TTS_PROVIDER_MLX_POCKET_TTS_ID,
-    TTS_PROVIDER_MLX_QWEN3TTS_ID, TTS_PROVIDER_MLX_SOPRANO_ID, TTS_PROVIDER_MLX_SPARK_ID,
-    TTS_PROVIDER_MLX_VIBEVOICE_ID, TTS_PROVIDER_MLX_VOXCPM_ID, TTS_PROVIDER_MLX_VOXTRAL_TTS_ID,
-    TTS_PROVIDER_MLX_ZONOS2_ID, TTS_PROVIDER_OPENVOICE_ID, TTS_PROVIDER_QWEN3_NATIVE_ID,
-    TTS_PROVIDER_SHERPA_PACK_ID, TTS_PROVIDER_SUPERTONIC_ID, TTS_PROVIDER_SYSTEM_BUILTIN_ID,
-    TTS_PROVIDER_VIBEVOICE_ID, TTS_PROVIDER_XTTS_ID,
+    TtsVoicePreset, TtsVoiceTuningSettings, TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID,
+    TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID, TTS_MODEL_SYSTEM_DEFAULT_ID,
+    TTS_MODEL_VIBEVOICE_DEFAULT_ID, TTS_PROVIDER_CHATTERBOX_ID, TTS_PROVIDER_KOKORO_ID,
+    TTS_PROVIDER_LFM_AUDIO_GGUF_ID, TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
+    TTS_PROVIDER_MLX_BREEZE_TTS_ID, TTS_PROVIDER_MLX_KOKORO_ID, TTS_PROVIDER_MLX_ORPHEUS_ID,
+    TTS_PROVIDER_OPENVOICE_ID, TTS_PROVIDER_QWEN3_NATIVE_ID, TTS_PROVIDER_SHERPA_PACK_ID,
+    TTS_PROVIDER_SUPERTONIC_ID, TTS_PROVIDER_SYSTEM_BUILTIN_ID, TTS_PROVIDER_VIBEVOICE_ID,
+    TTS_PROVIDER_XTTS_ID,
 };
 use crate::sidecar::SidecarBackend;
 use crate::tts_profiles;
@@ -29,17 +22,18 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::fs;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 mod catalog;
 mod chunking;
+mod controls;
 mod downloads;
+mod execution;
+mod install;
 mod migration;
 mod readback;
 mod runtime;
@@ -48,6 +42,10 @@ mod voices;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn control_contract_fixture() -> serde_json::Value {
+    controls::contract_fixture()
+}
 
 pub(crate) use catalog::{
     retired_tts_model_ids, supported_voice_profile_compatibility, tts_model_id_for_hf_repo,
@@ -63,7 +61,7 @@ use catalog::{
     MlxAudioTtsModelDefinition, PackDefinition, Qwen3PackDefinition, Qwen3PackFeatures,
     RuntimeListenCapabilities, RuntimeListenCatalogResponse, RuntimeListenModelCatalogEntry,
     RuntimeListenProviderCatalogEntry, RuntimeListenProviderDefinition, RuntimeListenReadiness,
-    RuntimeListenState, RuntimeListenVoiceEntry, RuntimeStyleControl, SherpaPackManifest,
+    RuntimeListenState, RuntimeListenVoiceEntry, SherpaPackManifest,
     MANAGED_RUNTIME_MODEL_DEFINITIONS, MLX_AUDIO_TTS_MODEL_DEFINITIONS, PACK_DEFINITIONS,
     QWEN3_PACK_DEFINITIONS,
 };
@@ -72,8 +70,8 @@ use downloads::SnapshotLayout;
 use migration::{legacy_dev_tts_store_dir, migrate_legacy_tts_model_layout};
 use readback::{is_preview_trigger, LastOutput};
 use runtime::{
-    copy_directory_recursive, current_runtime_platform_id, ensure_profile_supports_qwen3_base,
-    extract_archive, managed_speech_runtime_definition, managed_speech_runtime_entrypoint,
+    current_runtime_platform_id, ensure_profile_supports_qwen3_base,
+    managed_speech_runtime_definition, managed_speech_runtime_entrypoint,
     mlx_audio_language_for_locale, qwen3_language_for_locale, qwen3_runtime_binary_path,
     qwen3_runtime_definition, resolve_extracted_root, sherpa_runtime_binary_path,
     sherpa_runtime_definition, synthesize_lfm_audio_gguf_chunk, synthesize_mlx_audio_chunk,
@@ -82,8 +80,8 @@ use runtime::{
     MlxAudioContext, Qwen3CloneProfile, Qwen3Context, SherpaContext,
 };
 use sidecar::{
-    sidecar_error_detail, sidecar_request_url_from_base, sidecar_runtime_target,
-    synthesize_sidecar_chunk, DEFAULT_SIDECAR_URL,
+    sidecar_error_detail, sidecar_runtime_target, synthesize_sidecar_chunk, SidecarTransport,
+    DEFAULT_SIDECAR_URL,
 };
 #[cfg(target_os = "macos")]
 use voices::macos_system_voices;
@@ -93,14 +91,10 @@ use voices::{
     is_valid_mlx_voice_id, mlx_voice_label, mlx_voice_locale, mlx_voice_locale_for_provider,
 };
 
-const PACK_MANIFEST_NAME: &str = "vox_jot_tts_manifest.json";
 const DEFAULT_TTS_ASSET_BASE_URL: &str =
     "https://huggingface.co/IrieDinamik/vox-jot-models/resolve/main/tts/releases";
 const HIDDEN_RUNTIME_MODEL_IDS: &[&str] = &[];
 const APP_PATH_BLOCKED_TTS_MODEL_ISSUES: &[(&str, &str)] = &[];
-pub(crate) const TTS_COMMAND_STACK_BYTES: usize = 64 * 1024 * 1024;
-const TTS_COMMAND_MAX_CONCURRENCY: usize = 6;
-const TTS_RENDER_STACK_BYTES: usize = 64 * 1024 * 1024;
 const LFM_AUDIO_GGUF_HF_REPO_ID: &str = "IrieDinamik/LiquidAI-LFM2.5-Audio-1.5B-GGUF";
 const LFM_AUDIO_GGUF_HF_FILES: &[(&str, &str)] = &[
     ("LFM2.5-Audio-1.5B-Q4_0.gguf", "LFM2.5-Audio-1.5B-Q4_0.gguf"),
@@ -141,7 +135,7 @@ fn app_path_blocked_tts_model_issue(model_id: &str) -> Option<&'static str> {
         .find_map(|(blocked_id, issue)| (*blocked_id == model_id).then_some(*issue))
 }
 
-pub(crate) fn managed_speech_runtime_archive_for_app() -> Option<(&'static str, &'static str)> {
+pub(crate) fn managed_speech_runtime_archive_for_app() -> Option<(&'static str, String)> {
     managed_speech_runtime_definition()
         .map(|definition| (definition.platform_id, definition.archive_name))
 }
@@ -150,15 +144,13 @@ pub(crate) fn resolve_speech_runtime_root_for_app(base_dir: &Path) -> Option<Pat
     resolve_extracted_root(base_dir)
 }
 
-pub(crate) fn extract_speech_runtime_archive_for_app(
-    archive_path: &Path,
-    install_dir: &Path,
-) -> Result<(), String> {
-    extract_archive(archive_path, install_dir)
-}
+pub(crate) use install::install_bundled_speech_archive;
 
 fn managed_speech_runtime_is_current(root: &Path) -> bool {
-    if managed_speech_runtime_entrypoint(root).is_none() {
+    if managed_speech_runtime_entrypoint(root).is_none()
+        || !crate::owned_speech_runtime::runtime_protocol_is_current(root)
+        || crate::owned_speech_runtime::managed_python_path(root).is_none()
+    {
         return false;
     }
 
@@ -258,12 +250,65 @@ pub struct TtsAutoSpeakPlan {
 pub struct TtsManager {
     app_handle: AppHandle,
     playback_tracker: Mutex<TtsPlaybackTracker>,
-    /// Physical audio playback must be serialized so concurrent or cancelled
-    /// requests never play audio to the sound device simultaneously.
-    audio_playback_gate: std::sync::Mutex<()>,
+    audio_policy: Arc<crate::audio_policy::AudioPolicy>,
+    jobs: execution::SpeechJobs,
     last_output: Mutex<Option<LastOutput>>,
     cached_system_voices: Mutex<Option<Vec<VoiceInfo>>>,
     active_model_uses: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+/// Completed renderer outputs stay owned through worker/response handoff.
+/// Errors, cancellation and a dropped receiver delete them automatically.
+#[derive(Default)]
+pub(crate) struct RenderedAudioFiles(Vec<PathBuf>);
+
+impl RenderedAudioFiles {
+    /// Public synthesis APIs explicitly hand these paths to their authenticated
+    /// caller. This transfers ownership without copying files or adding I/O.
+    pub(crate) fn into_paths(mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.0)
+    }
+}
+impl AsRef<[PathBuf]> for RenderedAudioFiles {
+    fn as_ref(&self) -> &[PathBuf] {
+        &self.0
+    }
+}
+impl From<Vec<PathBuf>> for RenderedAudioFiles {
+    fn from(paths: Vec<PathBuf>) -> Self {
+        Self(paths)
+    }
+}
+impl Drop for RenderedAudioFiles {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+pub(crate) struct TtsRenderCancellation {
+    pub(crate) flag: Arc<AtomicBool>,
+    policy: std::sync::Weak<crate::audio_policy::AudioPolicy>,
+}
+impl TtsRenderCancellation {
+    pub(crate) fn for_app(app: &AppHandle) -> Self {
+        Self::for_policy(&app.state::<Arc<crate::audio_policy::AudioPolicy>>())
+    }
+    pub(crate) fn for_policy(policy: &Arc<crate::audio_policy::AudioPolicy>) -> Self {
+        Self {
+            flag: Arc::new(AtomicBool::new(false)),
+            policy: Arc::downgrade(policy),
+        }
+    }
+}
+impl Drop for TtsRenderCancellation {
+    fn drop(&mut self) {
+        self.flag.store(true, Ordering::Release);
+        if let Some(policy) = self.policy.upgrade() {
+            policy.request_observation();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -305,37 +350,48 @@ struct TtsPlaybackStatusEvent {
 pub(crate) struct TtsPlaybackTicket {
     pub(crate) request_id: u64,
     pub(crate) stop_flag: Arc<AtomicBool>,
+    _playback: crate::audio_policy::PlaybackLease,
 }
 
 #[derive(Default)]
 pub(crate) struct TtsPlaybackTracker {
-    pub(crate) next_request_id: u64,
-    pub(crate) active: Option<TtsPlaybackTicket>,
+    pub(crate) active: Option<TtsPlaybackProjection>,
+}
+
+/// Status projection only. The running operation owns the lease; an unwinding
+/// worker cannot leave the tracker holding playback admission open forever.
+pub(crate) struct TtsPlaybackProjection {
+    pub(crate) request_id: u64,
+    pub(crate) stop_flag: Arc<AtomicBool>,
 }
 
 impl TtsPlaybackTracker {
-    pub(crate) fn begin(&mut self) -> TtsPlaybackTicket {
-        if let Some(active) = self.active.as_ref() {
-            active.stop_flag.store(true, Ordering::Relaxed);
+    pub(crate) fn begin(
+        &mut self,
+        playback: crate::audio_policy::PlaybackLease,
+    ) -> Option<TtsPlaybackTicket> {
+        let stop_flag = playback.cancellation();
+        if stop_flag.load(Ordering::Acquire) {
+            return None;
         }
-
-        self.next_request_id = self.next_request_id.wrapping_add(1);
-        if self.next_request_id == 0 {
-            self.next_request_id = 1;
-        }
-
         let ticket = TtsPlaybackTicket {
-            request_id: self.next_request_id,
-            stop_flag: Arc::new(AtomicBool::new(false)),
+            request_id: playback.id(),
+            stop_flag,
+            _playback: playback,
         };
-        self.active = Some(ticket.clone());
-        ticket
+        self.active = Some(TtsPlaybackProjection {
+            request_id: ticket.request_id,
+            stop_flag: ticket.stop_flag.clone(),
+        });
+        Some(ticket)
     }
 
-    pub(crate) fn stop(&mut self) -> Option<TtsPlaybackTicket> {
-        let ticket = self.active.take()?;
-        ticket.stop_flag.store(true, Ordering::Relaxed);
-        Some(ticket)
+    pub(crate) fn take_cancelled(&mut self) -> Option<TtsPlaybackProjection> {
+        if self.active.as_ref()?.stop_flag.load(Ordering::Acquire) {
+            self.active.take()
+        } else {
+            None
+        }
     }
 
     pub(crate) fn is_active(&self, ticket: &TtsPlaybackTicket) -> bool {
@@ -362,9 +418,7 @@ impl TtsPlaybackTracker {
 #[derive(Debug, Clone)]
 pub(crate) struct TtsSpeakSession {
     pub(crate) ticket: TtsPlaybackTicket,
-    pub(crate) settings: AppSettings,
-    pub(crate) effective_settings: AppSettings,
-    pub(crate) selected_preset: Option<TtsVoicePreset>,
+    snapshot: execution::SpeechSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -395,56 +449,33 @@ fn is_cancellation_error(err: &str) -> bool {
     lower.contains("cancelled") || lower.contains("canceled")
 }
 
-fn tts_command_semaphore() -> &'static tokio::sync::Semaphore {
-    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
-    SEM.get_or_init(|| tokio::sync::Semaphore::new(TTS_COMMAND_MAX_CONCURRENCY))
-}
-
-pub(crate) async fn run_tts_async_on_dedicated_stack<T, F, Fut>(
-    thread_name: &'static str,
-    task: F,
-) -> Result<T, String>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + 'static,
-{
-    // TTS futures can grow large as model/runtime setup branches are added.
-    // Run them on a bounded pool of large-stack OS threads instead of the
-    // default macOS Tokio worker stack.
-    let _permit = tts_command_semaphore()
-        .acquire()
-        .await
-        .map_err(|_| "TTS command queue is unavailable.".to_string())?;
-    let handle = tokio::runtime::Handle::current();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    thread::Builder::new()
-        .name(thread_name.to_string())
-        .stack_size(TTS_COMMAND_STACK_BYTES)
-        .spawn(move || {
-            let result = handle.block_on(task());
-            let _ = tx.send(result);
-        })
-        .map_err(|err| format!("Failed to start TTS command thread: {err}"))?;
-
-    rx.await
-        .map_err(|_| "TTS command thread stopped before returning a result.".to_string())?
-}
-
-pub(crate) async fn speak_on_dedicated_thread(
+pub(crate) async fn speak_request(
     manager: Arc<TtsManager>,
     request: SpeakRequest,
-    thread_name: &'static str,
+    operation: &'static str,
 ) -> Result<TtsPlaybackOutcome, String> {
     let Some(session) = manager.begin_speak_session(&request)? else {
         return Ok(TtsPlaybackOutcome::Played);
     };
-
-    let mgr = Arc::clone(&manager);
-    run_tts_async_on_dedicated_stack(thread_name, move || async move {
-        mgr.speak(request, session).await
+    // Client loss cancels only this operation. Its worker still owns its model,
+    // request slot and native lease until a noninterruptible call drains.
+    struct ClientScope(crate::audio_policy::PlaybackLease);
+    impl Drop for ClientScope {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+    let _client = ClientScope(session.ticket._playback.clone());
+    // Engine selection can inspect installed assets (LFM/VibeVoice/Linux).
+    // Keep that existing control IO off IPC callbacks, as for Reader/HTTP.
+    let outcome = crate::background::run_background(operation, move || async move {
+        manager.speak(request, session).await
     })
-    .await
+    .await;
+    if let Err(error) = &outcome {
+        warn!("{operation}: {error}");
+    }
+    outcome
 }
 
 pub(crate) struct TtsModelUseGuard {
@@ -473,10 +504,15 @@ impl Drop for TtsModelUseGuard {
 
 impl TtsManager {
     pub fn new(app_handle: &AppHandle) -> Self {
+        let audio_policy = app_handle
+            .state::<Arc<crate::audio_policy::AudioPolicy>>()
+            .inner()
+            .clone();
         let manager = Self {
+            jobs: execution::SpeechJobs::new(audio_policy.clone()),
             app_handle: app_handle.clone(),
             playback_tracker: Mutex::new(TtsPlaybackTracker::default()),
-            audio_playback_gate: std::sync::Mutex::new(()),
+            audio_policy,
             last_output: Mutex::new(None),
             cached_system_voices: Mutex::new(None),
             active_model_uses: Arc::new(Mutex::new(HashMap::new())),
@@ -501,35 +537,19 @@ impl TtsManager {
             return Ok(None);
         }
 
-        if let Some(audio_manager) = self
-            .app_handle
-            .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
-        {
-            if audio_manager.is_recording() {
-                return Err("Stop recording before playing speech output.".to_string());
-            }
-        }
-
-        let settings = get_settings(&self.app_handle);
-        let selected_preset = self.resolved_preset_for_request(&settings, request);
-        let effective_settings =
-            effective_tts_settings_for_preset(&settings, selected_preset.as_ref());
-        let ticket = self.begin_playback_ticket();
+        let snapshot = execution::SpeechSettings::capture(self, request);
+        let ticket = self.begin_playback_ticket()?;
         self.emit_playback_status(&ticket, TtsPlaybackPhase::Preparing);
-
-        Ok(Some(TtsSpeakSession {
-            ticket,
-            settings,
-            effective_settings,
-            selected_preset,
-        }))
+        Ok(Some(TtsSpeakSession { ticket, snapshot }))
     }
 
-    pub(crate) fn begin_playback_ticket(&self) -> TtsPlaybackTicket {
+    pub(crate) fn begin_playback_ticket(&self) -> Result<TtsPlaybackTicket, String> {
+        let playback = self.audio_policy.begin_playback()?;
         self.playback_tracker
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .begin()
+            .begin(playback)
+            .ok_or_else(|| "Speech playback was cancelled or replaced.".into())
     }
 
     pub(crate) fn is_playback_ticket_active(&self, ticket: &TtsPlaybackTicket) -> bool {
@@ -559,28 +579,28 @@ impl TtsManager {
             return;
         }
 
-        let event = TtsPlaybackStatusEvent {
-            request_id: ticket.request_id,
-            phase,
-        };
+        self.emit_status(ticket.request_id, phase);
+    }
+
+    fn emit_status(&self, request_id: u64, phase: TtsPlaybackPhase) {
+        let event = TtsPlaybackStatusEvent { request_id, phase };
         let _ = self.app_handle.emit("tts-status", event);
 
         if phase.is_active() {
             crate::overlay::show_speech_overlay(
                 &self.app_handle,
-                ticket.request_id,
+                request_id,
                 phase.as_overlay_phase(),
             );
         } else if phase == TtsPlaybackPhase::Failed {
-            crate::overlay::show_speech_overlay(&self.app_handle, ticket.request_id, "failed");
+            crate::overlay::show_speech_overlay(&self.app_handle, request_id, "failed");
             let app_handle = self.app_handle.clone();
-            let request_id = ticket.request_id;
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(2500));
                 crate::overlay::hide_speech_overlay(&app_handle, request_id);
             });
         } else {
-            crate::overlay::hide_speech_overlay(&self.app_handle, ticket.request_id);
+            crate::overlay::hide_speech_overlay(&self.app_handle, request_id);
         }
     }
 
@@ -1168,15 +1188,6 @@ impl TtsManager {
         crate::external_model_storage::expand_candidates(candidates)
     }
 
-    fn find_managed_runtime_model_source(
-        &self,
-        definition: &ManagedRuntimeModelDefinition,
-    ) -> Option<PathBuf> {
-        self.managed_runtime_model_candidate_paths(definition)
-            .into_iter()
-            .find(|candidate| candidate.exists())
-    }
-
     fn qwen3_pack_candidate_paths(&self, definition: &Qwen3PackDefinition) -> Vec<PathBuf> {
         let mut candidates = Vec::new();
         let archive_name = self.qwen3_pack_archive_name(definition);
@@ -1226,12 +1237,6 @@ impl TtsManager {
         crate::external_model_storage::expand_candidates(candidates)
     }
 
-    fn find_qwen3_pack_source(&self, definition: &Qwen3PackDefinition) -> Option<PathBuf> {
-        self.qwen3_pack_candidate_paths(definition)
-            .into_iter()
-            .find(|candidate| candidate.exists())
-    }
-
     fn resolved_qwen3_pack_root(&self, definition: &Qwen3PackDefinition) -> Option<PathBuf> {
         if let Some(root) = self.installed_pack_root(definition.id) {
             return Some(root);
@@ -1246,33 +1251,6 @@ impl TtsManager {
             })
     }
 
-    fn install_local_pack_source(
-        &self,
-        source_path: &Path,
-        install_dir: &Path,
-        label: &str,
-    ) -> Result<(), String> {
-        if source_path.is_dir() {
-            if install_dir.exists() {
-                fs::remove_dir_all(install_dir)
-                    .map_err(|err| format!("Failed to clear archive destination: {err}"))?;
-            }
-            copy_directory_recursive(source_path, install_dir)
-                .map_err(|err| format!("Failed to install {label}: {err}"))?;
-            return Ok(());
-        }
-
-        if source_path.is_file() {
-            return extract_archive(source_path, install_dir);
-        }
-
-        Err(format!(
-            "{} source could not be found at {}",
-            label,
-            source_path.display()
-        ))
-    }
-
     async fn install_qwen3_pack(
         &self,
         definition: &Qwen3PackDefinition,
@@ -1280,24 +1258,20 @@ impl TtsManager {
     ) -> Result<(), String> {
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let install_dir = self.pack_install_dir(definition.id);
-        let label = format!("Qwen3 pack '{}'", definition.label);
-        if let Some(source_path) = self.find_qwen3_pack_source(definition) {
-            match self.install_local_pack_source(&source_path, &install_dir, &label) {
-                Ok(()) => return Ok(()),
-                Err(local_error) => {
-                    info!("{label}: local source failed ({local_error}), trying remote download");
-                }
-            }
-        }
-
+        self.ensure_qwen3_runtime_installed(cancel_flag.clone())
+            .await?;
         // Try the Vox Jot Hugging Face archive first, then the canonical model
         // snapshot when a prepackaged mirror is unavailable.
         let archive_name = self.qwen3_pack_archive_name(definition);
         let mirror_result = self
             .download_and_extract_archive(
                 &[self.asset_download_url(&archive_name)],
+                self.qwen3_pack_candidate_paths(definition)
+                    .into_iter()
+                    .find(|p| p.is_file()),
                 &install_dir,
-                &label,
+                definition.id,
+                install::Validation::QwenPack,
                 cancel_flag.clone(),
             )
             .await;
@@ -1308,13 +1282,14 @@ impl TtsManager {
                 if let Some(hf_repo) = definition.hf_repo_id {
                     crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
                     info!(
-                        "{label}: prepackaged mirror failed ({mirror_error}), falling back to Hugging Face ({hf_repo})"
+                        "Prepackaged TTS mirror failed ({mirror_error}), trying verified Hugging Face snapshot {hf_repo}"
                     );
                     self.download_hf_snapshot(
                         hf_repo,
                         &install_dir,
-                        &label,
+                        definition.id,
                         SnapshotLayout::RepositorySubdirectory,
+                        install::Validation::QwenPack,
                         cancel_flag,
                     )
                     .await
@@ -1325,7 +1300,11 @@ impl TtsManager {
         }
     }
 
-    async fn ensure_managed_speech_runtime_installed(&self) -> Result<PathBuf, String> {
+    pub(crate) async fn ensure_managed_speech_runtime_installed(
+        &self,
+        cancel_flag: Option<Arc<AtomicBool>>,
+    ) -> Result<PathBuf, String> {
+        crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let definition = managed_speech_runtime_definition().ok_or_else(|| {
             "The managed Speech runtime is not available on this platform yet.".to_string()
         })?;
@@ -1340,32 +1319,18 @@ impl TtsManager {
             }
         }
 
-        if let Some(source_path) = self.find_managed_speech_runtime_source(&definition) {
-            self.install_local_pack_source(&source_path, &install_dir, "Speech runtime")?;
-            let root = resolve_extracted_root(&install_dir).ok_or_else(|| {
-                "Speech runtime extraction did not produce any files.".to_string()
-            })?;
-            if managed_speech_runtime_is_current(&root) {
-                return Ok(root);
-            }
-        }
-
         self.download_and_extract_archive(
-            &[self.asset_download_url(definition.archive_name)],
+            &[self.asset_download_url(&definition.archive_name)],
+            self.find_managed_speech_runtime_source(&definition),
             &install_dir,
-            "Speech runtime",
-            None,
+            &format!("speech-runtime:{}", definition.platform_id),
+            install::Validation::SpeechRuntime,
+            cancel_flag.clone(),
         )
         .await?;
 
         let root = resolve_extracted_root(&install_dir)
             .ok_or_else(|| "Speech runtime extraction did not produce any files.".to_string())?;
-        if !managed_speech_runtime_is_current(&root) {
-            return Err(
-                "Speech runtime download completed, but the runtime is missing managed model support."
-                    .to_string(),
-            );
-        }
 
         Ok(root)
     }
@@ -1375,29 +1340,24 @@ impl TtsManager {
         provider_id: &str,
     ) -> Result<(), String> {
         if provider_uses_managed_speech_runtime(provider_id) {
-            // Only skip installation if the *speech-runtime* specifically is
-            // already running (e.g. from iCloud or a custom path).  A generic
-            // `is_running()` check can be fooled by `mlx_audio.server` which
-            // does not serve these providers.
+            // Cached owned readiness or a compatible self-contained install
+            // can skip setup. Another backend's health cannot establish this.
             if let Some(sidecar) = self
                 .app_handle
                 .try_state::<std::sync::Arc<crate::sidecar::SidecarManager>>()
             {
                 let sidecar = Arc::clone(&*sidecar);
                 let runtime_state = tokio::task::spawn_blocking(move || {
-                    (
-                        sidecar.is_speech_runtime_running(),
-                        sidecar.has_speech_runtime_source(),
-                    )
+                    let running = sidecar.is_speech_runtime_running();
+                    running || sidecar.has_managed_speech_runtime_install()
                 })
                 .await
                 .map_err(|err| format!("Failed to check speech runtime availability: {err}"))?;
-                let (runtime_running, runtime_available) = runtime_state;
-                if runtime_running || runtime_available {
+                if runtime_state {
                     return Ok(());
                 }
             }
-            let _ = self.ensure_managed_speech_runtime_installed().await?;
+            let _ = self.ensure_managed_speech_runtime_installed(None).await?;
         }
         Ok(())
     }
@@ -1408,42 +1368,46 @@ impl TtsManager {
         model_id: Option<&str>,
     ) -> Result<(), String> {
         if provider_is_mlx_audio(provider_id) {
+            let definition = match model_id {
+                Some(id) => mlx_audio_tts_model_definition(id),
+                None => first_mlx_audio_model_for_provider(provider_id),
+            }
+            .filter(|definition| definition.provider_id == provider_id)
+            .ok_or_else(|| format!("No canonical MLX model is configured for '{provider_id}'."))?;
+            let _model_use = self.track_model_use(Some(definition.model_id));
+            ensure_mlx_audio_definition_available(definition)?;
+            let source = self
+                .ensure_mlx_audio_model_root(definition)?
+                .to_string_lossy()
+                .into_owned();
+            let dependencies = self
+                .tts_model_store_root()
+                .join("MLX")
+                .to_string_lossy()
+                .into_owned();
             let sidecar = self
                 .app_handle
                 .try_state::<Arc<crate::sidecar::SidecarManager>>()
                 .map(|state| Arc::clone(&*state))
-                .ok_or_else(|| "MLX speech runtime manager is not available.".to_string())?;
-            tokio::task::spawn_blocking(move || sidecar.ensure_mlx_audio_environment())
-                .await
-                .map_err(|err| format!("Failed to prepare MLX speech runtime: {err}"))??;
+                .ok_or("MLX speech runtime manager is unavailable.")?;
+            tokio::task::spawn_blocking(move || {
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let model =
+                    sidecar.prepare_mlx_tts_model(source, dependencies, cancelled.clone())?;
+                let voices = model.voices(&cancelled)?;
+                drop(model);
+                Ok::<_, String>(voices)
+            })
+            .await
+            .map_err(|error| format!("Failed to prepare MLX speech: {error}"))??;
             return Ok(());
         }
 
         self.ensure_managed_speech_runtime_available(provider_id)
             .await?;
-
-        if let Some(sidecar) = self
-            .app_handle
-            .try_state::<Arc<crate::sidecar::SidecarManager>>()
-        {
-            let sidecar = Arc::clone(&*sidecar);
-            // Sidecar-managed providers (kokoro, chatterbox, xtts, etc.)
-            // require the speech-runtime, not mlx_audio.server.  Use
-            // `ensure_speech_runtime()` to stop the wrong backend if needed.
-            tokio::task::spawn_blocking(move || sidecar.ensure_speech_runtime())
-                .await
-                .map_err(|err| format!("Failed to start speech runtime: {err}"))??;
-        }
-
-        let prepare_url = self
-            .sidecar_request_url("listen/prepare")
-            .ok_or_else(|| "Failed to resolve the local speech runtime URL.".to_string())?;
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(600))
-            .build()
-            .map_err(|err| format!("Failed to create HTTP client: {err}"))?;
-        let response = client
-            .post(prepare_url)
+        let session = self.prepare_owned_speech_session().await?;
+        let response = session
+            .request(SpeechOperation::Prepare, Duration::from_secs(600))?
             .json(&serde_json::json!({
                 "provider_id": provider_id,
                 "model_id": model_id,
@@ -1500,10 +1464,10 @@ impl TtsManager {
                 manifest_dir
                     .join("resources")
                     .join("tts-runtime")
-                    .join(definition.archive_name),
+                    .join(&definition.archive_name),
             );
-            candidates.push(repo_root.join("dist").join(definition.archive_name));
-            candidates.push(repo_root.join(definition.archive_name));
+            candidates.push(repo_root.join("dist").join(&definition.archive_name));
+            candidates.push(repo_root.join(&definition.archive_name));
         }
 
         candidates
@@ -1525,51 +1489,41 @@ impl TtsManager {
     ) -> Result<(), String> {
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let install_dir = self.managed_runtime_model_install_dir(definition);
-        let label = format!("{} model assets", definition.label);
-
-        if let Some(source_path) = self.find_managed_runtime_model_source(definition) {
-            match self.install_local_pack_source(&source_path, &install_dir, &label) {
-                Ok(()) => {
-                    let _ = self.ensure_managed_speech_runtime_installed().await?;
-                    return Ok(());
-                }
-                Err(local_error) => {
-                    info!("{label}: local source failed ({local_error}), trying remote download");
-                }
-            }
-        }
-
+        // Prepare the dependency first, so a runtime failure cannot replace a
+        // usable model with a generation that cannot be run.
+        self.ensure_managed_speech_runtime_installed(cancel_flag.clone())
+            .await?;
         // Try the Vox Jot Hugging Face archive first.
         let mirror_result = self
             .download_and_extract_archive(
                 &[self.asset_download_url(definition.archive_name)],
+                self.managed_runtime_model_candidate_paths(definition)
+                    .into_iter()
+                    .find(|p| p.is_file()),
                 &install_dir,
-                &label,
+                definition.model_id,
+                install::Validation::ManagedModel(definition.clone()),
                 cancel_flag.clone(),
             )
             .await;
 
         match mirror_result {
-            Ok(()) => {
-                let _ = self.ensure_managed_speech_runtime_installed().await?;
-                Ok(())
-            }
+            Ok(()) => Ok(()),
             Err(mirror_error) => {
                 if let Some(hf_repo) = definition.hf_repo_id {
                     crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
                     info!(
-                        "{label}: prepackaged mirror failed ({mirror_error}), falling back to Hugging Face ({hf_repo})"
+                        "Prepackaged TTS mirror failed ({mirror_error}), trying verified Hugging Face snapshot {hf_repo}"
                     );
                     self.download_hf_snapshot(
                         hf_repo,
                         &install_dir,
-                        &label,
+                        definition.model_id,
                         SnapshotLayout::RepositorySubdirectory,
-                        cancel_flag,
+                        install::Validation::ManagedModel(definition.clone()),
+                        cancel_flag.clone(),
                     )
-                    .await?;
-                    let _ = self.ensure_managed_speech_runtime_installed().await?;
-                    Ok(())
+                    .await
                 } else {
                     Err(mirror_error)
                 }
@@ -1584,117 +1538,63 @@ impl TtsManager {
     ) -> Result<(), String> {
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let install_dir = self.mlx_audio_model_install_dir(definition);
-        let label = format!("{} MLX model assets", definition.label);
 
         self.download_hf_snapshot(
             definition.hf_model_id,
             &install_dir,
-            &label,
+            definition.model_id,
             SnapshotLayout::ExactDirectory,
+            install::Validation::MlxModel,
             cancel_flag.clone(),
         )
         .await?;
 
-        if definition.model_id == "kugel-audio-7b" {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            self.download_hf_files_into_existing_dir(
-                KUGEL_AUDIO_TOKENIZER_HF_REPO_ID,
-                KUGEL_AUDIO_TOKENIZER_HF_FILES,
-                &install_dir,
-                "KugelAudio tokenizer assets",
-                cancel_flag,
-            )
-            .await?;
-        }
-
         Ok(())
     }
 
-    async fn install_lfm_audio_gguf_model(&self) -> Result<(), String> {
+    async fn install_lfm_audio_gguf_model(
+        &self,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> Result<(), String> {
         let install_dir = crate::storage_paths::lfm_audio_gguf_dir(&self.app_handle)
             .map_err(|err| format!("Failed to resolve LFM Audio install dir: {err}"))?;
         self.download_hf_file_set_into_dir(
             LFM_AUDIO_GGUF_HF_REPO_ID,
             LFM_AUDIO_GGUF_HF_FILES,
             &install_dir,
-            "LFM2.5 Audio GGUF assets",
+            TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID,
+            cancel,
         )
         .await
     }
 
-    async fn install_vibevoice_model(&self) -> Result<(), String> {
+    async fn install_vibevoice_model(&self, cancel: Option<Arc<AtomicBool>>) -> Result<(), String> {
         let install_dir = crate::storage_paths::vibevoice_dir(&self.app_handle)
             .map_err(|err| format!("Failed to resolve VibeVoice install dir: {err}"))?;
         self.download_hf_file_set_into_dir(
             VIBEVOICE_HF_REPO_ID,
             VIBEVOICE_HF_FILES,
             &install_dir,
-            "VibeVoice assets",
+            TTS_MODEL_VIBEVOICE_DEFAULT_ID,
+            cancel,
         )
         .await
     }
 
     pub fn stop(&self) {
+        self.audio_policy.stop();
+        self.synchronize_audio_policy();
+    }
+
+    pub(crate) fn synchronize_audio_policy(&self) {
         let stopped = self
             .playback_tracker
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .stop();
+            .take_cancelled();
         if let Some(ticket) = stopped {
-            self.emit_playback_status(&ticket, TtsPlaybackPhase::Stopped);
+            self.emit_status(ticket.request_id, TtsPlaybackPhase::Stopped);
         }
-    }
-
-    pub fn play_cached_audio_file(&self, path: PathBuf) -> Result<(), String> {
-        if let Some(audio_manager) = self
-            .app_handle
-            .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
-        {
-            if audio_manager.is_recording() {
-                return Err("Stop recording before playing speech output.".to_string());
-            }
-        }
-
-        if !path.is_file() {
-            return Err(format!(
-                "Reader audio cache is missing '{}'.",
-                path.display()
-            ));
-        }
-
-        let settings = get_settings(&self.app_handle);
-        let ticket = self.begin_playback_ticket();
-        self.emit_playback_status(&ticket, TtsPlaybackPhase::Preparing);
-
-        let _playback_guard = self
-            .audio_playback_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if ticket.stop_flag.load(Ordering::Relaxed) || !self.is_playback_ticket_active(&ticket) {
-            self.finish_playback_ticket(&ticket, TtsPlaybackPhase::Stopped);
-            return Ok(());
-        }
-
-        self.emit_playback_status(&ticket, TtsPlaybackPhase::Speaking);
-
-        let result = crate::audio_playback::play_audio_file_with_stop(
-            &path,
-            settings.selected_output_device.clone(),
-            settings.tts_volume.clamp(0.0, 1.0),
-            &ticket.stop_flag,
-        )
-        .map_err(|err| format!("Reader cached audio playback failed: {err}"));
-
-        let phase = if ticket.stop_flag.load(Ordering::Relaxed) {
-            TtsPlaybackPhase::Stopped
-        } else if result.is_ok() {
-            TtsPlaybackPhase::Completed
-        } else {
-            TtsPlaybackPhase::Failed
-        };
-        self.finish_playback_ticket(&ticket, phase);
-
-        result
     }
 
     pub fn set_last_output(&self, text: String, locale: Option<String>) {
@@ -1779,638 +1679,6 @@ impl TtsManager {
         let mut packs = self.get_available_sherpa_packs();
         packs.extend(self.get_available_qwen3_packs());
         packs
-    }
-
-    fn runtime_advanced_controls(
-        &self,
-        model: &RuntimeListenModelCatalogEntry,
-    ) -> Vec<TtsAdvancedControlDescriptor> {
-        let mut controls = if model.style_controls.is_empty() {
-            self.runtime_fallback_advanced_controls_for_target(&model.provider_id, Some(&model.id))
-        } else {
-            model
-                .style_controls
-                .iter()
-                .filter_map(Self::map_runtime_style_control)
-                .collect()
-        };
-
-        if model.capabilities.supports_instruction_prompt
-            && !controls
-                .iter()
-                .any(|control| control.id == "style_instructions")
-        {
-            controls.push(Self::instruction_prompt_control(
-                "Optional provider-specific speaking instructions passed through to the runtime.",
-            ));
-        }
-
-        controls
-    }
-
-    fn map_runtime_style_control(
-        control: &RuntimeStyleControl,
-    ) -> Option<TtsAdvancedControlDescriptor> {
-        let kind = match control.kind.trim().to_ascii_lowercase().as_str() {
-            "slider" => TtsAdvancedControlKind::Slider,
-            "toggle" => TtsAdvancedControlKind::Toggle,
-            "select" => TtsAdvancedControlKind::Select,
-            "text" => TtsAdvancedControlKind::Text,
-            _ => return None,
-        };
-
-        Some(TtsAdvancedControlDescriptor {
-            id: control.id.clone(),
-            group: Self::runtime_control_group(control.group.as_deref(), control.id.as_str()),
-            label: control.label.clone(),
-            description: control.description.clone(),
-            kind,
-            min: control.min.map(|value| value as f32),
-            max: control.max.map(|value| value as f32),
-            step: control.step.map(|value| value as f32),
-            unit: control.unit.clone(),
-            options: control
-                .options
-                .clone()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|option| crate::model_platform::TtsAdvancedControlOption {
-                    value: option.value,
-                    label: option.label,
-                })
-                .collect(),
-            default_value: control
-                .default_value
-                .map(|value| TtsStyleControlValue::Number(value as f32)),
-        })
-    }
-
-    fn instruction_prompt_control(description: &str) -> TtsAdvancedControlDescriptor {
-        TtsAdvancedControlDescriptor {
-            id: "style_instructions".to_string(),
-            group: TtsControlGroup::Steering,
-            label: "Style Instructions".to_string(),
-            description: Some(description.to_string()),
-            kind: TtsAdvancedControlKind::Text,
-            min: None,
-            max: None,
-            step: None,
-            unit: None,
-            options: Vec::new(),
-            default_value: None,
-        }
-    }
-
-    fn slider_advanced_control(
-        id: &str,
-        group: TtsControlGroup,
-        label: &str,
-        description: &str,
-        min: f32,
-        max: f32,
-        step: f32,
-        default_value: f32,
-        unit: Option<&str>,
-    ) -> TtsAdvancedControlDescriptor {
-        TtsAdvancedControlDescriptor {
-            id: id.to_string(),
-            group,
-            label: label.to_string(),
-            description: Some(description.to_string()),
-            kind: TtsAdvancedControlKind::Slider,
-            min: Some(min),
-            max: Some(max),
-            step: Some(step),
-            unit: unit.map(str::to_string),
-            options: Vec::new(),
-            default_value: Some(TtsStyleControlValue::Number(default_value)),
-        }
-    }
-
-    fn tempo_advanced_control(description: &str) -> TtsAdvancedControlDescriptor {
-        Self::slider_advanced_control(
-            "tempo_rate",
-            TtsControlGroup::Tempo,
-            "Tempo",
-            description,
-            0.5,
-            2.0,
-            0.05,
-            1.0,
-            Some("x"),
-        )
-    }
-
-    fn randomness_advanced_control(default_value: f32) -> TtsAdvancedControlDescriptor {
-        Self::slider_advanced_control(
-            "randomness",
-            TtsControlGroup::Sampler,
-            "Temperature",
-            "Controls sampling variation during audio generation.",
-            0.0,
-            1.0,
-            0.05,
-            default_value,
-            None,
-        )
-    }
-
-    fn repetition_penalty_advanced_control(default_value: f32) -> TtsAdvancedControlDescriptor {
-        Self::slider_advanced_control(
-            "repetition_penalty",
-            TtsControlGroup::Guidance,
-            "Repetition Penalty",
-            "Discourages repeated words or token loops in longer reads.",
-            1.0,
-            3.0,
-            0.1,
-            default_value,
-            None,
-        )
-    }
-
-    fn top_p_advanced_control(default_value: f32) -> TtsAdvancedControlDescriptor {
-        Self::slider_advanced_control(
-            "top_p",
-            TtsControlGroup::Sampler,
-            "Top P",
-            "Keeps sampling inside the most likely token mass.",
-            0.5,
-            1.0,
-            0.05,
-            default_value,
-            None,
-        )
-    }
-
-    fn top_k_advanced_control(default_value: f32) -> TtsAdvancedControlDescriptor {
-        Self::slider_advanced_control(
-            "top_k",
-            TtsControlGroup::Sampler,
-            "Top K",
-            "Caps how many candidate audio tokens can be sampled.",
-            1.0,
-            100.0,
-            1.0,
-            default_value,
-            None,
-        )
-    }
-
-    fn min_p_advanced_control(default_value: f32) -> TtsAdvancedControlDescriptor {
-        Self::slider_advanced_control(
-            "min_p",
-            TtsControlGroup::Sampler,
-            "Min P",
-            "Filters very unlikely audio tokens while keeping expressive options open.",
-            0.0,
-            1.0,
-            0.01,
-            default_value,
-            None,
-        )
-    }
-
-    fn runtime_fallback_advanced_controls_for_target(
-        &self,
-        provider_id: &str,
-        model_id: Option<&str>,
-    ) -> Vec<TtsAdvancedControlDescriptor> {
-        let provider_id = provider_id.to_ascii_lowercase();
-        let target_key = model_id
-            .map(|model_id| format!("{} {}", provider_id, model_id.to_ascii_lowercase()))
-            .unwrap_or_else(|| provider_id.clone());
-
-        if provider_id == TTS_PROVIDER_MLX_KOKORO_ID {
-            return vec![Self::tempo_advanced_control(
-                "Adjusts Kokoro delivery speed for this preset.",
-            )];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_CHATTERBOX_ID {
-            return vec![
-                Self::tempo_advanced_control(
-                    "Adjusts MLX Chatterbox delivery speed when supported by the model.",
-                ),
-                Self::randomness_advanced_control(0.7),
-                Self::slider_advanced_control(
-                    "cfg_weight",
-                    TtsControlGroup::Guidance,
-                    "Guidance",
-                    "Controls how strongly Chatterbox follows its conditioning signal.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.5,
-                    None,
-                ),
-                Self::slider_advanced_control(
-                    "exaggeration",
-                    TtsControlGroup::Style,
-                    "Exaggeration",
-                    "Pushes Chatterbox toward a more pronounced style.",
-                    0.25,
-                    2.0,
-                    0.05,
-                    0.5,
-                    None,
-                ),
-                Self::repetition_penalty_advanced_control(1.2),
-                Self::top_p_advanced_control(0.95),
-                Self::min_p_advanced_control(0.05),
-            ];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_QWEN3TTS_ID
-            || provider_id == TTS_PROVIDER_MLX_FISH_AUDIO_ID
-            || provider_id == TTS_PROVIDER_MLX_LONGCAT_AUDIODIT_ID
-            || provider_id == TTS_PROVIDER_MLX_HIGGS_AUDIO_ID
-            || provider_id == TTS_PROVIDER_MLX_IRODORI_TTS_ID
-            || provider_id == TTS_PROVIDER_MLX_INDEXTTS_ID
-            || provider_id == TTS_PROVIDER_MLX_OMNIVOICE_ID
-            || provider_id == TTS_PROVIDER_MLX_ZONOS2_ID
-        {
-            return vec![
-                Self::tempo_advanced_control(
-                    "Adjusts delivery speed when supported by this MLX model.",
-                ),
-                Self::randomness_advanced_control(0.7),
-                Self::repetition_penalty_advanced_control(1.2),
-                Self::top_p_advanced_control(0.8),
-                Self::top_k_advanced_control(50.0),
-            ];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_DIA_ID
-            || provider_id == TTS_PROVIDER_MLX_SPARK_ID
-            || provider_id == TTS_PROVIDER_MLX_MOSS_TTS_ID
-            || provider_id == TTS_PROVIDER_MLX_ORPHEUS_ID
-            || provider_id == TTS_PROVIDER_MLX_VIBEVOICE_ID
-            || provider_id == TTS_PROVIDER_MLX_VOXTRAL_TTS_ID
-        {
-            return vec![
-                Self::randomness_advanced_control(0.7),
-                Self::top_p_advanced_control(0.8),
-                Self::top_k_advanced_control(50.0),
-            ];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_MING_OMNI_ID {
-            return vec![
-                Self::tempo_advanced_control("Adjusts Ming Omni delivery speed."),
-                Self::randomness_advanced_control(0.7),
-                Self::top_p_advanced_control(0.8),
-                Self::top_k_advanced_control(50.0),
-            ];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_LFM_AUDIO_ID {
-            return vec![Self::randomness_advanced_control(0.7)];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_POCKET_TTS_ID
-            || provider_id == TTS_PROVIDER_MLX_SOPRANO_ID
-            || provider_id == TTS_PROVIDER_MLX_MELOTTS_ID
-        {
-            return vec![Self::randomness_advanced_control(0.7)];
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_KUGEL_ID || provider_id == TTS_PROVIDER_MLX_BARK_ID {
-            return Vec::new();
-        }
-
-        if provider_id == TTS_PROVIDER_MLX_VOXCPM_ID {
-            return vec![Self::slider_advanced_control(
-                "cfg_weight",
-                TtsControlGroup::Guidance,
-                "Guidance",
-                "Controls VoxCPM2 conditioning strength.",
-                0.0,
-                5.0,
-                0.1,
-                2.0,
-                None,
-            )];
-        }
-
-        if target_key.contains("kokoro") {
-            return vec![Self::tempo_advanced_control(
-                "Adjusts Kokoro delivery speed for this preset.",
-            )];
-        }
-
-        if target_key.contains("chatterbox-turbo") {
-            return vec![
-                Self::randomness_advanced_control(0.8),
-                Self::repetition_penalty_advanced_control(1.2),
-                Self::top_p_advanced_control(0.95),
-                Self::slider_advanced_control(
-                    "top_k",
-                    TtsControlGroup::Sampler,
-                    "Top K",
-                    "Caps how many candidate speech tokens can be sampled.",
-                    1.0,
-                    1000.0,
-                    1.0,
-                    1000.0,
-                    None,
-                ),
-            ];
-        }
-
-        if target_key.contains("chatterbox-multilingual") {
-            return vec![
-                Self::slider_advanced_control(
-                    "guidance",
-                    TtsControlGroup::Guidance,
-                    "Guidance",
-                    "Controls how strongly Chatterbox follows its conditioning signal.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.5,
-                    None,
-                ),
-                Self::randomness_advanced_control(0.8),
-                Self::slider_advanced_control(
-                    "exaggeration",
-                    TtsControlGroup::Style,
-                    "Exaggeration",
-                    "Pushes Chatterbox toward a more pronounced style.",
-                    0.25,
-                    2.0,
-                    0.05,
-                    0.5,
-                    None,
-                ),
-                Self::repetition_penalty_advanced_control(2.0),
-                Self::top_p_advanced_control(1.0),
-                Self::min_p_advanced_control(0.05),
-            ];
-        }
-
-        if target_key.contains("chatterbox") {
-            return vec![
-                Self::slider_advanced_control(
-                    "guidance",
-                    TtsControlGroup::Guidance,
-                    "Guidance",
-                    "Controls how strongly Chatterbox follows its conditioning signal.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.5,
-                    None,
-                ),
-                Self::randomness_advanced_control(0.8),
-                Self::slider_advanced_control(
-                    "exaggeration",
-                    TtsControlGroup::Style,
-                    "Exaggeration",
-                    "Pushes Chatterbox toward a more pronounced style.",
-                    0.25,
-                    2.0,
-                    0.05,
-                    0.5,
-                    None,
-                ),
-                Self::repetition_penalty_advanced_control(1.2),
-                Self::top_p_advanced_control(0.95),
-                Self::min_p_advanced_control(0.05),
-            ];
-        }
-
-        if target_key.contains("xtts") || target_key.contains("coqui") {
-            return vec![
-                Self::tempo_advanced_control("Adjusts XTTS delivery speed."),
-                Self::randomness_advanced_control(0.65),
-                Self::repetition_penalty_advanced_control(2.0),
-                Self::top_p_advanced_control(0.8),
-                Self::top_k_advanced_control(50.0),
-            ];
-        }
-
-        if provider_id == TTS_PROVIDER_SUPERTONIC_ID || target_key.contains("supertonic") {
-            return vec![
-                Self::slider_advanced_control(
-                    "tempo_rate",
-                    TtsControlGroup::Tempo,
-                    "Tempo",
-                    "Adjusts Supertonic speech speed.",
-                    0.7,
-                    2.0,
-                    0.05,
-                    1.05,
-                    Some("x"),
-                ),
-                Self::slider_advanced_control(
-                    "quality_steps",
-                    TtsControlGroup::Sampler,
-                    "Quality Steps",
-                    "Sets Supertonic denoising steps; higher can improve quality at the cost of latency.",
-                    1.0,
-                    12.0,
-                    1.0,
-                    5.0,
-                    None,
-                ),
-            ];
-        }
-
-        if target_key.contains("openvoice") {
-            return vec![
-                Self::tempo_advanced_control(
-                    "Speeds OpenVoice up or down for a tighter delivery fit.",
-                ),
-                Self::slider_advanced_control(
-                    "sdp_ratio",
-                    TtsControlGroup::Style,
-                    "SDP Ratio",
-                    "Balances deterministic and stochastic duration prediction.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.2,
-                    None,
-                ),
-                Self::slider_advanced_control(
-                    "noise_scale",
-                    TtsControlGroup::Sampler,
-                    "Noise Scale",
-                    "Controls base voice acoustic variation before tone conversion.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.6,
-                    None,
-                ),
-                Self::slider_advanced_control(
-                    "noise_scale_w",
-                    TtsControlGroup::Sampler,
-                    "Duration Noise",
-                    "Controls stochastic duration variation in the base voice.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.8,
-                    None,
-                ),
-                Self::slider_advanced_control(
-                    "tau",
-                    TtsControlGroup::Style,
-                    "Tone Blend",
-                    "Adjusts tone-color conversion strength for cloned voices.",
-                    0.0,
-                    1.0,
-                    0.05,
-                    0.3,
-                    None,
-                ),
-            ];
-        }
-
-        Vec::new()
-    }
-
-    fn builtin_delivery_support(&self, provider_id: &str) -> TtsDeliverySupport {
-        let expressiveness_mode = if provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID {
-            TtsExpressivenessMode::Native
-        } else {
-            TtsExpressivenessMode::Unsupported
-        };
-
-        let advanced_controls = match provider_id {
-            TTS_PROVIDER_SYSTEM_BUILTIN_ID => vec![Self::tempo_advanced_control(
-                "Adjusts the operating system voice speaking rate.",
-            )],
-            TTS_PROVIDER_SHERPA_PACK_ID => vec![Self::tempo_advanced_control(
-                "Adjusts Sherpa VITS length scale for faster or slower delivery.",
-            )],
-            TTS_PROVIDER_LOCAL_SIDECAR_API_ID => vec![
-                Self::tempo_advanced_control(
-                    "Sends a speed hint to compatible local speech APIs.",
-                ),
-                TtsAdvancedControlDescriptor {
-                    id: "style_instructions".to_string(),
-                    group: TtsControlGroup::Steering,
-                    label: "Style Instructions".to_string(),
-                    description: Some(
-                        "Optional sidecar-specific instructions passed through with speech generation."
-                            .to_string(),
-                    ),
-                    kind: TtsAdvancedControlKind::Text,
-                    min: None,
-                    max: None,
-                    step: None,
-                    unit: None,
-                    options: Vec::new(),
-                    default_value: None,
-                },
-            ],
-            TTS_PROVIDER_VIBEVOICE_ID => vec![Self::slider_advanced_control(
-                "cfg_weight",
-                TtsControlGroup::Guidance,
-                "Guidance",
-                "Controls VibeVoice classifier-free guidance strength.",
-                0.0,
-                5.0,
-                0.1,
-                1.3,
-                None,
-            )],
-            TTS_PROVIDER_LFM_AUDIO_GGUF_ID => Vec::new(),
-            _ => Vec::new(),
-        };
-
-        TtsDeliverySupport {
-            expressiveness_mode,
-            advanced_controls,
-        }
-    }
-
-    fn runtime_control_group(raw_group: Option<&str>, control_id: &str) -> TtsControlGroup {
-        match raw_group
-            .unwrap_or(control_id)
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "identity" => TtsControlGroup::Identity,
-            "tempo" => TtsControlGroup::Tempo,
-            "style" => TtsControlGroup::Style,
-            "sampler" => TtsControlGroup::Sampler,
-            "steering" => TtsControlGroup::Steering,
-            "tempo_rate" | "speed" => TtsControlGroup::Tempo,
-            "expressiveness" | "exaggeration" => TtsControlGroup::Style,
-            "randomness" | "temperature" | "top_p" | "top_k" | "min_p" | "noise_scale"
-            | "noise_scale_w" => TtsControlGroup::Sampler,
-            "guidance" | "cfg_weight" | "stability" | "repetition_penalty" | "sdp_ratio"
-            | "tau" => TtsControlGroup::Guidance,
-            "style_instructions" => TtsControlGroup::Steering,
-            _ => TtsControlGroup::Style,
-        }
-    }
-
-    fn runtime_delivery_support(
-        &self,
-        model: &RuntimeListenModelCatalogEntry,
-    ) -> TtsDeliverySupport {
-        let controls = self.runtime_advanced_controls(model);
-        TtsDeliverySupport {
-            expressiveness_mode: if controls
-                .iter()
-                .any(|control| control.id == "expressiveness")
-            {
-                TtsExpressivenessMode::Native
-            } else {
-                TtsExpressivenessMode::Unsupported
-            },
-            advanced_controls: controls,
-        }
-    }
-
-    fn managed_runtime_definition_delivery_support(
-        &self,
-        definition: &ManagedRuntimeModelDefinition,
-    ) -> TtsDeliverySupport {
-        let mut controls = self.runtime_fallback_advanced_controls_for_target(
-            definition.provider_id,
-            Some(definition.model_id),
-        );
-        if definition.supports_instruction_prompt
-            && !controls
-                .iter()
-                .any(|control| control.id == "style_instructions")
-        {
-            controls.push(Self::instruction_prompt_control(
-                "Optional provider-specific speaking instructions passed through to the runtime.",
-            ));
-        }
-
-        TtsDeliverySupport {
-            expressiveness_mode: if controls
-                .iter()
-                .any(|control| control.id == "expressiveness")
-            {
-                TtsExpressivenessMode::Native
-            } else {
-                TtsExpressivenessMode::Unsupported
-            },
-            advanced_controls: controls,
-        }
-    }
-
-    fn qwen3_delivery_support(&self, features: Qwen3PackFeatures) -> TtsDeliverySupport {
-        TtsDeliverySupport {
-            expressiveness_mode: TtsExpressivenessMode::Unsupported,
-            advanced_controls: if features.supports_instruction_prompt {
-                vec![Self::instruction_prompt_control(
-                    "Optional Qwen3 style instruction for 1.7B CustomVoice voices.",
-                )]
-            } else {
-                Vec::new()
-            },
-        }
     }
 
     fn sidecar_backend(&self) -> Option<SidecarBackend> {
@@ -2639,7 +1907,7 @@ impl TtsManager {
                         supports_instruction_prompt: definition.supports_instruction_prompt,
                         supports_inline_tags: definition.supports_inline_tags,
                     },
-                    delivery_support: self.managed_runtime_definition_delivery_support(definition),
+                    delivery_support: controls::Controls::managed_runtime_definition_delivery_support(definition),
                     storage_location: None,
                 }
             })
@@ -2778,7 +2046,7 @@ impl TtsManager {
                 supports_instruction_prompt: false,
                 supports_inline_tags: false,
             },
-            delivery_support: self.builtin_delivery_support(TTS_PROVIDER_LFM_AUDIO_GGUF_ID),
+            delivery_support: controls::Controls::builtin_delivery_support(TTS_PROVIDER_LFM_AUDIO_GGUF_ID),
             storage_location: None,
         });
 
@@ -2857,7 +2125,7 @@ impl TtsManager {
                 supports_instruction_prompt: false,
                 supports_inline_tags: false,
             },
-            delivery_support: self.builtin_delivery_support(TTS_PROVIDER_VIBEVOICE_ID),
+            delivery_support: controls::Controls::builtin_delivery_support(TTS_PROVIDER_VIBEVOICE_ID),
             storage_location: None,
         });
 
@@ -3165,7 +2433,9 @@ impl TtsManager {
                 supports_instruction_prompt: false,
                 supports_inline_tags: false,
             },
-            delivery_support: self.builtin_delivery_support(TTS_PROVIDER_SYSTEM_BUILTIN_ID),
+            delivery_support: controls::Controls::builtin_delivery_support(
+                TTS_PROVIDER_SYSTEM_BUILTIN_ID,
+            ),
             storage_location: None,
         }];
 
@@ -3203,7 +2473,9 @@ impl TtsManager {
                     supports_instruction_prompt: false,
                     supports_inline_tags: false,
                 },
-                delivery_support: self.builtin_delivery_support(TTS_PROVIDER_LOCAL_SIDECAR_API_ID),
+                delivery_support: controls::Controls::builtin_delivery_support(
+                    TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
+                ),
                 storage_location: None,
             });
         }
@@ -3266,7 +2538,7 @@ impl TtsManager {
                             )]
                         },
                         capabilities,
-                        delivery_support: self.qwen3_delivery_support(features),
+                        delivery_support: controls::Controls::qwen3_delivery_support(features),
                         storage_location: None,
                     }
                 }),
@@ -3314,7 +2586,9 @@ impl TtsManager {
                     supports_instruction_prompt: false,
                     supports_inline_tags: false,
                 },
-                delivery_support: self.builtin_delivery_support(TTS_PROVIDER_SHERPA_PACK_ID),
+                delivery_support: controls::Controls::builtin_delivery_support(
+                    TTS_PROVIDER_SHERPA_PACK_ID,
+                ),
                 storage_location: None,
             }
         }));
@@ -3440,7 +2714,7 @@ impl TtsManager {
                         supports_instruction_prompt: model.capabilities.supports_instruction_prompt,
                         supports_inline_tags: model.capabilities.supports_inline_tags,
                     },
-                    delivery_support: self.runtime_delivery_support(&model),
+                    delivery_support: controls::Controls::runtime_delivery_support(&model),
                     storage_location: None,
                 })
             }));
@@ -3471,30 +2745,16 @@ impl TtsManager {
         if self.sidecar_backend() == Some(SidecarBackend::MlxAudio) {
             return Some(self.mlx_audio_runtime_state());
         }
-
-        if let Some(sidecar) = self
+        let sidecar = self
             .app_handle
-            .try_state::<Arc<crate::sidecar::SidecarManager>>()
-        {
-            let sidecar = Arc::clone(&*sidecar);
-            let sidecar_result =
-                tokio::task::spawn_blocking(move || sidecar.ensure_running_if_available())
-                    .await
-                    .ok()?;
-
-            if let Err(err) = sidecar_result {
-                warn!("Speech runtime sidecar catalog auto-start failed: {err}");
-            }
+            .try_state::<Arc<crate::sidecar::SidecarManager>>()?;
+        if !sidecar.is_speech_runtime_running() && !sidecar.has_managed_speech_runtime_install() {
+            return None;
         }
-
-        let root_url = self.sidecar_root_url()?;
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .build()
-            .ok()?;
-
-        let catalog = client
-            .get(root_url.join("listen/catalog").ok()?)
+        let session = self.prepare_owned_speech_session().await.ok()?;
+        let catalog = session
+            .request(SpeechOperation::Catalog, Duration::from_secs(5))
+            .ok()?
             .send()
             .await
             .ok()?
@@ -3521,24 +2781,14 @@ impl TtsManager {
             return Ok(());
         }
 
-        let root_url = self
-            .sidecar_root_url()
-            .ok_or_else(|| "Failed to resolve the local speech runtime URL.".to_string())?;
+        let session = self.prepare_owned_speech_session().await?;
         let payload = serde_json::json!({
             "provider_id": provider_id,
             "model_id": model_id,
             "profile_id": profile_id,
         });
-
-        let response = reqwest::Client::builder()
-            .timeout(Duration::from_millis(1500))
-            .build()
-            .map_err(|err| format!("Failed to create runtime client: {err}"))?
-            .post(
-                root_url
-                    .join("listen/selection")
-                    .map_err(|err| format!("Failed to build runtime selection URL: {err}"))?,
-            )
+        let response = session
+            .request(SpeechOperation::Selection, Duration::from_millis(1500))?
             .json(&payload)
             .send()
             .await
@@ -3561,28 +2811,37 @@ impl TtsManager {
         Ok(())
     }
 
-    fn sidecar_root_url(&self) -> Option<reqwest::Url> {
-        self.sidecar_request_url("/")
-    }
-
-    fn sidecar_request_url(&self, path: &str) -> Option<reqwest::Url> {
-        sidecar_request_url_from_base(&self.sidecar_base_url(), path)
-    }
-
-    fn ensure_sidecar_running_blocking(&self, provider_id: &str) -> Result<(), String> {
-        if let Some(sidecar) = self
+    async fn prepare_owned_speech_session(&self) -> Result<Arc<SpeechRuntimeSession>, String> {
+        let sidecar = self
             .app_handle
             .try_state::<Arc<crate::sidecar::SidecarManager>>()
-        {
-            if provider_uses_managed_speech_runtime(provider_id) {
-                sidecar.ensure_speech_runtime()?;
-            } else if sidecar.backend() == SidecarBackend::MlxAudio {
-                sidecar.ensure_running()?;
-            } else {
-                sidecar.ensure_running_if_available()?;
+            .map(|state| Arc::clone(&*state))
+            .ok_or_else(|| "The managed Speech runtime manager is not available.".to_string())?;
+        tokio::task::spawn_blocking(move || sidecar.ensure_speech_runtime())
+            .await
+            .map_err(|err| format!("Failed to start managed Speech runtime: {err}"))?
+    }
+
+    async fn prepare_sidecar_transport(
+        &self,
+        provider_id: &str,
+        access: crate::http_transport::Access,
+    ) -> Result<SidecarTransport, String> {
+        if provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID {
+            if let Ok(url) = std::env::var("VOX_JOT_TTS_SIDECAR_URL") {
+                return SidecarTransport::configured(&url, access);
             }
         }
-        Ok(())
+        // The normal app path installs the self-contained runtime. An explicit
+        // external endpoint never substitutes for its authenticated session.
+        self.ensure_managed_speech_runtime_available(provider_id)
+            .await?;
+        if !provider_uses_managed_speech_runtime(provider_id) {
+            self.ensure_managed_speech_runtime_installed(None).await?;
+        }
+        self.prepare_owned_speech_session()
+            .await
+            .map(SidecarTransport::Managed)
     }
 
     fn fetch_runtime_listen_voices(
@@ -3594,53 +2853,12 @@ impl TtsManager {
             return Ok(Vec::new());
         }
 
-        self.ensure_sidecar_running_blocking(provider_id)?;
-
-        let root_url = self
-            .sidecar_root_url()
-            .ok_or_else(|| "Failed to resolve the local speech runtime URL.".to_string())?;
-        static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
-            ureq::Agent::new_with_config(
-                ureq::Agent::config_builder()
-                    .timeout_global(Some(Duration::from_secs(10)))
-                    .proxy(None)
-                    .max_redirects(0)
-                    .build(),
-            )
-        });
-        let url = root_url
-            .join("listen/voices")
-            .map_err(|err| format!("Failed to build runtime voice URL: {err}"))?;
-
-        let response = AGENT
-            .get(url.as_str())
-            .query("provider_id", provider_id)
-            .query("model_id", model_id.unwrap_or(""))
-            .call();
-
-        let mut response = match response {
-            Ok(response) => response,
-            Err(ureq::Error::StatusCode(404)) => {
-                warn!(
-                    "Speech runtime does not expose /listen/voices yet for provider '{}' model '{}'; returning an empty voice inventory.",
-                    provider_id,
-                    model_id.unwrap_or("")
-                );
-                return Ok(Vec::new());
-            }
-            Err(ureq::Error::StatusCode(code)) => {
-                return Err(format!("Failed to fetch runtime voices: status {code}"));
-            }
-            Err(err) => return Err(format!("Failed to fetch runtime voice inventory: {err}")),
-        };
-
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|err| format!("Failed to read runtime voice inventory: {err}"))?;
-
-        let runtime_voices = serde_json::from_str::<Vec<RuntimeListenVoiceEntry>>(&body)
-            .map_err(|err| format!("Failed to decode runtime voice inventory: {err}"))?;
+        let sidecar = self
+            .app_handle
+            .try_state::<Arc<crate::sidecar::SidecarManager>>()
+            .ok_or_else(|| "The managed Speech runtime manager is not available.".to_string())?;
+        let session = sidecar.ensure_speech_runtime()?;
+        let runtime_voices: Vec<RuntimeListenVoiceEntry> = session.voices(provider_id, model_id)?;
 
         Ok(runtime_voices
             .into_iter()
@@ -3676,25 +2894,21 @@ impl TtsManager {
             .find(|definition| definition.id == pack_id)
         {
             let install_dir = self.pack_install_dir(definition.id);
+            self.ensure_sherpa_runtime_installed(cancel_flag.clone())
+                .await?;
             self.download_and_extract_archive(
                 &[
                     self.asset_download_url(definition.archive_name),
                     definition.source_url.to_string(),
                 ],
+                None,
                 &install_dir,
-                &format!("TTS pack '{}'", definition.label),
+                definition.id,
+                install::Validation::SherpaPack(definition.clone()),
                 cancel_flag.clone(),
             )
             .await?;
 
-            let pack_root = self.installed_pack_root(definition.id).ok_or_else(|| {
-                format!(
-                    "Downloaded TTS pack '{}' could not be located",
-                    definition.id
-                )
-            })?;
-            self.write_default_pack_manifest(definition, &pack_root)?;
-            let _ = self.ensure_sherpa_runtime_installed().await?;
             return Ok(());
         }
 
@@ -3724,12 +2938,12 @@ impl TtsManager {
 
         if pack_id == TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID {
             crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self.install_lfm_audio_gguf_model().await;
+            return self.install_lfm_audio_gguf_model(cancel_flag).await;
         }
 
         if pack_id == TTS_MODEL_VIBEVOICE_DEFAULT_ID {
             crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self.install_vibevoice_model().await;
+            return self.install_vibevoice_model(cancel_flag).await;
         }
 
         Err(format!("Unknown TTS pack '{pack_id}'"))
@@ -3853,571 +3067,60 @@ impl TtsManager {
         request: SpeakRequest,
         session: TtsSpeakSession,
     ) -> Result<TtsPlaybackOutcome, String> {
-        if self.request_was_cancelled(&session.ticket) {
+        let TtsSpeakSession { ticket, snapshot } = session;
+        if self.request_was_cancelled(&ticket) {
             return Ok(TtsPlaybackOutcome::Cancelled);
         }
-
-        let result = self.run_speak_session(request, &session).await;
-
-        if self.request_was_cancelled(&session.ticket) {
-            self.finish_playback_ticket(&session.ticket, TtsPlaybackPhase::Stopped);
+        if request.remember_last_output {
+            self.set_last_output(request.text.trim().to_string(), request.locale.clone());
+        }
+        let delivery = execution::Delivery::Playback {
+            manager: self.clone(),
+            ticket: ticket.clone(),
+            device: snapshot.settings.selected_output_device.clone(),
+            volume: snapshot.settings.tts_volume.clamp(0.0, 1.0),
+        };
+        let result = self
+            .run_synthesis(request, snapshot, ticket.stop_flag.clone(), delivery)
+            .await;
+        if self.request_was_cancelled(&ticket) {
+            self.finish_playback_ticket(&ticket, TtsPlaybackPhase::Stopped);
             return Ok(TtsPlaybackOutcome::Cancelled);
         }
-
         match result {
-            Ok(()) => {
-                self.finish_playback_ticket(&session.ticket, TtsPlaybackPhase::Completed);
+            Ok(_) => {
+                self.finish_playback_ticket(&ticket, TtsPlaybackPhase::Completed);
                 Ok(TtsPlaybackOutcome::Played)
             }
-            Err(err) if is_cancellation_error(&err) => {
-                self.finish_playback_ticket(&session.ticket, TtsPlaybackPhase::Stopped);
+            Err(error) if is_cancellation_error(&error) => {
+                self.finish_playback_ticket(&ticket, TtsPlaybackPhase::Stopped);
                 Ok(TtsPlaybackOutcome::Cancelled)
             }
-            Err(err) => {
-                self.finish_playback_ticket(&session.ticket, TtsPlaybackPhase::Failed);
-                Err(err)
+            Err(error) => {
+                self.finish_playback_ticket(&ticket, TtsPlaybackPhase::Failed);
+                Err(error)
             }
         }
     }
 
-    async fn run_speak_session(
+    pub(crate) async fn synthesize_to_temp_files(
         self: &Arc<Self>,
         request: SpeakRequest,
-        session: &TtsSpeakSession,
-    ) -> Result<(), String> {
-        let settings = session.settings.clone();
-        let selected_preset = session.selected_preset.clone();
-        let effective_settings = session.effective_settings.clone();
-        let trimmed = request.text.trim();
-        if trimmed.is_empty() {
-            return Ok(());
+        cancelled: Arc<AtomicBool>,
+    ) -> Result<RenderedAudioFiles, String> {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Speech rendering was cancelled.".into());
         }
-
-        if request.remember_last_output {
-            self.set_last_output(trimmed.to_string(), request.locale.clone());
+        if request.text.trim().is_empty() {
+            return Ok(RenderedAudioFiles::default());
         }
-
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-
-        let locale = normalize_locale(request.locale.as_deref());
-        let engine = self.resolve_engine_kind(&effective_settings, locale.as_deref())?;
-        let selected_provider_id = self.selected_provider_id(&effective_settings);
-        let selected_model_id = selected_preset
-            .as_ref()
-            .map(|preset| preset.model_id.clone())
-            .or_else(|| self.selected_model_id(&effective_settings));
-        let selected_profile_id = selected_preset
-            .as_ref()
-            .and_then(|preset| preset.voice_profile_id.clone())
-            .or_else(|| effective_settings.selected_tts_profile_id.clone());
-        if engine == TtsEngineKind::Sidecar {
-            if let Some(profile_id) = selected_profile_id.as_deref() {
-                tts_profiles::validate_voice_profile_paths_for_use(&self.app_handle, profile_id)?;
-            }
-        }
-        let _model_use_guard = self.track_model_use(selected_model_id.as_deref());
-
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-
-        let chunks = chunk_text(trimmed);
-        if engine == TtsEngineKind::Sidecar {
-            if is_preview_trigger(request.trigger.as_deref())
-                && provider_uses_managed_speech_runtime(&selected_provider_id)
-            {
-                self.prepare_sidecar_provider(&selected_provider_id, selected_model_id.as_deref())
-                    .await?;
-            } else {
-                self.ensure_managed_speech_runtime_available(&selected_provider_id)
-                    .await?;
-                if let Some(sidecar) = self
-                    .app_handle
-                    .try_state::<Arc<crate::sidecar::SidecarManager>>()
-                {
-                    let sidecar = Arc::clone(&*sidecar);
-                    let uses_speech_runtime =
-                        provider_uses_managed_speech_runtime(&selected_provider_id);
-                    let ensure_result = tokio::task::spawn_blocking(move || {
-                        if uses_speech_runtime {
-                            sidecar.ensure_speech_runtime()
-                        } else {
-                            sidecar.ensure_running()
-                        }
-                    })
-                    .await;
-                    match ensure_result {
-                        Ok(Ok(())) => {}
-                        Ok(Err(err)) => return Err(err),
-                        Err(err) => {
-                            return Err(format!(
-                                "Failed to start the local Speech runtime before playback: {err}"
-                            ))
-                        }
-                    }
-                }
-            }
-        }
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-        let voice = self.select_voice(
-            &effective_settings,
-            engine,
-            locale.as_deref(),
-            request.preferred_voice_id.as_deref(),
-        )?;
-        let sherpa_context = match engine {
-            TtsEngineKind::SherpaOnnx => Some(
-                self.prepare_sherpa_context(locale.as_deref(), voice.as_ref())
-                    .await?,
-            ),
-            _ => None,
-        };
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-        let qwen3_context = match engine {
-            TtsEngineKind::Qwen3Native => Some(
-                self.prepare_qwen3_context(&effective_settings, locale.as_deref(), voice.as_ref())
-                    .await?,
-            ),
-            _ => None,
-        };
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-        let mlx_audio_context = match engine {
-            TtsEngineKind::MlxNative => Some(
-                self.prepare_mlx_audio_context(&effective_settings, locale.as_deref())
-                    .await?,
-            ),
-            _ => None,
-        };
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-        let lfm_audio_gguf_context = match engine {
-            TtsEngineKind::LfmAudioGguf => Some(
-                crate::lfm_audio_gguf::LfmAudioGgufContext::from_managed_store(&self.app_handle)
-                    .ok_or_else(|| "LFM Audio GGUF model is not installed.".to_string())?,
-            ),
-            _ => None,
-        };
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-        let vibevoice_context = match engine {
-            TtsEngineKind::VibeVoice => Some(self.prepare_vibevoice_context()?),
-            _ => None,
-        };
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-        let tts_volume = settings.tts_volume.clamp(0.0, 1.0);
-        let output_device = settings.selected_output_device.clone();
-        let app_handle = self.app_handle.clone();
-        let preferred_voice_id = request
-            .preferred_voice_id
-            .clone()
-            .or_else(|| voice.as_ref().map(|voice| voice.id.clone()))
-            .or_else(|| {
-                selected_preset
-                    .as_ref()
-                    .and_then(|preset| preset.voice_id.clone())
-            });
-        // For MLX models the voice_id is model-specific (e.g. Kokoro voice
-        // names like "af_heart"). Drop any stale voice_id that looks like a
-        // model identifier from another provider (e.g. "qwen3-0.6b-base").
-        let preferred_voice_id = if engine == TtsEngineKind::MlxNative {
-            preferred_voice_id.filter(|voice_id| is_valid_mlx_voice_id(voice_id))
-        } else {
-            preferred_voice_id
-        };
-        let tuning = selected_preset
-            .as_ref()
-            .map(|preset| preset.tuning.clone())
-            .unwrap_or(TtsVoiceTuningSettings {
-                tempo_rate: effective_settings.tts_rate.clamp(0.5, 2.0),
-                expressiveness: 0.5,
-                exaggeration: 0.5,
-                randomness: 0.7,
-                guidance: 0.5,
-                stability: 0.5,
-                repetition_penalty: 1.2,
-                style_instructions: None,
-                advanced_overrides: std::collections::HashMap::new(),
-            });
-        let trigger = request.trigger.clone();
-
-        info!(
-            "Speaking {} chunk(s) with {:?} engine, voice {:?}, preset {:?}, trigger {:?}",
-            chunks.len(),
-            engine,
-            preferred_voice_id,
-            selected_preset.as_ref().map(|preset| preset.id.as_str()),
-            trigger
-        );
-
-        if self.request_was_cancelled(&session.ticket) {
-            return Ok(());
-        }
-
-        let manager = Arc::clone(self);
-        let ticket = session.ticket.clone();
-        let (speak_tx, speak_rx) = tokio::sync::oneshot::channel();
-        let spawn_result = thread::Builder::new()
-            .name("tts-speak-chunks".to_string())
-            .stack_size(TTS_RENDER_STACK_BYTES)
-            .spawn(move || {
-                let result = (|| {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|err| format!("Failed to start TTS render runtime: {err}"))?;
-                    let _runtime_guard = runtime.enter();
-
-                    for (index, chunk) in chunks.into_iter().enumerate() {
-                        if manager.request_was_cancelled(&ticket) {
-                            return Err("Speech output was cancelled.".to_string());
-                        }
-
-                        let temp_file = Self::synthesize_engine_chunk(
-                            engine,
-                            &app_handle,
-                            &chunk,
-                            locale.as_deref(),
-                            voice.as_ref(),
-                            &tuning,
-                            preferred_voice_id.as_deref(),
-                            &selected_provider_id,
-                            selected_model_id.as_deref(),
-                            selected_profile_id.as_deref(),
-                            sherpa_context.as_ref(),
-                            qwen3_context.as_ref(),
-                            mlx_audio_context.as_ref(),
-                            lfm_audio_gguf_context.as_ref(),
-                            vibevoice_context.as_ref(),
-                            &ticket.stop_flag,
-                        )?;
-
-                        if manager.request_was_cancelled(&ticket) {
-                            let _ = std::fs::remove_file(&temp_file);
-                            return Err("Speech output was cancelled.".to_string());
-                        }
-
-                        if index == 0 {
-                            manager.emit_playback_status(&ticket, TtsPlaybackPhase::Speaking);
-                        }
-
-                        let playback_result = {
-                            let _playback_guard = manager
-                                .audio_playback_gate
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner());
-
-                            if manager.request_was_cancelled(&ticket) {
-                                let _ = std::fs::remove_file(&temp_file);
-                                return Err("Speech output was cancelled.".to_string());
-                            }
-
-                            let play_res = crate::audio_playback::play_audio_file_with_stop(
-                                &temp_file,
-                                output_device.clone(),
-                                tts_volume,
-                                &ticket.stop_flag,
-                            )
-                            .map_err(|err| format!("Failed to play speech audio: {err}"));
-
-                            let _ = std::fs::remove_file(&temp_file);
-                            play_res
-                        };
-
-                        playback_result?;
-
-                        if manager.request_was_cancelled(&ticket) {
-                            return Err("Speech output was cancelled.".to_string());
-                        }
-                    }
-
-                    Ok::<(), String>(())
-                })();
-                let _ = speak_tx.send(result);
-            });
-        if let Err(err) = spawn_result {
-            return Err(format!("Failed to start TTS playback thread: {err}"));
-        }
-
-        let join_result = match speak_rx.await {
-            Ok(result) => result,
-            Err(_) => Err("TTS playback thread stopped before returning a result.".to_string()),
-        };
-
-        join_result
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn synthesize_engine_chunk(
-        engine: TtsEngineKind,
-        app_handle: &AppHandle,
-        chunk: &str,
-        locale: Option<&str>,
-        voice: Option<&VoiceInfo>,
-        tuning: &TtsVoiceTuningSettings,
-        preferred_voice_id: Option<&str>,
-        selected_provider_id: &str,
-        selected_model_id: Option<&str>,
-        selected_profile_id: Option<&str>,
-        sherpa_context: Option<&SherpaContext>,
-        qwen3_context: Option<&Qwen3Context>,
-        mlx_audio_context: Option<&MlxAudioContext>,
-        lfm_audio_gguf_context: Option<&crate::lfm_audio_gguf::LfmAudioGgufContext>,
-        vibevoice_context: Option<&crate::vibevoice::VibeVoiceContext>,
-        stop_flag: &AtomicBool,
-    ) -> Result<PathBuf, String> {
-        match engine {
-            TtsEngineKind::System => synthesize_system_chunk(
-                app_handle,
-                chunk,
-                locale,
-                voice,
-                tuning.tempo_rate,
-                stop_flag,
-            ),
-            TtsEngineKind::SherpaOnnx => {
-                let sherpa_context = sherpa_context
-                    .ok_or_else(|| "No Sherpa-ONNX TTS pack is available.".to_string())?;
-                synthesize_sherpa_chunk(chunk, sherpa_context, tuning.tempo_rate, stop_flag)
-            }
-            TtsEngineKind::Qwen3Native => {
-                let qwen3_context = qwen3_context
-                    .ok_or_else(|| "No Qwen3 Native models are available.".to_string())?;
-                synthesize_qwen3_chunk(chunk, qwen3_context, tuning, stop_flag)
-            }
-            TtsEngineKind::MlxNative => {
-                let mlx_audio_context = mlx_audio_context
-                    .ok_or_else(|| "No MLX speech models are available.".to_string())?;
-                synthesize_mlx_audio_chunk(
-                    chunk,
-                    mlx_audio_context,
-                    preferred_voice_id,
-                    voice,
-                    tuning,
-                    stop_flag,
-                )
-            }
-            TtsEngineKind::Sidecar => synthesize_sidecar_chunk(
-                chunk,
-                selected_provider_id,
-                selected_model_id,
-                selected_profile_id,
-                locale,
-                preferred_voice_id,
-                voice,
-                tuning,
-                stop_flag,
-            ),
-            TtsEngineKind::LfmAudioGguf => {
-                let context = lfm_audio_gguf_context
-                    .ok_or_else(|| "LFM Audio GGUF context is not initialized.".to_string())?;
-                synthesize_lfm_audio_gguf_chunk(chunk, context, preferred_voice_id, stop_flag)
-            }
-            TtsEngineKind::VibeVoice => {
-                let context = vibevoice_context
-                    .ok_or_else(|| "VibeVoice context is not initialized.".to_string())?;
-                synthesize_vibevoice_chunk(chunk, context, preferred_voice_id, tuning, stop_flag)
-            }
-        }
-    }
-
-    pub async fn synthesize_to_temp_files(
-        &self,
-        request: SpeakRequest,
-        stop_flag: Arc<AtomicBool>,
-    ) -> Result<Vec<PathBuf>, String> {
-        let settings = get_settings(&self.app_handle);
-        let selected_preset = self.resolved_preset_for_request(&settings, &request);
-        let effective_settings =
-            effective_tts_settings_for_preset(&settings, selected_preset.as_ref());
-
-        let trimmed = request.text.trim();
-        if trimmed.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let locale = normalize_locale(request.locale.as_deref());
-        let engine = self.resolve_engine_kind(&effective_settings, locale.as_deref())?;
-        let selected_provider_id = self.selected_provider_id(&effective_settings);
-        let selected_model_id = selected_preset
-            .as_ref()
-            .map(|preset| preset.model_id.clone())
-            .or_else(|| self.selected_model_id(&effective_settings));
-        let selected_profile_id = selected_preset
-            .as_ref()
-            .and_then(|preset| preset.voice_profile_id.clone())
-            .or_else(|| effective_settings.selected_tts_profile_id.clone());
-        if engine == TtsEngineKind::Sidecar {
-            if let Some(profile_id) = selected_profile_id.as_deref() {
-                tts_profiles::validate_voice_profile_paths_for_use(&self.app_handle, profile_id)?;
-            }
-        }
-        let _model_use_guard = self.track_model_use(selected_model_id.as_deref());
-
-        let chunks = chunk_text(trimmed);
-        if engine == TtsEngineKind::Sidecar {
-            self.ensure_managed_speech_runtime_available(&selected_provider_id)
-                .await?;
-            if let Some(sidecar) = self
-                .app_handle
-                .try_state::<Arc<crate::sidecar::SidecarManager>>()
-            {
-                let sidecar = Arc::clone(&*sidecar);
-                let uses_speech_runtime =
-                    provider_uses_managed_speech_runtime(&selected_provider_id);
-                let ensure_result = tokio::task::spawn_blocking(move || {
-                    if uses_speech_runtime {
-                        sidecar.ensure_speech_runtime()
-                    } else {
-                        sidecar.ensure_running()
-                    }
-                })
-                .await;
-                match ensure_result {
-                    Ok(Ok(())) => {}
-                    Ok(Err(err)) => return Err(err),
-                    Err(err) => {
-                        return Err(format!(
-                            "Failed to start the local Speech runtime before story rendering: {err}"
-                        ))
-                    }
-                }
-            }
-        }
-
-        let voice = self.select_voice(
-            &effective_settings,
-            engine,
-            locale.as_deref(),
-            request.preferred_voice_id.as_deref(),
-        )?;
-        let sherpa_context = match engine {
-            TtsEngineKind::SherpaOnnx => Some(
-                self.prepare_sherpa_context(locale.as_deref(), voice.as_ref())
-                    .await?,
-            ),
-            _ => None,
-        };
-        let qwen3_context = match engine {
-            TtsEngineKind::Qwen3Native => Some(
-                self.prepare_qwen3_context(&effective_settings, locale.as_deref(), voice.as_ref())
-                    .await?,
-            ),
-            _ => None,
-        };
-        let mlx_audio_context = match engine {
-            TtsEngineKind::MlxNative => Some(
-                self.prepare_mlx_audio_context(&effective_settings, locale.as_deref())
-                    .await?,
-            ),
-            _ => None,
-        };
-        let lfm_audio_gguf_context = match engine {
-            TtsEngineKind::LfmAudioGguf => Some(
-                crate::lfm_audio_gguf::LfmAudioGgufContext::from_managed_store(&self.app_handle)
-                    .ok_or_else(|| "LFM Audio GGUF model is not installed.".to_string())?,
-            ),
-            _ => None,
-        };
-        let vibevoice_context = match engine {
-            TtsEngineKind::VibeVoice => Some(self.prepare_vibevoice_context()?),
-            _ => None,
-        };
-        let app_handle = self.app_handle.clone();
-        let preferred_voice_id = request
-            .preferred_voice_id
-            .clone()
-            .or_else(|| voice.as_ref().map(|voice| voice.id.clone()))
-            .or_else(|| {
-                selected_preset
-                    .as_ref()
-                    .and_then(|preset| preset.voice_id.clone())
-            });
-        let preferred_voice_id = if engine == TtsEngineKind::MlxNative {
-            preferred_voice_id.filter(|voice_id| is_valid_mlx_voice_id(voice_id))
-        } else {
-            preferred_voice_id
-        };
-        let tuning = selected_preset
-            .as_ref()
-            .map(|preset| preset.tuning.clone())
-            .unwrap_or(TtsVoiceTuningSettings {
-                tempo_rate: effective_settings.tts_rate.clamp(0.5, 2.0),
-                expressiveness: 0.5,
-                exaggeration: 0.5,
-                randomness: 0.7,
-                guidance: 0.5,
-                stability: 0.5,
-                repetition_penalty: 1.2,
-                style_instructions: None,
-                advanced_overrides: std::collections::HashMap::new(),
-            });
-
-        info!(
-            "Rendering {} story chunk(s) with {:?} engine, voice {:?}, preset {:?}",
-            chunks.len(),
-            engine,
-            preferred_voice_id,
-            selected_preset.as_ref().map(|preset| preset.id.as_str())
-        );
-
-        let (render_tx, render_rx) = tokio::sync::oneshot::channel();
-        thread::Builder::new()
-            .name("tts-render-chunks".to_string())
-            .stack_size(TTS_RENDER_STACK_BYTES)
-            .spawn(move || {
-                let result = (|| {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|err| format!("Failed to start TTS render runtime: {err}"))?;
-                    let _runtime_guard = runtime.enter();
-                    let mut files = Vec::new();
-                    for chunk in chunks {
-                        if stop_flag.load(Ordering::Relaxed) {
-                            break;
-                        }
-
-                        let file = Self::synthesize_engine_chunk(
-                            engine,
-                            &app_handle,
-                            &chunk,
-                            locale.as_deref(),
-                            voice.as_ref(),
-                            &tuning,
-                            preferred_voice_id.as_deref(),
-                            &selected_provider_id,
-                            selected_model_id.as_deref(),
-                            selected_profile_id.as_deref(),
-                            sherpa_context.as_ref(),
-                            qwen3_context.as_ref(),
-                            mlx_audio_context.as_ref(),
-                            lfm_audio_gguf_context.as_ref(),
-                            vibevoice_context.as_ref(),
-                            &stop_flag,
-                        )?;
-                        files.push(file);
-                    }
-                    Ok::<Vec<PathBuf>, String>(files)
-                })();
-                let _ = render_tx.send(result);
-            })
-            .map_err(|err| format!("Failed to start TTS render thread: {err}"))?;
-
-        render_rx
+        let snapshot = execution::SpeechSettings::capture(self, &request);
+        self.run_synthesis(request, snapshot, cancelled, execution::Delivery::Files)
             .await
-            .map_err(|err| format!("TTS render thread stopped before returning: {err}"))?
+    }
+
+    pub(crate) fn close_execution(&self) {
+        self.jobs.close();
     }
 
     pub fn sidecar_base_url(&self) -> String {
@@ -4543,7 +3246,10 @@ impl TtsManager {
 
     fn ensure_sidecar_supported(&self, settings: &AppSettings) -> Result<TtsEngineKind, String> {
         let base_url = self.sidecar_base_url();
-        if settings.local_privacy_mode && !is_local_base_url(&base_url) {
+        if settings.local_privacy_mode
+            && self.selected_provider_id(settings) == TTS_PROVIDER_LOCAL_SIDECAR_API_ID
+            && !is_local_base_url(&base_url)
+        {
             return Err("Local privacy mode requires a localhost TTS sidecar URL.".to_string());
         }
         Ok(TtsEngineKind::Sidecar)
@@ -4711,7 +3417,7 @@ impl TtsManager {
         locale: Option<&str>,
         voice: Option<&VoiceInfo>,
     ) -> Result<SherpaContext, String> {
-        let runtime_root = self.ensure_sherpa_runtime_installed().await?;
+        let runtime_root = self.ensure_sherpa_runtime_installed(None).await?;
 
         let definition = if let Some(voice) = voice {
             self.definition_for_voice(voice)
@@ -4734,10 +3440,7 @@ impl TtsManager {
         let pack_root = self
             .installed_pack_root(definition.id)
             .ok_or_else(|| format!("Installed pack '{}' is missing on disk", definition.id))?;
-        self.write_default_pack_manifest(definition, &pack_root)?;
-        let manifest = self
-            .read_pack_manifest(&pack_root)
-            .unwrap_or_else(|_| self.default_pack_manifest(definition));
+        let manifest = self.default_pack_manifest(definition);
 
         Ok(SherpaContext {
             runtime_root,
@@ -4746,7 +3449,10 @@ impl TtsManager {
         })
     }
 
-    async fn ensure_sherpa_runtime_installed(&self) -> Result<PathBuf, String> {
+    async fn ensure_sherpa_runtime_installed(
+        &self,
+        cancel_flag: Option<Arc<AtomicBool>>,
+    ) -> Result<PathBuf, String> {
         let definition = sherpa_runtime_definition().ok_or_else(|| {
             "Sherpa-ONNX runtime is not supported on this platform yet.".to_string()
         })?;
@@ -4763,26 +3469,25 @@ impl TtsManager {
                 self.asset_download_url(definition.archive_name),
                 definition.source_url.to_string(),
             ],
-            &install_dir,
-            "Sherpa-ONNX runtime",
             None,
+            &install_dir,
+            &format!("sherpa-runtime:{}", definition.platform_id),
+            install::Validation::SherpaRuntime,
+            cancel_flag,
         )
         .await?;
 
         let root = resolve_extracted_root(&install_dir).ok_or_else(|| {
             "Sherpa-ONNX runtime extraction did not produce any files.".to_string()
         })?;
-        if !sherpa_runtime_binary_path(&root).exists() {
-            return Err(
-                "Sherpa-ONNX runtime download completed, but the offline-tts binary is missing."
-                    .to_string(),
-            );
-        }
 
         Ok(root)
     }
 
-    async fn ensure_qwen3_runtime_installed(&self) -> Result<PathBuf, String> {
+    async fn ensure_qwen3_runtime_installed(
+        &self,
+        cancel_flag: Option<Arc<AtomicBool>>,
+    ) -> Result<PathBuf, String> {
         let (platform_id, archive_name, source_url) =
             qwen3_runtime_definition().ok_or_else(|| {
                 "Qwen3 TTS runtime is not supported on this platform yet.".to_string()
@@ -4800,20 +3505,17 @@ impl TtsManager {
                 self.asset_download_url(archive_name),
                 source_url.to_string(),
             ],
-            &install_dir,
-            "Qwen3 Native runtime",
             None,
+            &install_dir,
+            &format!("qwen3-runtime:{platform_id}"),
+            install::Validation::QwenRuntime,
+            cancel_flag,
         )
         .await?;
 
         let root = resolve_extracted_root(&install_dir).ok_or_else(|| {
             "Qwen3 Native runtime extraction did not produce any files.".to_string()
         })?;
-        if !qwen3_runtime_binary_path(&root).exists() {
-            return Err(
-                "Qwen3 Native runtime download completed, but the binary is missing.".to_string(),
-            );
-        }
 
         Ok(root)
     }
@@ -4839,7 +3541,7 @@ impl TtsManager {
         locale: Option<&str>,
         voice: Option<&VoiceInfo>,
     ) -> Result<Qwen3Context, String> {
-        let runtime_root = self.ensure_qwen3_runtime_installed().await?;
+        let runtime_root = self.ensure_qwen3_runtime_installed(None).await?;
 
         let voice = voice
             .cloned()
@@ -4905,6 +3607,7 @@ impl TtsManager {
         &self,
         settings: &AppSettings,
         locale: Option<&str>,
+        cancelled: Arc<AtomicBool>,
     ) -> Result<MlxAudioContext, String> {
         let provider_id = self.selected_provider_id(settings);
         let definition = settings
@@ -4920,35 +3623,32 @@ impl TtsManager {
             .ok_or_else(|| format!("No MLX model is configured for provider '{provider_id}'."))?;
         ensure_mlx_audio_definition_available(definition)?;
         let model_root = self.ensure_mlx_audio_model_root(definition)?;
+        let clone_profile = self.resolve_mlx_audio_clone_profile(settings, definition)?;
 
         let sidecar = self
             .app_handle
             .try_state::<Arc<crate::sidecar::SidecarManager>>()
             .map(|state| Arc::clone(&*state))
             .ok_or_else(|| "MLX speech runtime manager is not available.".to_string())?;
-        let python_path =
-            tokio::task::spawn_blocking(move || sidecar.ensure_mlx_audio_environment())
-                .await
-                .map_err(|err| format!("Failed to prepare mlx-audio environment: {err}"))??;
-        let bridge_script_path =
-            portable::resolve_resource(&self.app_handle, "resources/python/mlx_audio_generate.py")
-                .map_err(|err| format!("Failed to resolve MLX audio bridge script: {err}"))?;
-        if !bridge_script_path.exists() {
-            return Err(format!(
-                "MLX audio bridge script is missing: {}",
-                bridge_script_path.display()
-            ));
-        }
+        let dependencies = self
+            .tts_model_store_root()
+            .join("MLX")
+            .to_string_lossy()
+            .into_owned();
+        let source = model_root.to_string_lossy().into_owned();
+        let model = tokio::task::spawn_blocking(move || {
+            sidecar.prepare_mlx_tts_model(source, dependencies, cancelled)
+        })
+        .await
+        .map_err(|error| format!("Failed to prepare MLX speech: {error}"))??;
 
         Ok(MlxAudioContext {
+            supports_exaggeration: definition.control_profile.supports_exaggeration(),
             provider_id: definition.provider_id.to_string(),
             model_id: definition.model_id.to_string(),
             model_label: definition.label.to_string(),
-            python_path,
-            bridge_script_path,
-            model_store_dir: self.tts_model_store_root().join("MLX"),
-            model_source: model_root.to_string_lossy().to_string(),
-            clone_profile: self.resolve_mlx_audio_clone_profile(settings, definition)?,
+            model,
+            clone_profile,
             language: mlx_audio_language_for_locale(locale),
             supports_instruction_prompt: definition.supports_instruction_prompt,
         })
@@ -5040,30 +3740,6 @@ impl TtsManager {
                 .map(|value| value.to_string())
                 .collect(),
         }
-    }
-
-    fn write_default_pack_manifest(
-        &self,
-        definition: &PackDefinition,
-        pack_root: &Path,
-    ) -> Result<(), String> {
-        let manifest_path = pack_root.join(PACK_MANIFEST_NAME);
-        if manifest_path.exists() {
-            return Ok(());
-        }
-
-        let manifest = self.default_pack_manifest(definition);
-        let bytes = serde_json::to_vec_pretty(&manifest)
-            .map_err(|err| format!("Failed to serialize TTS pack manifest: {err}"))?;
-        fs::write(&manifest_path, bytes)
-            .map_err(|err| format!("Failed to write TTS pack manifest: {err}"))
-    }
-
-    fn read_pack_manifest(&self, pack_root: &Path) -> Result<SherpaPackManifest, String> {
-        let bytes = fs::read(pack_root.join(PACK_MANIFEST_NAME))
-            .map_err(|err| format!("Failed to read TTS pack manifest: {err}"))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|err| format!("Failed to parse TTS pack manifest: {err}"))
     }
 
     fn system_voices(&self) -> Result<Vec<VoiceInfo>, String> {

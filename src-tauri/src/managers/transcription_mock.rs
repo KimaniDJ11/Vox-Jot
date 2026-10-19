@@ -1,17 +1,33 @@
 // CI-only mock TranscriptionManager - avoids whisper/Vulkan dependencies.
-// This file is copied over transcription.rs during CI tests.
-// Existing tests don't exercise transcription, so this is safe.
+// Selected by ci-mock-transcription. Admission/cancellation remain real;
+// native/provider inference is deliberately not claimed by this variant.
 
+use crate::cancellation::Cancellation;
 use crate::helpers::subtitles::TimedSegment;
+use crate::inference_admission::{DictationReservation, InferenceAdmission, Priority};
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::model::ModelManager;
 use crate::settings::AppSettings;
+use crate::transcription_resources::{ExecutionOwner, Lane, ResourceKey, TranscriptionResources};
 use anyhow::Result;
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use tauri::AppHandle;
 
 #[derive(Clone)]
-pub struct TranscriptionManager;
+pub struct TranscriptionManager {
+    resources: Arc<TranscriptionResources<MockResource>>,
+    lane: Lane,
+}
+
+struct MockResource {
+    admission: Arc<InferenceAdmission>,
+}
+impl ExecutionOwner for MockResource {
+    fn admission(&self) -> &Arc<InferenceAdmission> {
+        &self.admission
+    }
+}
 
 pub struct TranscriptionTiming {
     pub model_id: String,
@@ -30,15 +46,26 @@ pub struct TimedTranscription {
 }
 
 impl TranscriptionManager {
-    pub fn new(_app_handle: &AppHandle, _model_manager: Arc<ModelManager>) -> Result<Self> {
-        Ok(Self)
+    pub(crate) fn resource_admission(&self, key: ResourceKey) -> Arc<InferenceAdmission> {
+        self.resources.owner(key).admission.clone()
     }
 
-    pub fn new_background(
-        _app_handle: &AppHandle,
-        _model_manager: Arc<ModelManager>,
-    ) -> Result<Self> {
-        Ok(Self)
+    pub fn new(_app_handle: &AppHandle, model_manager: Arc<ModelManager>) -> Result<Self> {
+        Ok(Self {
+            resources: Arc::new(TranscriptionResources::new(
+                model_manager.cached_engine_types(),
+                Arc::new(AtomicUsize::new(ResourceKey::NativeForeground as usize)),
+                |_, admission| Ok(MockResource { admission }),
+            )?),
+            lane: Lane::Foreground,
+        })
+    }
+
+    pub fn background(&self) -> Self {
+        Self {
+            resources: self.resources.clone(),
+            lane: Lane::Background,
+        }
     }
 
     pub fn is_model_loaded(&self) -> bool {
@@ -49,36 +76,41 @@ impl TranscriptionManager {
         false
     }
 
-    pub fn unload_model(&self) -> Result<()> {
+    pub(crate) fn unload_model(&self, cancellation: &Cancellation) -> Result<()> {
+        for owner in ResourceKey::ALL
+            .into_iter()
+            .filter(|key| key.is_background_owner() == (self.lane == Lane::Background))
+            .map(|key| self.resources.owner(key))
+        {
+            let _lease = owner
+                .admission
+                .acquire(Priority::Background, cancellation)?;
+        }
         Ok(())
     }
 
-    pub fn maybe_unload_immediately(&self, _context: &str) {}
-
-    pub fn load_model(&self, _model_id: &str) -> Result<()> {
+    pub(crate) fn load_model(&self, model_id: &str, cancellation: &Cancellation) -> Result<()> {
+        let owner = self.resources.for_model(model_id, self.lane);
+        let _lease = owner
+            .admission
+            .acquire(Priority::Background, cancellation)?;
         Ok(())
     }
 
-    pub fn initiate_model_load(&self) {}
+    pub(crate) fn preload_model(&self, _model_id: &str, _parent: Option<&Cancellation>) {}
 
-    pub fn initiate_model_load_for_model(&self, _model_id: String) {}
-
-    pub fn begin_processing_run(&self) -> u64 {
-        1
-    }
-
-    pub fn cancel_active_processing(&self) {}
-
-    pub fn start_partial_provider(
+    pub(crate) fn start_partial_provider(
         &self,
         _binding_id: &str,
-        _model_id: String,
+        _settings: Arc<AppSettings>,
+        _session: Arc<crate::actions::session::DictationSession>,
         _recording_manager: Arc<AudioRecordingManager>,
     ) {
     }
 
     pub fn finish_partial_provider(
         &self,
+        _session_id: u64,
         _binding_id: &str,
         _model_id: &str,
         _audio: Arc<Vec<f32>>,
@@ -88,6 +120,10 @@ impl TranscriptionManager {
 
     pub fn stop_partial_provider(&self) {}
 
+    pub(crate) fn model_snapshot(&self) -> (bool, Option<String>) {
+        (false, None)
+    }
+
     pub fn get_current_model(&self) -> Option<String> {
         None
     }
@@ -96,27 +132,34 @@ impl TranscriptionManager {
         0
     }
 
-    pub fn transcribe(&self, _audio: Arc<Vec<f32>>) -> Result<String> {
-        Ok(String::new())
+    pub(crate) fn reserve_dictation(&self, model: &str) -> DictationReservation {
+        self.resources.select_foreground(model);
+        self.resources.reserve(model)
     }
 
-    /// Kept for API parity with the real manager; CI actions use the timed
-    /// wrapper directly.
-    #[allow(dead_code)]
-    pub fn transcribe_with_settings(
+    pub(crate) fn retarget_dictation(
         &self,
-        _audio: Arc<Vec<f32>>,
-        _settings: AppSettings,
-    ) -> Result<String> {
-        Ok(String::new())
+        reservation: &DictationReservation,
+        model: &str,
+    ) -> bool {
+        if !self.resources.retarget(reservation, model) {
+            return false;
+        }
+        self.resources.select_foreground(model);
+        true
     }
 
-    pub fn transcribe_with_settings_timed(
+    pub(crate) fn transcribe_with_settings_timed(
         &self,
         _audio: Arc<Vec<f32>>,
         settings: AppSettings,
         _hints: Option<&crate::context_hints::AsrContextHints>,
+        cancellation: &Cancellation,
     ) -> Result<TimedTranscription> {
+        let owner = self
+            .resources
+            .for_model(&settings.selected_model, Lane::Foreground);
+        let _lease = owner.admission.acquire(Priority::Dictation, cancellation)?;
         Ok(TimedTranscription {
             text: String::new(),
             segments: Vec::new(),
@@ -154,24 +197,46 @@ impl TranscriptionManager {
         }
     }
 
-    pub fn transcribe_with_segments(
+    pub(crate) fn transcribe_with_segments_and_settings(
         &self,
         _audio: Arc<Vec<f32>>,
+        settings: AppSettings,
+        _text_policy: crate::managers::TranscriptionTextPolicy,
+        cancellation: &Cancellation,
     ) -> Result<(String, Vec<TimedSegment>)> {
+        let owner = self
+            .resources
+            .for_model(&settings.selected_model, self.lane);
+        let _lease = owner
+            .admission
+            .acquire(Priority::Background, cancellation)?;
         Ok((String::new(), Vec::new()))
     }
 
-    pub fn transcribe_with_segments_and_settings(
-        &self,
-        _audio: Arc<Vec<f32>>,
-        _settings: AppSettings,
-    ) -> Result<(String, Vec<TimedSegment>)> {
-        Ok((String::new(), Vec::new()))
+    pub(crate) fn close(&self) {
+        if self.lane == Lane::Foreground {
+            for owner in self.resources.all() {
+                owner.admission.close();
+            }
+        } else {
+            self.resources
+                .owner(ResourceKey::NativeBackground)
+                .admission
+                .close();
+        }
     }
 
-    pub fn is_processing_cancelled(&self, _generation: u64) -> bool {
-        false
+    pub fn shutdown(&self) {
+        self.close();
+        if self.lane == Lane::Foreground {
+            for owner in self.resources.all() {
+                owner.admission.drain();
+            }
+        } else {
+            self.resources
+                .owner(ResourceKey::NativeBackground)
+                .admission
+                .drain();
+        }
     }
-
-    pub fn shutdown(&self) {}
 }

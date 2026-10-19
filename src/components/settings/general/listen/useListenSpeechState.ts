@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  applyListenInventoryError,
+  firstListenInventoryError,
+  type ListenInventoryErrors,
+  type ListenInventoryKey,
+} from "./inventoryStatus";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { commands, type TtsPackInfo, type VoiceInfo } from "@/bindings";
@@ -56,7 +62,23 @@ export function useListenSpeechState() {
   const [packs, setPacks] = useState<TtsPackInfo[]>([]);
   const [profiles, setProfiles] = useState<TtsVoiceProfileDescriptor[]>([]);
   const [presets, setPresets] = useState<TtsVoicePreset[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [operationMessage, setOperationMessage] = useState<string | null>(null);
+  const [inventoryErrors, setInventoryErrors] = useState<ListenInventoryErrors>(
+    {},
+  );
+  const setStatusMessage = useCallback((message: string | null) => {
+    setOperationMessage(message);
+  }, []);
+  const setInventoryError = useCallback(
+    (key: ListenInventoryKey, message: string | null) => {
+      setInventoryErrors((current) =>
+        applyListenInventoryError(current, key, message),
+      );
+    },
+    [],
+  );
+  const statusMessage =
+    operationMessage ?? firstListenInventoryError(inventoryErrors);
   const [loadingPlatform, setLoadingPlatform] = useState(false);
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [loadingPacks, setLoadingPacks] = useState(false);
@@ -76,41 +98,40 @@ export function useListenSpeechState() {
     setLoadingPlatform(true);
     try {
       setPlatformOverview(await getModelPlatformOverview());
-      setStatusMessage(null);
+      setInventoryError("platform", null);
     } catch (error) {
-      setStatusMessage(
+      setInventoryError(
+        "platform",
         error instanceof Error ? error.message : "Failed to load TTS models",
       );
     } finally {
       setLoadingPlatform(false);
     }
-  }, []);
+  }, [setInventoryError]);
 
   const refreshVoices = useCallback(async () => {
     setLoadingVoices(true);
     const result = await commands.getAvailableTtsVoices();
     if (result.status === "ok") {
       setVoices(result.data);
-      setStatusMessage(null);
+      setInventoryError("voices", null);
     } else {
-      setVoices([]);
-      setStatusMessage(result.error);
+      setInventoryError("voices", result.error);
     }
     setLoadingVoices(false);
-  }, []);
+  }, [setInventoryError]);
 
   const refreshVoiceInventory = useCallback(async () => {
     setLoadingVoices(true);
     const result = await commands.refreshTtsVoices();
     if (result.status === "ok") {
       setVoices(result.data);
-      setStatusMessage(null);
+      setInventoryError("voices", null);
     } else {
-      setVoices([]);
-      setStatusMessage(result.error);
+      setInventoryError("voices", result.error);
     }
     setLoadingVoices(false);
-  }, []);
+  }, [setInventoryError]);
 
   const refreshPacks = useCallback(async () => {
     setLoadingPacks(true);
@@ -125,29 +146,31 @@ export function useListenSpeechState() {
     setLoadingProfiles(true);
     try {
       setProfiles(await listTtsVoiceProfiles());
-      setStatusMessage(null);
+      setInventoryError("profiles", null);
     } catch (error) {
-      setStatusMessage(
+      setInventoryError(
+        "profiles",
         error instanceof Error ? error.message : "Failed to load voice clones",
       );
     } finally {
       setLoadingProfiles(false);
     }
-  }, []);
+  }, [setInventoryError]);
 
   const refreshPresets = useCallback(async () => {
     setLoadingPresets(true);
     try {
       setPresets(await listTtsVoicePresets());
-      setStatusMessage(null);
+      setInventoryError("presets", null);
     } catch (error) {
-      setStatusMessage(
+      setInventoryError(
+        "presets",
         error instanceof Error ? error.message : "Failed to load voice presets",
       );
     } finally {
       setLoadingPresets(false);
     }
-  }, []);
+  }, [setInventoryError]);
 
   const refreshAll = useCallback(async () => {
     await refreshSettings();
@@ -176,10 +199,12 @@ export function useListenSpeechState() {
     if (!settings) return;
 
     const syncOnFocus = () => {
+      setOperationMessage(null);
       void refreshAll();
     };
     const syncOnVisibility = () => {
       if (document.visibilityState === "visible") {
+        setOperationMessage(null);
         void refreshAll();
       }
     };

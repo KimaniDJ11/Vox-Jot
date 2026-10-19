@@ -134,7 +134,7 @@ pub fn shared_model_family(model_id: &str) -> Option<SharedModelAssetFamily> {
     definition_for_model_id(model_id).map(|definition| definition.family)
 }
 
-#[cfg(any(test, not(feature = "ci-mock-transcription")))]
+#[cfg(test)]
 pub fn shared_model_repo_id(model_id: &str) -> Option<&'static str> {
     definition_for_model_id(model_id).map(|definition| definition.repo_id)
 }
@@ -178,7 +178,7 @@ fn root_dir(app: &AppHandle, root: SharedModelStorageRoot) -> Result<PathBuf, St
 }
 
 #[cfg(test)]
-fn shared_model_primary_relative_path(model_id: &str) -> Option<PathBuf> {
+pub(crate) fn shared_model_primary_relative_path(model_id: &str) -> Option<PathBuf> {
     definition_for_model_id(model_id).map(canonical_relative_path)
 }
 
@@ -378,13 +378,11 @@ const SHARED_GEMMA_AUDIO_REQUIRED_FILES: &[&str] = &[
 const SHARED_HIGGS_AUDIO_REQUIRED_FILES: &[&str] = &[
     "config.json",
     "generation_config.json",
-    "higgs_audio_collator.py",
     "model-00001-of-00002.safetensors",
     "model-00002-of-00002.safetensors",
     "model.safetensors.index.json",
     "tokenizer.json",
     "tokenizer_config.json",
-    "transcribe.py",
 ];
 
 #[cfg(test)]

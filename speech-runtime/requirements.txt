@@ -1,3 +1,6 @@
-fastapi==0.116.1
-uvicorn==0.35.0
-pydantic==2.11.7
+fastapi==0.143.0
+starlette==1.7.0
+uvicorn==0.54.0
+pydantic==2.14.1
+pip==26.2.1
+setuptools==84.0.0

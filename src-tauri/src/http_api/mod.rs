@@ -24,9 +24,11 @@
 //!
 //! App startup is unaffected because we never start the server unless
 //! the setting is on. While running, every request runs on its own
-//! Tokio task — they cannot block the dictation engine because they go
-//! through the same `TranscriptionManager.transcribe_with_segments`
-//! method the GUI uses, which already serializes via `transcribe_lock`.
+//! Tokio task. Background work uses an independent in-process engine or
+//! the shared remote owner with dictation priority and cancellable admission.
+//! An already-running native request drains before that owner is reused.
+
+use crate::background::run_background;
 
 mod settings_contract;
 use settings_contract::{apply_settings_command, parse_setting_updates, protected_settings_route};
@@ -58,10 +60,7 @@ use crate::settings::{
 use crate::settings::{get_settings, get_settings_without_secrets, SettingUpdate};
 use crate::sidecar::SidecarManager;
 use crate::snippets::Snippet;
-use crate::tts::{
-    run_tts_async_on_dedicated_stack, speak_on_dedicated_thread, SpeakRequest, TtsManager,
-    VoiceInfo,
-};
+use crate::tts::{speak_request, SpeakRequest, TtsManager, VoiceInfo};
 use crate::tts_profiles::{list_voice_profiles, TtsVoiceProfileDescriptor};
 use axum::{
     extract::{DefaultBodyLimit, Multipart, State as AxumState},
@@ -75,7 +74,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
@@ -1667,6 +1666,7 @@ async fn handle_stt_select(
             transcription_manager,
             provider_id.to_string(),
             request.model_id,
+            None,
         )
         .await
     } else {
@@ -1675,6 +1675,7 @@ async fn handle_stt_select(
             model_manager,
             transcription_manager,
             request.model_id,
+            None,
         )
         .await
     };
@@ -1949,7 +1950,13 @@ async fn handle_audio_clean(
         return api_error(StatusCode::BAD_REQUEST, "Audio file path is required.");
     }
 
-    match commands::transcription::clean_audio_file(path.to_string(), request.output_path).await {
+    match commands::transcription::clean_audio_file(
+        state.app,
+        path.to_string(),
+        request.output_path,
+    )
+    .await
+    {
         Ok(result) => Json::<CleanAudioFileResult>(result).into_response(),
         Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
     }
@@ -2777,12 +2784,14 @@ async fn handle_reader_synthesize_unit(
         return *response;
     }
 
-    match commands::tts::synthesize_reader_audio_unit(
+    let render_scope = crate::tts::TtsRenderCancellation::for_app(&state.app);
+    match commands::tts::render_reader_audio_unit(
         state.app,
         request.document_id,
         request.unit,
         request.playback_rate,
         request.language,
+        render_scope.flag.clone(),
     )
     .await
     {
@@ -3063,22 +3072,16 @@ async fn handle_voice_profile_import_sample(
     if let Err(response) = require_authorized(&state.app, &headers) {
         return *response;
     }
-    let Some(transcription_manager) = state.app.try_state::<Arc<TranscriptionManager>>() else {
-        return api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "TranscriptionManager not ready.",
-        );
-    };
     let app = state.app.clone();
-    let transcription_manager = Arc::clone(&*transcription_manager);
 
     match commands::tts::import_tts_voice_profile_sample_impl(
         app,
-        transcription_manager,
         request.profile_id,
         request.source_path,
         request.transcript,
-    ) {
+    )
+    .await
+    {
         Ok(profile) => Json::<TtsVoiceProfileDescriptor>(profile).into_response(),
         Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
     }
@@ -3200,9 +3203,11 @@ async fn handle_voice_clone_synthesize(
         remember_last_output: false,
     };
     let manager = Arc::clone(&*manager);
-    match run_tts_async_on_dedicated_stack("http-api-voice-clone-synthesize", move || async move {
+    let render_scope = crate::tts::TtsRenderCancellation::for_app(&state.app);
+    let render_cancel = render_scope.flag.clone();
+    match run_background("http-api-voice-clone-synthesize", move || async move {
         manager
-            .synthesize_to_temp_files(render_request, Arc::new(AtomicBool::new(false)))
+            .synthesize_to_temp_files(render_request, render_cancel)
             .await
     })
     .await
@@ -3210,6 +3215,7 @@ async fn handle_voice_clone_synthesize(
         Ok(paths) => Json(TtsSynthesizeApiResponse {
             status: "ok",
             output_paths: paths
+                .into_paths()
                 .into_iter()
                 .map(|path| path.display().to_string())
                 .collect(),
@@ -3280,7 +3286,7 @@ async fn handle_speak(
             .into_response();
     };
     let manager = manager.inner().clone();
-    match speak_on_dedicated_thread(
+    match speak_request(
         manager,
         SpeakRequest {
             text: text.to_string(),
@@ -3352,7 +3358,8 @@ async fn handle_tts_synthesize(
         None => None,
     };
 
-    let stop_flag = Arc::new(AtomicBool::new(false));
+    let render_scope = crate::tts::TtsRenderCancellation::for_app(&state.app);
+    let stop_flag = render_scope.flag.clone();
     let render_request = SpeakRequest {
         text: text.to_string(),
         locale: request.locale,
@@ -3364,7 +3371,7 @@ async fn handle_tts_synthesize(
     };
 
     let manager = Arc::clone(&*manager);
-    match run_tts_async_on_dedicated_stack("http-api-tts-synthesize", move || async move {
+    match run_background("http-api-tts-synthesize", move || async move {
         manager
             .synthesize_to_temp_files(render_request, stop_flag)
             .await
@@ -3374,6 +3381,7 @@ async fn handle_tts_synthesize(
         Ok(paths) => Json(TtsSynthesizeApiResponse {
             status: "ok",
             output_paths: paths
+                .into_paths()
                 .into_iter()
                 .map(|path| path.display().to_string())
                 .collect(),
@@ -3615,9 +3623,10 @@ async fn handle_transcribe(
         }
     };
 
-    // Uses the background file engine so API-driven transcriptions never
-    // block a live dictation in progress.
-    let manager = match crate::managers::file_transcription_engine(&state.app) {
+    let settings = get_settings(&state.app);
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
+    let manager = match crate::managers::background_transcription(&state.app) {
         Some(m) => m,
         None => {
             return (
@@ -3630,9 +3639,15 @@ async fn handle_transcribe(
         }
     };
 
-    let result =
-        tokio::task::spawn_blocking(move || manager.transcribe_with_segments(Arc::new(samples)))
-            .await;
+    let result = tokio::task::spawn_blocking(move || {
+        manager.transcribe_with_segments_and_settings(
+            Arc::new(samples),
+            settings,
+            crate::managers::TranscriptionTextPolicy::Dictation,
+            &cancellation,
+        )
+    })
+    .await;
 
     match result {
         Ok(Ok((text, segments))) => Json(TranscribeResponse { text, segments }).into_response(),

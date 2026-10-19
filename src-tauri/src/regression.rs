@@ -13,9 +13,7 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use transcribe_rs::{
     onnx::{
         gigaam::GigaAMModel,
@@ -127,16 +125,6 @@ struct ModelRuntime {
     model_path: PathBuf,
 }
 
-struct MlxAudioRegressionEngine {
-    base_url: String,
-    model_source: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct MlxAudioTranscriptionResponse {
-    text: String,
-}
-
 enum RegressionEngine {
     Whisper(WhisperEngine),
     Parakeet(ParakeetModel),
@@ -144,82 +132,9 @@ enum RegressionEngine {
     MoonshineStreaming(StreamingModel),
     SenseVoice(SenseVoiceModel),
     GigaAM(GigaAMModel),
-    MlxAudioStt(MlxAudioRegressionEngine),
+    MlxAudioStt(crate::mlx_runtime::MlxSttEngine),
     AppleSpeech(AppleSpeechEngine),
     AppleSpeechStreaming(AppleSpeechEngine),
-}
-
-impl MlxAudioRegressionEngine {
-    fn new(model_source: String) -> Result<Self> {
-        let engine = Self {
-            base_url: std::env::var("VOX_JOT_MLX_AUDIO_BASE_URL")
-                .ok()
-                .map(|value| value.trim().trim_end_matches('/').to_string())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| "http://127.0.0.1:8018".to_string()),
-            model_source,
-        };
-        engine.ensure_running()?;
-        Ok(engine)
-    }
-
-    fn ensure_running(&self) -> Result<()> {
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(Duration::from_millis(750))
-            .timeout(Duration::from_millis(750))
-            .build()
-            .context("Failed to create mlx-audio health client")?;
-        let response = client
-            .get(format!("{}/v1/models", self.base_url.trim_end_matches('/')))
-            .send()
-            .map_err(|err| {
-                anyhow!(
-                    "mlx-audio sidecar is not running at {}: {}. Start Vox Jot with the MLX speech backend, or run the benchmark script so it can start the managed sidecar.",
-                    self.base_url,
-                    err
-                )
-            })?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(anyhow!(
-                "mlx-audio sidecar health check failed with HTTP {}",
-                response.status()
-            ))
-        }
-    }
-
-    fn transcribe(&self, audio: Vec<f32>, sample_rate: u32) -> Result<String> {
-        let wav_bytes = encode_wav(audio, sample_rate)?;
-        let file_part = reqwest::blocking::multipart::Part::bytes(wav_bytes)
-            .file_name("vox-jot-regression.wav")
-            .mime_str("audio/wav")
-            .context("Failed to prepare mlx-audio WAV upload")?;
-        let form = reqwest::blocking::multipart::Form::new()
-            .part("file", file_part)
-            .text("model", self.model_source.clone());
-
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(300))
-            .build()
-            .context("Failed to create mlx-audio regression client")?;
-        let response = client
-            .post(format!(
-                "{}/v1/audio/transcriptions",
-                self.base_url.trim_end_matches('/')
-            ))
-            .multipart(form)
-            .send()
-            .map_err(|err| anyhow!("mlx-audio transcription request failed: {}", err))?
-            .error_for_status()
-            .map_err(|err| anyhow!("mlx-audio transcription failed: {}", err))?;
-        let payload = response
-            .json::<MlxAudioTranscriptionResponse>()
-            .context("Failed to decode mlx-audio transcription response")?;
-
-        Ok(payload.text)
-    }
 }
 
 pub(crate) fn run_cli(cli_args: &CliArgs) -> Result<()> {
@@ -269,7 +184,10 @@ pub(crate) fn run_cli(cli_args: &CliArgs) -> Result<()> {
         }
     );
 
-    let mut engine = load_regression_engine(&model_runtime)?;
+    let app_data = settings_path
+        .parent()
+        .ok_or_else(|| anyhow!("Missing app data directory."))?;
+    let mut engine = load_regression_engine(&model_runtime, app_data)?;
     let mut reports = Vec::with_capacity(manifest.entries.len());
     for (index, entry) in manifest.entries.iter().enumerate() {
         eprintln!("[{}/{}] {}", index + 1, manifest.entries.len(), entry.id);
@@ -418,151 +336,40 @@ fn load_manifest(manifest_path: &Path, limit: Option<usize>) -> Result<Regressio
 }
 
 fn resolve_model_runtime(models_dir: &Path, model_id: &str) -> Result<ModelRuntime> {
-    let (engine_type, filename, is_directory) = known_model_runtime(model_id).ok_or_else(|| {
-        anyhow!(
-            "Unsupported model '{}'. Add it to regression.rs or pass a model with a known runtime mapping.",
-            model_id
-        )
-    })?;
-
+    let mut catalog = crate::managers::model::ModelManager::catalog_with_imports(models_dir);
+    // Historical CLI identifiers normalize to the canonical catalog; imported
+    // model IDs take precedence. No duplicate runtime/filename table is kept.
+    let canonical = if catalog.contains_key(model_id) {
+        model_id
+    } else {
+        match model_id {
+            "large-v3-q5" => "large",
+            "breeze-asr-q5" => "breeze-asr",
+            id => id,
+        }
+    };
+    let model = catalog.remove(canonical)
+        .ok_or_else(|| anyhow!("Unknown STT model '{model_id}'. Choose a catalog model or import a custom Whisper model in Vox Jot."))?;
     if matches!(
-        engine_type,
+        model.engine_type,
         EngineType::AppleSpeech | EngineType::AppleSpeechStreaming
     ) {
         return Ok(ModelRuntime {
-            engine_type,
-            model_path: PathBuf::from(format!("app-runtime://{model_id}")),
+            engine_type: model.engine_type,
+            model_path: PathBuf::from(format!("app-runtime://{}", model.id)),
         });
     }
-
-    let candidate = models_dir.join(filename);
-    if candidate.exists() {
-        return Ok(ModelRuntime {
-            engine_type,
-            model_path: candidate,
-        });
-    }
-
-    if matches!(engine_type, EngineType::Whisper) {
-        let custom = models_dir.join(format!("{model_id}.bin"));
-        if custom.exists() && custom.is_file() {
-            return Ok(ModelRuntime {
-                engine_type,
-                model_path: custom,
-            });
-        }
-    }
-
-    let kind = if is_directory { "directory" } else { "file" };
-    Err(anyhow!(
-        "Model '{}' is selected but the expected {} '{}' does not exist",
-        model_id,
-        kind,
-        candidate.display()
-    ))
-}
-
-fn known_model_runtime(model_id: &str) -> Option<(EngineType, &'static str, bool)> {
-    match model_id {
-        "tiny" => Some((EngineType::Whisper, "ggml-tiny.bin", false)),
-        "tiny.en" => Some((EngineType::Whisper, "ggml-tiny.en.bin", false)),
-        "base" => Some((EngineType::Whisper, "ggml-base.bin", false)),
-        "base.en" => Some((EngineType::Whisper, "ggml-base.en.bin", false)),
-        "small" => Some((EngineType::Whisper, "ggml-small.bin", false)),
-        "small.en" => Some((EngineType::Whisper, "ggml-small.en.bin", false)),
-        "medium" => Some((EngineType::Whisper, "ggml-medium.bin", false)),
-        "medium.en" => Some((EngineType::Whisper, "ggml-medium.en.bin", false)),
-        "turbo" => Some((EngineType::Whisper, "ggml-large-v3-turbo.bin", false)),
-        "large" | "large-v3-q5" => Some((EngineType::Whisper, "ggml-large-v3-q5_0.bin", false)),
-        "breeze-asr" | "breeze-asr-q5" => Some((EngineType::Whisper, "breeze-asr-q5_k.bin", false)),
-        "whisper-medium-q4_1" => Some((EngineType::Whisper, "whisper-medium-q4_1.bin", false)),
-        "parakeet-tdt-0.6b-v2" => Some((EngineType::Parakeet, "parakeet-tdt-0.6b-v2-int8", true)),
-        "parakeet-tdt-0.6b-v3" => Some((EngineType::Parakeet, "parakeet-tdt-0.6b-v3-int8", true)),
-        "moonshine-base" => Some((EngineType::Moonshine, "moonshine-base", true)),
-        "moonshine-tiny-streaming-en" => Some((
-            EngineType::MoonshineStreaming,
-            "moonshine-tiny-streaming-en",
-            true,
-        )),
-        "moonshine-small-streaming-en" => Some((
-            EngineType::MoonshineStreaming,
-            "moonshine-small-streaming-en",
-            true,
-        )),
-        "moonshine-medium-streaming-en" => Some((
-            EngineType::MoonshineStreaming,
-            "moonshine-medium-streaming-en",
-            true,
-        )),
-        "sense-voice-int8" => Some((EngineType::SenseVoice, "sense-voice-int8", true)),
-        "gigaam-v3-e2e-ctc" => Some((EngineType::GigaAM, "gigaam-v3-e2e-ctc", true)),
-        "mlx-whisper-large-v3-turbo" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/whisper-large-v3-turbo-asr-fp16",
-            true,
-        )),
-        "mlx-distil-whisper-large-v3" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/distil-whisper/distil-large-v3",
-            true,
-        )),
-        "mlx-qwen3-asr" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/Qwen3-ASR-1.7B-8bit",
-            true,
-        )),
-        "mlx-qwen3-asr-0.6b" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/Qwen3-ASR-0.6B-8bit",
-            true,
-        )),
-        "mlx-fireredasr2-aed" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/FireRedASR2-AED-mlx",
-            true,
-        )),
-        "mlx-vibevoice-asr-bf16" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/VibeVoice-ASR-bf16",
-            true,
-        )),
-        "mlx-parakeet-v3" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/parakeet-tdt-0.6b-v3",
-            true,
-        )),
-        "mlx-voxtral-mini-3b" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/Voxtral-Mini-3B-2507-bf16",
-            true,
-        )),
-        "mlx-voxtral-mini-4b-realtime" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/Voxtral-Mini-4B-Realtime-2602-4bit",
-            true,
-        )),
-        "mlx-nemotron-asr-streaming-0.6b" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/nemotron-3.5-asr-streaming-0.6b",
-            true,
-        )),
-        "mlx-mega-asr" => Some((
-            EngineType::MlxAudioStt,
-            "MLX/mlx-community/Mega-ASR-8bit",
-            true,
-        )),
-        "apple-speech-analyzer" => Some((
-            EngineType::AppleSpeech,
-            "app-runtime://apple-speech-analyzer",
-            false,
-        )),
-        "apple-speech-progressive" => Some((
-            EngineType::AppleSpeechStreaming,
-            "app-runtime://apple-speech-progressive",
-            false,
-        )),
-        _ => None,
-    }
+    let model_path = crate::managers::model::installation::resolved(models_dir, &model)
+        .ok_or_else(|| {
+            anyhow!(
+                "Model '{}' is not installed in its managed location or canonical import path.",
+                model.id
+            )
+        })?;
+    Ok(ModelRuntime {
+        engine_type: model.engine_type,
+        model_path,
+    })
 }
 
 fn run_entry(
@@ -637,7 +444,10 @@ fn run_entry_inner(
                 None,
                 None,
                 None,
+                None,
             ))
+            .into_execution()
+            .map_err(|reason| anyhow::anyhow!(reason))?
             .map(|result| result.result)
         } else {
             None
@@ -709,7 +519,10 @@ fn collect_dictionary_hits(
     ordered
 }
 
-fn load_regression_engine(model_runtime: &ModelRuntime) -> Result<RegressionEngine> {
+fn load_regression_engine(
+    model_runtime: &ModelRuntime,
+    app_data: &Path,
+) -> Result<RegressionEngine> {
     match model_runtime.engine_type {
         EngineType::Whisper => Ok(RegressionEngine::Whisper(
             WhisperEngine::load(&model_runtime.model_path)
@@ -742,9 +555,39 @@ fn load_regression_engine(model_runtime: &ModelRuntime) -> Result<RegressionEngi
                     .map_err(|err| anyhow!("Failed to load GigaAM model: {}", err))?,
             ))
         }
-        EngineType::MlxAudioStt => Ok(RegressionEngine::MlxAudioStt(
-            MlxAudioRegressionEngine::new(model_runtime.model_path.display().to_string())?,
-        )),
+        EngineType::MlxAudioStt => {
+            let core = crate::tts::resolve_speech_runtime_root_for_app(
+                &app_data.join("models/tts/runtime/macos-aarch64"),
+            )
+            .ok_or_else(|| {
+                anyhow!("Prepare MLX through Vox Jot Model Hub before running this diagnostic.")
+            })?;
+            let environment = crate::mlx_runtime::environment_dir(app_data);
+            let cancellation = crate::cancellation::Cancellation::default();
+            let python =
+                crate::mlx_runtime::prepare_environment(&environment, &core, &cancellation, || {
+                    false
+                })
+                .map_err(anyhow::Error::msg)?;
+            let adapter =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/python/vox_jot_mlx");
+            let owner =
+                std::sync::Arc::new(crate::owned_speech_runtime::OwnedSpeechRuntime::default());
+            let session = owner
+                .ensure_started_with_protocol(crate::mlx_runtime::protocol(), || {
+                    crate::mlx_runtime::command(&python, &adapter, &core)
+                })
+                .map_err(anyhow::Error::msg)?;
+            let engine = crate::mlx_runtime::MlxSttEngine::prepare(
+                owner,
+                session,
+                model_runtime.model_path.display().to_string(),
+                std::sync::Arc::new(crate::inference_admission::InferenceAdmission::default()),
+                &cancellation,
+            )
+            .map_err(anyhow::Error::msg)?;
+            Ok(RegressionEngine::MlxAudioStt(engine))
+        }
         EngineType::GemmaAudioStt => Err(anyhow!("Gemma audio models are app-sidecar backed.")),
         EngineType::HiggsAudioStt => Err(anyhow!("Higgs audio models are app-sidecar backed.")),
         EngineType::AppleSpeech => Ok(RegressionEngine::AppleSpeech(AppleSpeechEngine::new(
@@ -850,7 +693,17 @@ fn transcribe_audio(
                 .map_err(|err| anyhow!("GigaAM transcription failed: {}", err))?;
             result.text
         }
-        RegressionEngine::MlxAudioStt(engine) => engine.transcribe(audio, 16_000)?,
+        RegressionEngine::MlxAudioStt(engine) => {
+            engine
+                .transcribe(
+                    &audio,
+                    16_000,
+                    &crate::cancellation::Cancellation::default(),
+                    false,
+                )
+                .map_err(anyhow::Error::msg)?
+                .text
+        }
         RegressionEngine::AppleSpeech(engine) | RegressionEngine::AppleSpeechStreaming(engine) => {
             let language = if settings.selected_language == "auto" {
                 None
@@ -922,30 +775,6 @@ fn read_wav_as_mono_f32(path: &Path) -> Result<(Vec<f32>, u32)> {
     }
 
     Ok((mono, spec.sample_rate))
-}
-
-fn encode_wav(audio: Vec<f32>, sample_rate: u32) -> Result<Vec<u8>> {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut cursor = Cursor::new(Vec::new());
-    {
-        let mut writer = hound::WavWriter::new(&mut cursor, spec)
-            .map_err(|err| anyhow!("Failed to create regression WAV encoder: {}", err))?;
-        for sample in audio {
-            let value = (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
-            writer
-                .write_sample(value)
-                .map_err(|err| anyhow!("Failed to encode regression WAV sample: {}", err))?;
-        }
-        writer
-            .finalize()
-            .map_err(|err| anyhow!("Failed to finalize regression WAV output: {}", err))?;
-    }
-    Ok(cursor.into_inner())
 }
 
 fn resample_linear(samples: &[f32], source_rate: u32, target_rate: u32) -> Vec<f32> {
@@ -1111,6 +940,66 @@ fn levenshtein(left: &[String], right: &[String]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{normalize_compare_text, word_error_rate};
+
+    #[test]
+    fn runtime_resolution_uses_the_catalogs_managed_receipt_and_prefers_it_to_a_flat_copy() {
+        use crate::artifact_install::{DirectoryInstall, VerifiedSource};
+        use crate::managers::model::{installation, ModelManager};
+        use sha2::{Digest, Sha256};
+        let root = tempfile::tempdir().unwrap();
+        let model = ModelManager::catalog().remove("tiny").unwrap();
+        let destination = installation::target(root.path(), &model).unwrap();
+        let mut bytes = b"lmgg".to_vec();
+        bytes.extend(51_865_u32.to_le_bytes());
+        let tx = DirectoryInstall::begin(&destination, &model.id, None).unwrap();
+        std::fs::write(tx.stage().join(&model.filename), &bytes).unwrap();
+        let source = VerifiedSource::new(
+            "https://publisher.test/ggml-tiny.bin".into(),
+            hex::encode(Sha256::digest(&bytes)),
+            bytes.len() as u64,
+        )
+        .unwrap();
+        tx.activate(vec![source], |_| Ok(())).unwrap();
+        std::fs::write(root.path().join(&model.filename), b"flat input").unwrap();
+        let resolved = super::resolve_model_runtime(root.path(), "tiny").unwrap();
+        assert_eq!(resolved.model_path, destination.join(&model.filename));
+        assert!(matches!(
+            resolved.engine_type,
+            crate::managers::model::EngineType::Whisper
+        ));
+    }
+
+    #[test]
+    fn runtime_resolution_excludes_uncommitted_files_and_supports_real_imported_model_ids() {
+        use crate::managers::model::{installation, ModelManager};
+        let root = tempfile::tempdir().unwrap();
+        let model = ModelManager::catalog().remove("tiny").unwrap();
+        let destination = installation::target(root.path(), &model).unwrap();
+        std::fs::create_dir_all(&destination).unwrap();
+        std::fs::write(destination.join(&model.filename), b"uncommitted").unwrap();
+        assert!(super::resolve_model_runtime(root.path(), "tiny").is_err());
+        std::fs::write(root.path().join("medical-custom.bin"), b"imported weights").unwrap();
+        assert_eq!(
+            super::resolve_model_runtime(root.path(), "medical-custom")
+                .unwrap()
+                .model_path,
+            root.path().join("medical-custom.bin")
+        );
+    }
+
+    #[test]
+    fn legacy_cli_ids_normalize_without_an_independent_model_layout_table() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("ggml-large-v3-q5_0.bin"),
+            b"imported weights",
+        )
+        .unwrap();
+        let canonical = super::resolve_model_runtime(root.path(), "large").unwrap();
+        let alias = super::resolve_model_runtime(root.path(), "large-v3-q5").unwrap();
+        assert_eq!(canonical.model_path, alias.model_path);
+        assert!(super::resolve_model_runtime(root.path(), "not-a-model").is_err());
+    }
 
     #[test]
     fn normalization_ignores_case_and_punctuation() {

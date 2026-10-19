@@ -51,6 +51,7 @@ const model = (
   runnable: true,
   downloadable: false,
   source_label: "Test",
+  source_url: null,
   runtime: {
     id: "test",
     label: "Test",

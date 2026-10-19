@@ -1,4 +1,5 @@
-import { useState, useRef, useCallback } from "react";
+import { copyTextOutput } from "../../../lib/textOutput";
+import { useState, useRef, useCallback, useEffect } from "react";
 import type { FileProcessingMode } from "./types";
 import { useTranslation } from "react-i18next";
 import { type TimedSegment, type EmotionResult, commands } from "@/bindings";
@@ -20,6 +21,15 @@ export function useMediaTranscription() {
   const [processingMode, setProcessingMode] =
     useState<FileProcessingMode>("transcribe");
   const isRunningRef = useRef(false);
+  const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copyFeedbackTimer.current !== null) {
+        clearTimeout(copyFeedbackTimer.current);
+      }
+    },
+    [],
+  );
   const runMediaAction = useCallback(
     async (filePath: string) => {
       if (isRunningRef.current) return;
@@ -130,22 +140,39 @@ export function useMediaTranscription() {
     await runMediaAction(filePath);
   }, [runMediaAction, t]);
   const copyResult = useCallback(async () => {
-    if (!transcription.trim()) return;
+    if (!transcription.trim()) return false;
     try {
-      await navigator.clipboard.writeText(transcription);
+      await copyTextOutput(transcription);
+      return true;
     } catch {
       setError(
         t("dictate.fileTranscription.errors.copyFailed", {
           defaultValue: "Failed to copy transcription.",
         }),
       );
+      return false;
     }
   }, [transcription, t]);
   const [copyFeedback, setCopyFeedback] = useState(false);
   const handleCopy = useCallback(async () => {
-    await copyResult();
+    const copied = await copyResult();
+    if (!copied) {
+      setCopyFeedback(false);
+      if (copyFeedbackTimer.current !== null) {
+        clearTimeout(copyFeedbackTimer.current);
+        copyFeedbackTimer.current = null;
+      }
+      return;
+    }
+    setError("");
     setCopyFeedback(true);
-    setTimeout(() => setCopyFeedback(false), 1800);
+    if (copyFeedbackTimer.current !== null) {
+      clearTimeout(copyFeedbackTimer.current);
+    }
+    copyFeedbackTimer.current = setTimeout(() => {
+      copyFeedbackTimer.current = null;
+      setCopyFeedback(false);
+    }, 1800);
   }, [copyResult]);
   const handleReadTranscript = useCallback(async () => {
     if (!transcription.trim()) return;

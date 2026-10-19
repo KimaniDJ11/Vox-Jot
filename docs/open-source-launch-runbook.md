@@ -47,7 +47,7 @@ Remaining publication work from that report:
 ### Copyright and notices
 
 The upstream MIT copyright holders remain in `LICENSE`. The generated notice
-pipeline covers npm, Cargo, app-managed Python runtimes, the Polyvoice binary,
+pipeline covers npm, Cargo, app-managed Python runtimes, the native Polyvoice library,
 and the curated model manifest. Validate it with:
 
 ```bash

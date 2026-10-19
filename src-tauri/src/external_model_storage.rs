@@ -681,6 +681,22 @@ mod tests {
     }
 
     #[test]
+    fn counts_managed_whisper_payloads_and_excludes_private_preparation() {
+        let root = tempfile::tempdir().unwrap();
+        let stt = root.path().join("stt");
+        let model = crate::managers::model::ModelManager::catalog()
+            .remove("tiny")
+            .unwrap();
+        let target = crate::managers::model::installation::target(&stt, &model).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(&model.filename), b"weights").unwrap();
+        let staged = target.parent().unwrap().join(".vox-jot-preparing");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("partial.bin"), b"partial").unwrap();
+        assert_eq!(count_model_artifacts(root.path()), 1);
+    }
+
+    #[test]
     fn expand_candidate_skips_external_when_disconnected() {
         store_snapshot(CachedRoot::default());
         let local = PathBuf::from("/tmp/vox-jot-models/stt/ggml-small.bin");

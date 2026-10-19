@@ -91,6 +91,30 @@ fn build_output_stream(
     Ok(stream)
 }
 
+/// File previews share native output with speech, while their own UI owns file
+/// progress/errors. A music/sound preview never masquerades as a speech request.
+pub(crate) fn play_owned_file(
+    policy: &crate::audio_policy::AudioPolicy,
+    playback: crate::audio_policy::PlaybackLease,
+    path: &Path,
+    selected_device: Option<String>,
+    volume: f32,
+) -> Result<(), String> {
+    let cancelled = playback.cancellation();
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    if !path.is_file() {
+        return Err(format!("Audio file is missing '{}'.", path.display()));
+    }
+    let _output = policy.native_output();
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    play_audio_file_with_stop(path, selected_device, volume, &cancelled)
+        .map_err(|error| format!("Audio playback failed: {error}"))
+}
+
 pub fn play_audio_file_blocking(
     path: &Path,
     selected_device: Option<String>,

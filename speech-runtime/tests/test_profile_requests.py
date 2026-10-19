@@ -9,6 +9,7 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from runtime.selection import RuntimeSelection
+from runtime.session import RuntimeSession, SESSION_HEADER
 
 
 _runtime_root = tempfile.TemporaryDirectory(prefix="vox-jot-runtime-api-tests-")
@@ -18,10 +19,18 @@ with mock.patch.dict(
         "SPEECH_MODEL_STORE": str(Path(_runtime_root.name) / "models"),
         "SPEECH_RUNTIME_STATE_DIR": str(Path(_runtime_root.name) / "state"),
         "SPEECH_VOICE_PROFILES_DIR": "",
-        "SPEECH_RUNTIME_PORT": "0",
     },
 ):
     runtime_app = importlib.import_module("runtime.app")
+
+
+TEST_SESSION = RuntimeSession("550e8400-e29b-41d4-a716-446655440000", "b" * 64)
+
+
+def authenticated_client():
+    runtime_app.app.state.session = TEST_SESSION
+    runtime_app.app.state.port = 1
+    return TestClient(runtime_app.app, headers={"authorization": f"Bearer {TEST_SESSION.token}", SESSION_HEADER: TEST_SESSION.session_id})
 
 
 def tearDownModule():
@@ -36,7 +45,7 @@ class ProfileRequestTest(unittest.TestCase):
             selection_path.write_text(original, encoding="utf-8")
 
             with mock.patch.object(runtime_app, "selection_file", selection_path):
-                client = TestClient(runtime_app.app)
+                client = authenticated_client()
                 for invalid_profile_id in (
                     "../outside",
                     " 550e8400-e29b-41d4-a716-446655440000 ",
@@ -58,7 +67,7 @@ class ProfileRequestTest(unittest.TestCase):
             selection_path.write_text(original, encoding="utf-8")
 
             with mock.patch.object(runtime_app, "selection_file", selection_path):
-                response = TestClient(runtime_app.app).post(
+                response = authenticated_client().post(
                     "/listen/selection",
                     json={"provider_id": "openvoice", "model_id": "chatterbox"},
                 )
@@ -93,7 +102,7 @@ class ProfileRequestTest(unittest.TestCase):
                 mock.patch.object(runtime_app, "resolve_target", return_value=resolved),
                 mock.patch.object(runtime_app.host, "synthesize") as synthesize,
             ):
-                response = TestClient(runtime_app.app).post(
+                response = authenticated_client().post(
                     "/v1/audio/speech",
                     json={"input": "hello", "profile_id": "/tmp/outside"},
                 )
@@ -115,7 +124,7 @@ class ProfileRequestTest(unittest.TestCase):
                 mock.patch.object(runtime_app, "discover_model", return_value=root),
                 mock.patch.object(runtime_app.host, "convert_voice") as convert_voice,
             ):
-                response = TestClient(runtime_app.app).post(
+                response = authenticated_client().post(
                     "/v1/audio/voice-conversion",
                     json={
                         "source_audio_path": str(source_audio),

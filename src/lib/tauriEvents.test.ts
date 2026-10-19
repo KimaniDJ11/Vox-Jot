@@ -8,9 +8,29 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: eventMocks.listen,
 }));
 
-import { listen } from "@/lib/tauriEvents";
+import { listen, listenRequired } from "@/lib/tauriEvents";
 
 describe("resilient Tauri events", () => {
+  it("rejects required registration failures instead of admitting an unobserved player", async () => {
+    eventMocks.listen.mockRejectedValue(
+      new Error("event transport unavailable"),
+    );
+    await expect(
+      listenRequired("audio-policy-changed", vi.fn()),
+    ).rejects.toThrow("event transport unavailable");
+  });
+
+  it("uses the same idempotent safe teardown for required listeners", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const raw = vi.fn(() => Promise.reject(new Error("window closed")));
+    eventMocks.listen.mockResolvedValue(raw);
+    const dispose = await listenRequired("audio-policy-changed", vi.fn());
+    dispose();
+    dispose();
+    await Promise.resolve();
+    expect(raw).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledTimes(1);
+  });
   beforeEach(() => {
     eventMocks.listen.mockReset();
     vi.restoreAllMocks();

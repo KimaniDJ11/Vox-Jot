@@ -142,10 +142,30 @@ pub struct DeliveryRecord {
     pub message: Option<String>,
     pub confirmed_utf16: usize,
     pub may_have_written: bool,
+    #[serde(default)]
+    pub copied: bool,
     pub updated_at: i64,
 }
 
 impl DeliveryRecord {
+    pub(crate) fn output_report(&self) -> crate::text_output::OutputReport {
+        use crate::text_output::{OutputOutcome, OutputReport};
+        let outcome = match self.state {
+            DeliveryState::Delivered => OutputOutcome::Confirmed,
+            DeliveryState::Uncertain | DeliveryState::Partial => OutputOutcome::Uncertain,
+            DeliveryState::Cancelled => OutputOutcome::Cancelled,
+            DeliveryState::Deferred if self.reason == Some(PinFailure::OutputDisabled) => {
+                OutputOutcome::Saved
+            }
+            DeliveryState::Deferred => OutputOutcome::Failed,
+            DeliveryState::Pending | DeliveryState::Delivering => OutputOutcome::Skipped,
+        };
+        OutputReport {
+            message: self.message.clone(),
+            copied: self.copied,
+            ..OutputReport::new(outcome)
+        }
+    }
     pub fn pending(
         source: DeliverySource,
         source_id: String,
@@ -163,6 +183,7 @@ impl DeliveryRecord {
             message: None,
             confirmed_utf16: 0,
             may_have_written: false,
+            copied: false,
             updated_at: chrono::Utc::now().timestamp(),
         }
     }
@@ -175,7 +196,7 @@ impl DeliveryRecord {
 
 #[cfg(all(target_os = "macos", not(vox_jot_app_store)))]
 type Reply<T> = tokio::sync::oneshot::Sender<Result<T, String>>;
-type Cancellation = Arc<dyn Fn() -> bool + Send + Sync>;
+type Cancellation = Arc<crate::cancellation::Cancellation>;
 #[cfg(all(target_os = "macos", not(vox_jot_app_store)))]
 enum Request {
     Pin {
@@ -189,10 +210,13 @@ enum Request {
     Deliver {
         record: DeliveryRecord,
         cancel: Cancellation,
+        settings: Box<crate::settings::AppSettings>,
         reply: Reply<DeliveryRecord>,
     },
     Fallback {
         record: DeliveryRecord,
+        cancel: Cancellation,
+        settings: Box<crate::settings::AppSettings>,
         reply: Reply<DeliveryRecord>,
     },
     Open {
@@ -347,7 +371,12 @@ impl PinManager {
         app: &AppHandle,
         id: &str,
         cancelled: Cancellation,
+        settings: crate::settings::AppSettings,
     ) -> Result<DeliveryRecord, String> {
+        let scope = crate::cancellation::CancellationScope::child(&cancelled);
+        let cancel = scope.token();
+        app.state::<crate::text_output::OutputService>()
+            .register(&cancel);
         let sender = self.sender(app)?;
         let history = app.state::<Arc<HistoryManager>>().inner().clone();
         let id = id.to_owned();
@@ -359,7 +388,8 @@ impl PinManager {
         sender
             .send(Request::Deliver {
                 record,
-                cancel: cancelled,
+                cancel,
+                settings: Box::new(settings),
                 reply: tx,
             })
             .map_err(|_| "Destination worker stopped.".to_string())?;
@@ -372,6 +402,11 @@ impl PinManager {
         app: &AppHandle,
         id: &str,
     ) -> Result<DeliveryRecord, String> {
+        let scope = crate::cancellation::CancellationScope::default();
+        let cancel = scope.token();
+        app.state::<crate::text_output::OutputService>()
+            .register(&cancel);
+        let settings = Box::new(crate::settings::get_settings(app));
         let sender = self.sender(app)?;
         let history = app.state::<Arc<HistoryManager>>().inner().clone();
         let id = id.to_owned();
@@ -381,7 +416,12 @@ impl PinManager {
             .map_err(|e| e.to_string())?;
         let (tx, rx) = tokio::sync::oneshot::channel();
         sender
-            .send(Request::Fallback { record, reply: tx })
+            .send(Request::Fallback {
+                record,
+                cancel,
+                settings,
+                reply: tx,
+            })
             .map_err(|_| "Destination worker stopped.".to_string())?;
         rx.await.map_err(|_| {
             "Paste was interrupted. Check the target before inserting again.".to_string()
@@ -407,12 +447,25 @@ fn finish_delivery(
     manager: &PinManager,
     mut record: DeliveryRecord,
     outcome: write::WriteOutcome,
+    copy_after: bool,
+    cancel: Cancellation,
 ) -> Result<DeliveryRecord, String> {
     record.state = outcome.state;
     record.reason = outcome.reason;
     record.message = record.reason.as_ref().map(ToString::to_string);
     record.confirmed_utf16 = outcome.confirmed_utf16;
     record.may_have_written = outcome.may_have_written;
+    record.copied = outcome.copied;
+    if record.state == DeliveryState::Delivered && copy_after && !record.copied {
+        match crate::text_output::copy_owned(app, record.text.clone(), cancel) {
+            Ok(()) => record.copied = true,
+            Err(error) => {
+                let message = format!("Insertion confirmed; copying failed: {error}");
+                record.message = Some(message.clone());
+                let _ = app.emit("pin-error", message);
+            }
+        }
+    }
     if let Err(error) = app.state::<Arc<HistoryManager>>().finish_delivery(&record) {
         // The durable pre-write checkpoint still prevents retries after restart.
         // Publish an honest outcome even when the final status write fails.
@@ -469,13 +522,29 @@ fn worker(manager: Arc<PinManager>, app: AppHandle, rx: mpsc::Receiver<Request>)
             Request::Deliver {
                 mut record,
                 cancel,
+                settings,
                 reply,
             } => {
-                let outcome = if !manager.valid(&record.target) || cancel() {
+                let output = app.state::<crate::text_output::OutputService>();
+                let copy_after = settings.clipboard_handling
+                    == crate::settings::ClipboardHandling::CopyToClipboard;
+                let _lease = match output.acquire(&cancel) {
+                    Ok(lease) => lease,
+                    Err(_) => {
+                        let _ = reply.send(finish_delivery(
+                            &app,
+                            &manager,
+                            record,
+                            write::WriteOutcome::deferred(PinFailure::Cancelled),
+                            false,
+                            cancel,
+                        ));
+                        continue;
+                    }
+                };
+                let outcome = if !manager.valid(&record.target) || cancel.is_cancelled() {
                     write::WriteOutcome::deferred(PinFailure::Cancelled)
-                } else if crate::settings::get_settings(&app).paste_method
-                    == crate::settings::PasteMethod::None
-                {
+                } else if settings.paste_method == crate::settings::PasteMethod::None {
                     write::WriteOutcome::deferred(PinFailure::OutputDisabled)
                 } else {
                     match backend.resolve(&record.target) {
@@ -494,13 +563,19 @@ fn worker(manager: Arc<PinManager>, app: AppHandle, rx: mpsc::Receiver<Request>)
                                     &manager,
                                     record,
                                     write::WriteOutcome::deferred(reason),
+                                    false,
+                                    cancel,
                                 ));
                                 continue;
                             }
                             write::append_verified(
                                 &mut field,
                                 &record.text,
-                                || manager.valid(&record.target) && !cancel(),
+                                || {
+                                    manager.valid(&record.target)
+                                        && !cancel.is_cancelled()
+                                        && !output.is_closed()
+                                },
                                 |n, possible| {
                                     history
                                         .checkpoint_delivery(&record.id, n, possible)
@@ -511,11 +586,38 @@ fn worker(manager: Arc<PinManager>, app: AppHandle, rx: mpsc::Receiver<Request>)
                         Err(reason) => write::WriteOutcome::deferred(reason),
                     }
                 };
-                let _ = reply.send(finish_delivery(&app, &manager, record, outcome));
+                let _ = reply.send(finish_delivery(
+                    &app, &manager, record, outcome, copy_after, cancel,
+                ));
             }
-            Request::Fallback { mut record, reply } => {
-                let outcome = backend.fallback(&app, &manager, &mut record);
-                let _ = reply.send(finish_delivery(&app, &manager, record, outcome));
+            Request::Fallback {
+                mut record,
+                cancel,
+                settings,
+                reply,
+            } => {
+                let output = app.state::<crate::text_output::OutputService>();
+                let copy_after = settings.clipboard_handling
+                    == crate::settings::ClipboardHandling::CopyToClipboard;
+                let _lease = match output.acquire(&cancel) {
+                    Ok(lease) => lease,
+                    Err(_) => {
+                        let _ = reply.send(finish_delivery(
+                            &app,
+                            &manager,
+                            record,
+                            write::WriteOutcome::deferred(PinFailure::Cancelled),
+                            false,
+                            cancel,
+                        ));
+                        continue;
+                    }
+                };
+                let outcome =
+                    backend.fallback(&app, &manager, &mut record, *settings, cancel.clone());
+                let _ = reply.send(finish_delivery(
+                    &app, &manager, record, outcome, copy_after, cancel,
+                ));
             }
             Request::Open { target, reply } => {
                 let _ = reply.send(backend.open(&target).map_err(|e| e.to_string()));
@@ -541,6 +643,7 @@ impl PinManager {
         _app: &AppHandle,
         _id: &str,
         _cancelled: Cancellation,
+        _settings: crate::settings::AppSettings,
     ) -> Result<DeliveryRecord, String> {
         Err(PinFailure::Unsupported.to_string())
     }
@@ -606,5 +709,26 @@ mod tests {
         assert!(manager.valid(&pin));
         manager.generation.fetch_add(1, Ordering::AcqRel);
         assert!(!manager.valid(&pin));
+    }
+    #[test]
+    fn delivery_receipt_keeps_copy_separate_from_insertion_and_retry_safety() {
+        use crate::text_output::OutputOutcome;
+        let mut record = DeliveryRecord::pending(
+            DeliverySource::History,
+            "1".into(),
+            target(0),
+            "text".into(),
+        );
+        record.state = DeliveryState::Delivered;
+        record.copied = true;
+        let receipt = record.output_report();
+        assert_eq!(receipt.outcome, OutputOutcome::Confirmed);
+        assert!(receipt.copied && receipt.allows_readback());
+        record.state = DeliveryState::Uncertain;
+        record.may_have_written = true;
+        let receipt = record.output_report();
+        assert_eq!(receipt.outcome, OutputOutcome::Uncertain);
+        assert!(receipt.copied);
+        assert!(!receipt.allows_readback() && !record.retryable());
     }
 }

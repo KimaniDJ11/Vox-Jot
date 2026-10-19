@@ -5973,3 +5973,25 @@ The app confirms `resume-vox-jot-rewrite` remains ACTIVE after recording the
 user's separate local-checkpoint authorization. The persisted five-hour rule and
 target chat are preserved. Source checkpoint identifiers and the remaining dirty
 maintenance paths are recorded in the receipt after the commit is written.
+
+### Run 32 local checkpoint receipt
+
+Source checkpoint **`cd0247ad3ac08003a43da6eb0a0e706aa7432814`** was committed locally on
+`codex/quality-rewrite`; its tree is `81f882ae26053318a58a4d7990c6d1e2479e16f3` and its parent is
+`6a1c70a755b973caf00dbe3ed33043490d0f26f8`. This records the accumulated staged rewrite and the
+review corrections above. No push, merge, installed-app operation or publication
+occurred. The real index is clean after the source commit.
+
+Seven unrelated maintenance paths remain dirty: `.nix/bun-lock-hash`,
+`.nix/bun.nix`, `bun.lock`, `package.json`, `src-tauri/Cargo.lock`,
+`src-tauri/Cargo.toml` and `src-tauri/resources/THIRD_PARTY_NOTICES.txt`.
+All six admission-protected files remain byte-identical; the remaining Cargo
+manifest difference retains the unrelated rubato 5 upgrade. Every other source
+path matches the checkpoint. `checkpoint-commit-receipt.json` records the commit,
+exact tree and remaining status. This receipt is saved as a separate documentation
+commit so the source checkpoint can be identified without a self-referential SHA.
+
+The five-hour schedule remains ACTIVE with its existing anchor and chat;
+continue Stage 4's canonical manifest/readiness ownership at the next slot.
+The overall estimate remains approximately 60 percent, all seven stages remain
+incomplete, and the audit/native/provider/latency gates above remain explicit.

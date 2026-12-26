@@ -2,19 +2,29 @@
 //! query its current status.
 //!
 //! The actual server lives in `crate::http_api`. These commands persist
-//! the user-visible settings to disk; the `settings-changed` listener in
-//! `lib.rs` then asks the manager to start/stop the server. This split
-//! keeps the UI thin and means flipping the toggle from any window
-//! (main, detail, etc.) is consistent.
+//! the user-visible settings and start or stop the server to match.
 
 use crate::http_api::HttpApiManager;
 use crate::secret_store;
-use crate::settings::{get_settings, write_settings};
+use crate::settings::{self, get_settings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, State};
+
+const HTTP_API_PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
+
+/// The Local API token from the credential store, moving a token left in
+/// settings by an older build into the store first.
+pub(crate) fn resolve_http_api_token(app: &AppHandle) -> Result<String, String> {
+    let legacy_token = get_settings(app).http_api_token;
+    let token = secret_store::get_or_create_http_api_token(Some(&legacy_token))?;
+    if !legacy_token.trim().is_empty() {
+        settings::update(app, |settings| settings.http_api_token.clear());
+    }
+    Ok(token)
+}
 
 #[derive(Serialize, Type)]
 pub struct HttpApiStatus {
@@ -40,17 +50,15 @@ pub async fn set_http_api_enabled(
     manager: State<'_, Arc<HttpApiManager>>,
     enabled: bool,
 ) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    if settings.http_api_enabled == enabled {
+    let (changed, port) = settings::update(&app, |settings| {
+        let changed = settings.http_api_enabled != enabled;
+        settings.http_api_enabled = enabled;
+        (changed, settings.http_api_port)
+    });
+    if !changed {
         return Ok(());
     }
-    settings.http_api_enabled = enabled;
-    let port = settings.http_api_port;
-    write_settings(&app, settings);
 
-    // The settings-changed listener will eventually re-sync, but we also
-    // call directly here so the UI doesn't need to wait a tick to see
-    // the badge flip.
     if enabled {
         manager.start(port).await;
     } else {
@@ -69,10 +77,10 @@ pub async fn set_http_api_port(
     if port == 0 {
         return Err("Port must be > 0".into());
     }
-    let mut settings = get_settings(&app);
-    settings.http_api_port = port;
-    let enabled = settings.http_api_enabled;
-    write_settings(&app, settings);
+    let enabled = settings::update(&app, |settings| {
+        settings.http_api_port = port;
+        settings.http_api_enabled
+    });
 
     if enabled {
         // Restart on the new port.
@@ -84,15 +92,11 @@ pub async fn set_http_api_port(
 #[tauri::command]
 #[specta::specta]
 pub fn get_http_api_status(app: AppHandle) -> Result<HttpApiStatus, String> {
-    let mut s = get_settings(&app);
-    let token = secret_store::get_or_create_http_api_token(Some(&s.http_api_token))?;
-    if !s.http_api_token.trim().is_empty() {
-        s.http_api_token.clear();
-        write_settings(&app, s.clone());
-    }
+    let token = resolve_http_api_token(&app)?;
+    let settings = get_settings(&app);
     Ok(HttpApiStatus {
-        enabled: s.http_api_enabled,
-        port: s.http_api_port,
+        enabled: settings.http_api_enabled,
+        port: settings.http_api_port,
         token: mask_token(&token),
         token_available: true,
     })
@@ -101,13 +105,7 @@ pub fn get_http_api_status(app: AppHandle) -> Result<HttpApiStatus, String> {
 #[tauri::command]
 #[specta::specta]
 pub fn reveal_http_api_token(app: AppHandle) -> Result<String, String> {
-    let mut settings = get_settings(&app);
-    let token = secret_store::get_or_create_http_api_token(Some(&settings.http_api_token))?;
-    if !settings.http_api_token.trim().is_empty() {
-        settings.http_api_token.clear();
-        write_settings(&app, settings);
-    }
-    Ok(token)
+    resolve_http_api_token(&app)
 }
 
 #[tauri::command]
@@ -131,15 +129,10 @@ pub async fn check_local_api_health(app: AppHandle) -> Result<LocalApiHealthResu
         return Err("Local API is not enabled in settings.".into());
     }
     let port = settings.http_api_port;
-    if !(1024..=65535).contains(&port) {
+    if !HTTP_API_PORTS.contains(&port) {
         return Err(format!("Invalid port configuration: {port}"));
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(2000))
-        .build()
-        .map_err(|e| format!("Failed to create HTTP client: {e}"))?;
-
-    check_health_endpoint(&client, port).await
+    check_health_endpoint(port, Duration::from_millis(2000)).await
 }
 
 /// Structurally parses and validates a health check target URL.
@@ -227,30 +220,40 @@ pub fn build_trusted_loopback_health_url(port: u16) -> Result<reqwest::Url, Stri
 }
 
 /// Probes the local health endpoint on the trusted port using a structurally validated loopback URL.
-pub async fn check_health_endpoint(
-    client: &reqwest::Client,
+async fn check_health_endpoint(
     port: u16,
+    timeout: Duration,
 ) -> Result<LocalApiHealthResult, String> {
     let url = build_trusted_loopback_health_url(port)?;
-    check_health_endpoint_url(client, url, port).await
+    check_health_endpoint_url(url, port, timeout).await
 }
 
 /// Internal execution helper performing the GET request against a validated Url.
-pub async fn check_health_endpoint_url(
-    client: &reqwest::Client,
+async fn check_health_endpoint_url(
     url: reqwest::Url,
     port: u16,
+    timeout: Duration,
 ) -> Result<LocalApiHealthResult, String> {
+    let url = validate_and_construct_health_url(url.as_str(), port)?;
+    let endpoint = crate::http_transport::Endpoint::parse(
+        url.as_str(),
+        crate::http_transport::Access::LocalOnly,
+    )?;
     let start = std::time::Instant::now();
-    let response = client.get(url).send().await.map_err(|err| {
-        if err.is_connect() {
-            format!("Could not connect to Local API at 127.0.0.1:{port} (connection refused).")
-        } else if err.is_timeout() {
-            format!("Connection to Local API at 127.0.0.1:{port} timed out.")
-        } else {
-            format!("Failed to connect to Local API at 127.0.0.1:{port}: {err}")
-        }
-    })?;
+    let response = endpoint
+        .get()?
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|err| {
+            if err.is_connect() {
+                format!("Could not connect to Local API at 127.0.0.1:{port} (connection refused).")
+            } else if err.is_timeout() {
+                format!("Connection to Local API at 127.0.0.1:{port} timed out.")
+            } else {
+                format!("Failed to connect to Local API at 127.0.0.1:{port}: {err}")
+            }
+        })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -325,11 +328,8 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
-        let result = check_health_endpoint(&client, port).await.unwrap();
+        let timeout = Duration::from_millis(500);
+        let result = check_health_endpoint(port, timeout).await.unwrap();
         assert!(result.ok);
         assert_eq!(result.status, "ok");
         assert_eq!(result.version, "1.0.22");
@@ -337,19 +337,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_check_health_backend_unavailable() {
-        // Bind to get an unused port and immediately drop the listener
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+    async fn test_check_health_reserved_port_without_server_is_unavailable() {
+        // Own the port throughout the request so another test cannot adopt it.
+        // A bound, non-listening TCP socket refuses or drops SYNs depending on
+        // the platform; both are transport failures, never a health response.
+        let reservation = tokio::net::TcpSocket::new_v4().unwrap();
+        reservation.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = reservation.local_addr().unwrap().port();
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
-        let err = check_health_endpoint(&client, port).await.unwrap_err();
+        let timeout = Duration::from_millis(500);
+        let err = check_health_endpoint(port, timeout).await.unwrap_err();
         assert!(
-            err.contains("connection refused") || err.contains("Could not connect"),
+            err == format!(
+                "Could not connect to Local API at 127.0.0.1:{port} (connection refused)."
+            ) || err == format!("Connection to Local API at 127.0.0.1:{port} timed out."),
             "Error was: {err}"
         );
     }
@@ -369,11 +370,8 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(50))
-            .build()
-            .unwrap();
-        let err = check_health_endpoint(&client, port).await.unwrap_err();
+        let timeout = Duration::from_millis(50);
+        let err = check_health_endpoint(port, timeout).await.unwrap_err();
         assert!(err.contains("timed out"), "Error was: {err}");
     }
 
@@ -395,11 +393,8 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
-        let err = check_health_endpoint(&client, port).await.unwrap_err();
+        let timeout = Duration::from_millis(500);
+        let err = check_health_endpoint(port, timeout).await.unwrap_err();
         assert!(
             err.contains("500 Internal Server Error"),
             "Error was: {err}"
@@ -422,11 +417,8 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
-        let err = check_health_endpoint(&client, port).await.unwrap_err();
+        let timeout = Duration::from_millis(500);
+        let err = check_health_endpoint(port, timeout).await.unwrap_err();
         assert!(
             err.contains("Malformed health response"),
             "Error was: {err}"
@@ -458,12 +450,9 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
+        let timeout = Duration::from_millis(500);
 
-        let result = check_health_endpoint(&client, port)
+        let result = check_health_endpoint(port, timeout)
             .await
             .expect("Health check should succeed");
         assert!(result.ok);
@@ -496,12 +485,9 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
+        let timeout = Duration::from_millis(500);
 
-        let err = check_health_endpoint(&client, port).await.unwrap_err();
+        let err = check_health_endpoint(port, timeout).await.unwrap_err();
         assert!(err.contains("401 Unauthorized"), "Error was: {err}");
     }
 
@@ -616,18 +602,48 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .unwrap();
+        let timeout = Duration::from_millis(500);
 
         let localhost_url =
             validate_and_construct_health_url(&format!("http://localhost:{port}/v1/health"), port)
                 .expect("localhost target should validate");
 
-        let result = check_health_endpoint_url(&client, localhost_url, port)
+        let result = check_health_endpoint_url(localhost_url, port, timeout)
             .await
             .expect("check_health_endpoint_url should succeed on localhost");
         assert!(result.ok);
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use axum::response::Redirect;
+    use axum::routing::get;
+    use axum::Router;
+
+    #[tokio::test]
+    async fn diagnostics_health_never_accepts_a_redirect_as_local_health() {
+        let destination = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let location = format!("http://{}/v1/health", destination.local_addr().unwrap());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let router = Router::new().route(
+                "/v1/health",
+                get(move || async move { Redirect::temporary(&location) }),
+            );
+            axum::serve(listener, router).await.unwrap();
+        });
+        let error = check_health_endpoint(port, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+        assert!(error.contains("307"));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(75), destination.accept())
+                .await
+                .is_err()
+        );
+        server.abort();
     }
 }

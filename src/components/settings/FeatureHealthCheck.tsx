@@ -1,3 +1,6 @@
+import { copyTextOutput } from "../../lib/textOutput";
+import { toast } from "sonner";
+import { unwrapCommandResult } from "@/lib/commandResult";
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -94,10 +97,10 @@ export const FeatureHealthCheckPanel: React.FC = () => {
       {
         id: "settings",
         label: t("settings.diagnostics.featureHealth.features.settings"),
-        run: async () =>
-          commandResult(await commands.getAppSettings(), commandFailed, () =>
-            ok(t("settings.diagnostics.featureHealth.details.settings")),
-          ),
+        run: async () => {
+          await unwrapCommandResult(commands.getAppSettings());
+          return ok(t("settings.diagnostics.featureHealth.details.settings"));
+        },
       },
       {
         id: "app_directories",
@@ -427,10 +430,15 @@ export const FeatureHealthCheckPanel: React.FC = () => {
 
   const copyReport = async () => {
     try {
-      await navigator.clipboard.writeText(formatFeatureHealthReport(checks));
+      await copyTextOutput(formatFeatureHealthReport(checks));
       setCopied(true);
     } catch {
       setCopied(false);
+      toast.error(
+        t("common.copyFailed", {
+          defaultValue: "Could not copy the text. Please try again.",
+        }),
+      );
     }
   };
 

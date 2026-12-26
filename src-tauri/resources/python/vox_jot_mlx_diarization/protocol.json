@@ -1,0 +1,7 @@
+{
+  "adapter": "vox-jot-mlx-diarization",
+  "adapter_version": "2026.10.13.1",
+  "protocol_version": 1,
+  "capabilities": ["model-leases", "pcm-diarization", "speaker-provenance"],
+  "max_pcm_samples": 115200000
+}

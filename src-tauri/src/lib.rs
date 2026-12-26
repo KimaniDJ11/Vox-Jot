@@ -9,45 +9,96 @@
 )]
 
 mod actions;
+mod app_shutdown;
 mod apple_intelligence;
 mod artifact_download;
+mod artifact_install;
 #[cfg(all(target_os = "macos", not(dev)))]
 mod asset_server;
+mod atomic_file;
 mod audio_feedback;
 mod audio_playback;
+mod audio_policy;
 pub mod audio_toolkit;
+mod background;
 mod browser_url;
+mod cancellation;
 pub mod cli;
 pub mod cli_client;
 mod clipboard;
 pub mod commands;
 pub mod context_hints;
-mod convo;
 mod correction_tracker;
 mod detail_view;
+mod emotion_runtime;
+mod external_llm;
 mod external_model_storage;
+mod gemma_runtime;
 mod github_release;
 mod helpers;
+mod higgs_runtime;
 mod http_api;
+mod http_transport;
+mod inference_admission;
 mod input;
 mod lfm_audio_gguf;
 mod llm_client;
+mod llm_provider_policy;
 mod local_llm;
 #[cfg(target_os = "macos")]
 mod loopback_capability;
+mod managed_speech_runtime;
 mod managers;
 pub mod markdown_export;
 mod mcp;
+mod media_runtime;
+mod media_runtime_manifest;
 mod meeting_capture;
+mod mlx_diarization_runtime;
+mod mlx_runtime;
+mod mlx_tts_runtime;
 mod model_platform;
+#[cfg(any(test, not(feature = "ci-mock-transcription")))]
+mod model_preparation;
+mod model_readiness;
 mod ocr_backend;
 mod ocr_models;
 mod ocr_runtime;
 mod ollama;
 pub mod overlay;
+mod owned_command;
+#[cfg(any(
+    not(feature = "ci-mock-transcription"),
+    all(test, target_os = "macos", target_arch = "aarch64")
+))]
+mod owned_pcm;
+mod owned_python_environment;
+mod owned_speech_runtime;
+mod pinned_target;
+mod polyvoice_models;
+mod polyvoice_runtime;
 pub mod portable;
 mod post_processing;
+#[cfg(windows)]
+mod process_tree;
 mod product_architecture;
+mod pyannote_runtime;
+mod settings_coach;
+mod text_output;
+mod voice_sample;
+
+/// Private managed helper entry, before CLI parsing/Tauri initialization.
+#[cfg(target_os = "linux")]
+pub fn run_private_clipboard_helper_if_requested() -> Option<i32> {
+    let mut arguments = std::env::args_os().skip(1);
+    (arguments.next().as_deref()
+        == Some(std::ffi::OsStr::new(
+            text_output::wayland_clipboard::HELPER_ARGUMENT,
+        ))
+        && arguments.next().is_none())
+    .then(text_output::wayland_clipboard::run_helper)
+}
+pub use polyvoice_runtime::diagnostic_main as polyvoice_diagnostic_main;
 mod refine_models;
 #[cfg(not(feature = "ci-mock-transcription"))]
 mod regression;
@@ -60,6 +111,7 @@ mod screen_context_ocr_backup;
 mod screen_context_windows;
 mod secret_store;
 mod settings;
+mod settings_runtime;
 mod shared_model_assets;
 mod shortcut;
 mod sidecar;
@@ -70,13 +122,15 @@ pub mod spoken_edits;
 mod storage_paths;
 mod telemetry;
 mod transcription_coordinator;
+mod transcription_resources;
+mod transformers_asr_runtime;
 mod translation;
 mod tray;
 mod tray_i18n;
 mod tts;
 mod tts_profiles;
 pub mod utils;
-mod vibevoice;
+mod whisperx_runtime;
 mod write_rules;
 
 /// Main settings window default / minimum size (logical pixels).
@@ -137,7 +191,6 @@ use env_filter::Builder as EnvFilterBuilder;
 use http_api::HttpApiManager;
 use managers::audio::AudioRecordingManager;
 use managers::continuous_cloning::ContinuousCloningManager;
-use managers::convo::ConvoController;
 use managers::history::HistoryManager;
 use managers::model::ModelManager;
 use managers::transcription::TranscriptionManager;
@@ -158,7 +211,7 @@ pub use transcription_coordinator::TranscriptionCoordinator;
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 #[cfg(not(vox_jot_app_store))]
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_log::{Builder as LogBuilder, RotationStrategy, Target, TargetKind};
 
 use crate::detail_view::DetailViewRoutingState;
@@ -170,14 +223,14 @@ use crate::tts::TtsManager;
 // Global atomic to store the file log level filter
 // We use u8 to store the log::LevelFilter as a number
 pub static FILE_LOG_LEVEL: AtomicU8 = AtomicU8::new(log::LevelFilter::Debug as u8);
-static APP_SHUTDOWN_STARTED: AtomicBool = AtomicBool::new(false);
+static APP_SHUTDOWN: app_shutdown::AppShutdown = app_shutdown::AppShutdown::new();
 
 /// Whether app shutdown has begun.
 ///
 /// Long blocking waits (sidecar readiness polls, for example) check this so quit
 /// isn't held up by a loop that would otherwise run to its full timeout.
 pub fn app_shutdown_started() -> bool {
-    APP_SHUTDOWN_STARTED.load(Ordering::SeqCst)
+    APP_SHUTDOWN.is_started()
 }
 
 #[derive(Default)]
@@ -461,7 +514,7 @@ fn warm_selected_stt_engine(
 
     match model_manager.get_model_info(selected_model) {
         Some(model_info) if managers::model::model_is_available(&model_info) => {
-            transcription_manager.initiate_model_load();
+            transcription_manager.preload_model(selected_model, None);
         }
         Some(_) => {
             log::debug!(
@@ -478,136 +531,68 @@ fn warm_selected_stt_engine(
     }
 }
 
-fn replace_unavailable_startup_ollama_model(
-    settings: &mut settings::AppSettings,
-    expected_model: &str,
-    replacement_model: &str,
-) -> bool {
-    if !settings.post_process_enabled
-        || settings.post_process_provider_id != settings::OLLAMA_PROVIDER_ID
-        || settings
-            .post_process_models
-            .get(settings::OLLAMA_PROVIDER_ID)
-            .map(String::as_str)
-            != Some(expected_model)
-    {
-        return false;
-    }
-
-    settings.post_process_models.insert(
-        settings::OLLAMA_PROVIDER_ID.to_string(),
-        replacement_model.to_string(),
-    );
-    if settings.selected_llm_provider_id == settings::OLLAMA_PROVIDER_ID
-        && settings.selected_llm_model_id == expected_model
-    {
-        settings.selected_llm_model_id = replacement_model.to_string();
-    }
-    settings.enforce_local_privacy_mode();
-    true
-}
-
-async fn maybe_warm_selected_ollama_model(app_handle: AppHandle, settings: settings::AppSettings) {
-    if !settings.post_process_enabled
-        || settings.post_process_provider_id != settings::OLLAMA_PROVIDER_ID
+async fn prepare_selected_external_model(app: AppHandle, captured: settings::AppSettings) {
+    if !captured.post_process_enabled
+        || captured.post_process_provider_id != settings::OLLAMA_PROVIDER_ID
     {
         return;
     }
-
-    let Some(provider) = settings.active_post_process_provider().cloned() else {
+    let Some(provider) = captured.active_post_process_provider().cloned() else {
         return;
     };
-    let Some(model) = settings
-        .post_process_models
-        .get(&provider.id)
-        .cloned()
-        .filter(|model| !model.trim().is_empty())
-    else {
-        return;
-    };
-    let mut status = ollama::get_ollama_status().await;
-    if !status.installed {
+    let model = crate::llm_provider_policy::configured_model(&captured, &provider.id);
+    if !crate::llm_provider_policy::evaluate(&captured, &provider, &model, false).can_select() {
         return;
     }
-
-    if !status.running {
-        log::info!("Auto-starting Ollama serve (configured as post-process provider)");
-        if let Err(e) = ollama::start_ollama_serve().await {
-            log::warn!("Failed to auto-start Ollama: {}", e);
+    let api_key = match crate::secret_store::get_post_process_api_key(&provider.id) {
+        Ok(key) => key.unwrap_or_default(),
+        Err(_) => {
+            crate::external_llm::PREPARATIONS.failed(&provider, &model, "Cannot read the model server credential from secure storage. Retry after checking credentials.".into());
+            let _ = app.emit("external-model-preparation-changed", ());
             return;
         }
-
-        for _ in 0..10 {
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            status = ollama::get_ollama_status().await;
-            if status.running {
-                break;
+    };
+    let interrupted = || {
+        app_shutdown_started()
+            || app
+                .try_state::<Arc<AudioRecordingManager>>()
+                .is_some_and(|audio| audio.is_recording())
+            || !settings::with_cached_llm_settings(|current| {
+                crate::external_llm::configuration_matches(
+                    current, &captured, &provider, &model, true,
+                )
+            })
+            .unwrap_or(false)
+    };
+    let work = crate::external_llm::PREPARATIONS.prepare(
+        match crate::external_llm::PreparationProvider::configured(&app, &provider) {
+            Ok(target) => target,
+            Err(issue) => {
+                log::warn!("{issue}");
+                return;
             }
+        },
+        crate::http_transport::Access::from_privacy(captured.local_privacy_mode),
+        api_key,
+        &model,
+        crate::external_llm::PreparationIntent::StartupWarm,
+        interrupted,
+    );
+    // Poll once to publish Preparing before notifying observers. No dictation
+    // path waits for preparation or its status notification.
+    tokio::pin!(work);
+    let result = tokio::select! {
+        result = &mut work => result,
+        _ = tokio::task::yield_now() => {
+            crate::refine_models::emit_refine_preparing(&app, &provider.id, &model);
+            work.await
         }
-
-        if !status.running {
-            log::warn!("Ollama did not report ready in time for startup warm-up");
-            return;
-        }
+    };
+    crate::refine_models::emit_external_terminal(&app, &model, &result);
+    if let Err(error) = result {
+        log::debug!("Selected Ollama startup preparation: {error}");
     }
-
-    let model_is_installed = status.models.iter().any(|candidate| {
-        let candidate = candidate.trim();
-        let model = model.trim();
-        candidate.eq_ignore_ascii_case(model)
-            || candidate.eq_ignore_ascii_case(&format!("{model}:latest"))
-            || model.eq_ignore_ascii_case(&format!("{candidate}:latest"))
-    });
-
-    if !model_is_installed {
-        let replacement_model = status.models.first().cloned().unwrap_or_default();
-        let replacement_model_for_log = replacement_model.clone();
-        // Startup probing awaits external I/O. Re-read settings before writing
-        // so a user change made during that wait is neither reverted nor
-        // replaced based on the obsolete startup snapshot.
-        let mut current_settings = settings::get_settings(&app_handle);
-        if !replace_unavailable_startup_ollama_model(
-            &mut current_settings,
-            &model,
-            &replacement_model,
-        ) {
-            log::debug!(
-                "Skipping stale Ollama startup repair for '{}' because settings changed",
-                model
-            );
-            return;
-        }
-        settings::write_settings(&app_handle, current_settings);
-
-        if status.models.is_empty() {
-            log::info!(
-                "Cleared unavailable Ollama model '{}' during startup warm-up because no Ollama models are installed locally",
-                model
-            );
-        } else {
-            log::info!(
-                "Replaced unavailable Ollama model '{}' with installed model '{}' during startup warm-up",
-                model,
-                replacement_model_for_log
-            );
-        }
-        return;
-    }
-
-    let api_key = crate::secret_store::get_post_process_api_key(&provider.id)
-        .unwrap_or_else(|error| {
-            log::warn!(
-                "Failed to load secure warm-up API key for provider '{}': {}",
-                provider.id,
-                error
-            );
-            None
-        })
-        .unwrap_or_default();
-
-    if let Err(e) = llm_client::warm_ollama_model(&provider, api_key, &model).await {
-        log::warn!("Failed to warm Ollama model '{}': {}", model, e);
-    }
+    let _ = app.emit("external-model-preparation-changed", ());
 }
 
 async fn maybe_warm_selected_vox_jot_local_model(app_handle: AppHandle) {
@@ -647,15 +632,10 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
             anyhow::anyhow!("Failed to initialize transcription manager: {error:#}")
         })?,
     );
-    // Dedicated engine instance for file/watch-folder transcription so long
-    // file jobs run in parallel with live dictation instead of queuing behind
-    // its engine lock. Loads nothing until the first file job; the idle
-    // watcher reclaims its RAM afterwards.
-    let file_transcription_engine = Arc::new(
-        TranscriptionManager::new_background(app_handle, model_manager.clone()).map_err(
-            |error| anyhow::anyhow!("Failed to initialize file transcription engine: {error:#}"),
-        )?,
-    );
+    // Background work shares each singleton adapter's owner, while native
+    // file inference uses an independent engine. All views use one cached
+    // routing table and idle watcher; creating a view loads no models.
+    let background_transcription = Arc::new(transcription_manager.background());
     let history_manager = Arc::new(
         HistoryManager::new(app_handle)
             .map_err(|error| anyhow::anyhow!("Failed to initialize history manager: {error:#}"))?,
@@ -663,7 +643,8 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     let tts_manager = Arc::new(TtsManager::new(app_handle));
     let continuous_cloning_manager = Arc::new(ContinuousCloningManager::new(app_handle));
     let sidecar_manager = Arc::new(SidecarManager::new(app_handle));
-    let convo_controller = Arc::new(ConvoController::new(app_handle));
+    let settings_coach = Arc::new(settings_coach::SettingsCoach::default());
+    let voice_samples = Arc::new(voice_sample::VoiceSampleRecorder::default());
     let context_capture_manager = Arc::new(ContextCaptureManager::new(app_handle));
     let watch_folder_manager = WatchFolderManager::new(app_handle);
     let http_api_manager = HttpApiManager::new(app_handle);
@@ -681,14 +662,16 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     app_handle.manage(recording_manager.clone());
     app_handle.manage(model_manager.clone());
     app_handle.manage(transcription_manager.clone());
-    app_handle.manage(crate::managers::FileTranscriptionEngine(
-        file_transcription_engine.clone(),
+    app_handle.manage(crate::managers::BackgroundTranscription(
+        background_transcription.clone(),
     ));
     app_handle.manage(history_manager.clone());
+    app_handle.manage(Arc::new(pinned_target::PinManager::default()));
     app_handle.manage(tts_manager.clone());
     app_handle.manage(continuous_cloning_manager.clone());
     app_handle.manage(sidecar_manager.clone());
-    app_handle.manage(convo_controller.clone());
+    app_handle.manage(settings_coach);
+    app_handle.manage(voice_samples);
     app_handle.manage(context_capture_manager.clone());
     app_handle.manage(watch_folder_manager.clone());
     app_handle.manage(http_api_manager.clone());
@@ -806,11 +789,6 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
                 navigate_main_window(app, "settings");
             }
             "check_updates" => {
-                #[cfg(vox_jot_app_store)]
-                {
-                    return;
-                }
-
                 #[cfg(not(vox_jot_app_store))]
                 {
                     let settings = settings::get_settings(app);
@@ -832,10 +810,19 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
                     log::warn!("No model is currently loaded.");
                     return;
                 }
-                match transcription_manager.unload_model() {
-                    Ok(()) => log::info!("Model unloaded via tray."),
-                    Err(e) => log::error!("Failed to unload model via tray: {}", e),
-                }
+                let manager = transcription_manager.inner().clone();
+                tauri::async_runtime::spawn(async move {
+                    match managers::mutate_transcription_model(
+                        manager,
+                        managers::TranscriptionModelMutation::Unload,
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(()) => log::info!("Model unloaded via tray."),
+                        Err(error) => log::error!("Failed to unload model via tray: {error}"),
+                    }
+                });
             }
             "navigate_dictate" => {
                 navigate_main_window(app, "dictate");
@@ -851,6 +838,9 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
             }
             "stop_meeting" => {
                 meeting_capture::stop_active(app);
+            }
+            "clear_pin" => {
+                app.state::<Arc<pinned_target::PinManager>>().clear(app);
             }
             "cancel" => {
                 use crate::utils::cancel_current_operation;
@@ -890,22 +880,12 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
 
     let settings = settings::get_settings(app_handle);
 
-    #[cfg(not(vox_jot_app_store))]
-    {
-        // Get the autostart manager and configure based on user setting
-        let autostart_manager = app_handle.autolaunch();
-
-        if settings.autostart_enabled {
-            // Enable autostart if user has opted in
-            let _ = autostart_manager.enable();
-        } else {
-            // Disable autostart if user has opted out
-            let _ = autostart_manager.disable();
-        }
+    if let Err(error) = settings_runtime::apply_autostart(app_handle, settings.autostart_enabled) {
+        log::warn!("{error}");
     }
 
     // Auto-start and preload Ollama if it's the configured post-process provider.
-    tauri::async_runtime::spawn(maybe_warm_selected_ollama_model(
+    tauri::async_runtime::spawn(prepare_selected_external_model(
         app_handle.clone(),
         settings,
     ));
@@ -914,13 +894,36 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn shutdown_core_logic(app: &AppHandle) {
-    if APP_SHUTDOWN_STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-
+fn shutdown_core_logic(app: &AppHandle) -> Result<(), String> {
     log::info!("Starting Vox Jot shutdown");
+    if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() {
+        coach.shutdown();
+    }
+    if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() {
+        samples.close();
+    }
+    if let Some(tts) = app.try_state::<Arc<TtsManager>>() {
+        tts.close_execution();
+    }
+    if let Some(policy) = app.try_state::<Arc<audio_policy::AudioPolicy>>() {
+        policy.close();
+    }
+    if let Some(output) = app.try_state::<text_output::OutputService>() {
+        output.shutdown(app);
+    }
     crate::utils::cancel_current_operation(app);
+    if let Some(transcription) = app.try_state::<Arc<TranscriptionManager>>() {
+        transcription.close();
+    }
+    if let Some(file_engine) = app.try_state::<crate::managers::BackgroundTranscription>() {
+        file_engine.0.close();
+    }
+    commands::reader::ReaderVisits::get(app).close();
+    commands::reader::ReaderRuntimes::close(app);
+    commands::reader::ReaderRepositories::close(app);
+    let media_cleanup = app
+        .try_state::<Arc<media_runtime::MediaRuntime>>()
+        .map_or(Ok(()), |media| media.shutdown());
 
     if let Some(watch_folders) = app.try_state::<Arc<WatchFolderManager>>() {
         watch_folders.shutdown();
@@ -928,10 +931,8 @@ fn shutdown_core_logic(app: &AppHandle) {
 
     if let Some(http_api) = app.try_state::<Arc<HttpApiManager>>() {
         let http_api = http_api.inner().clone();
-        // Stop synchronously so the server task is actually aborted before we
-        // exit, but bound the wait so a contended task lock can never stall the
-        // GUI thread on quit. stop() itself only aborts the task and emits an
-        // event, so this normally returns immediately.
+        // The shutdown worker owns this wait; native UI dispatch never waits
+        // for the HTTP task lock or the engine drain.
         tauri::async_runtime::block_on(async move {
             if tokio::time::timeout(std::time::Duration::from_secs(2), http_api.stop())
                 .await
@@ -946,7 +947,7 @@ fn shutdown_core_logic(app: &AppHandle) {
         transcription.shutdown();
     }
 
-    if let Some(file_engine) = app.try_state::<crate::managers::FileTranscriptionEngine>() {
+    if let Some(file_engine) = app.try_state::<crate::managers::BackgroundTranscription>() {
         file_engine.0.shutdown();
     }
 
@@ -955,29 +956,83 @@ fn shutdown_core_logic(app: &AppHandle) {
     }
 
     crate::ocr_runtime::shared().shutdown();
-    crate::local_llm::shutdown();
+    crate::external_llm::PREPARATIONS.shutdown();
+    let ollama_cleanup = crate::ollama::runtime::shutdown();
+    let local_llm_cleanup = crate::local_llm::shutdown();
+    let voice_cleanup = app
+        .try_state::<Arc<voice_sample::VoiceSampleRecorder>>()
+        .map_or(Ok(()), |samples| {
+            samples.shutdown_and_drain(std::time::Duration::from_secs(5))
+        });
+    let coach_cleanup = app
+        .try_state::<Arc<settings_coach::SettingsCoach>>()
+        .map_or(Ok(()), |coach| {
+            coach.shutdown_and_drain(std::time::Duration::from_secs(5))
+        });
+    let reader_cleanup =
+        commands::reader::ReaderRepositories::shutdown(app, std::time::Duration::from_secs(5));
+    let reader_runtime_cleanup =
+        commands::reader::ReaderRuntimes::shutdown(app, std::time::Duration::from_secs(5));
+    media_cleanup?;
+    reader_cleanup?;
+    reader_runtime_cleanup?;
+    ollama_cleanup?;
+    local_llm_cleanup?;
+    voice_cleanup?;
+    coach_cleanup?;
     log::info!("Finished Vox Jot shutdown");
+    Ok(())
+}
+
+async fn finish_app_shutdown(app: AppHandle, attempt: app_shutdown::ShutdownAttempt<'static>) {
+    use futures_util::FutureExt;
+
+    let outcome = std::panic::AssertUnwindSafe(async {
+        if meeting_capture::prepare_exit(&app) {
+            for _ in 0..80 {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                if !meeting_capture::stop_active(&app) {
+                    break;
+                }
+            }
+            // Retain the existing recoverable partial-WAV policy.
+        }
+        let shutdown_app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || shutdown_core_logic(&shutdown_app))
+            .await
+            .map_err(|error| format!("Shutdown worker failed: {error}"))?
+    })
+    .catch_unwind()
+    .await;
+
+    match outcome {
+        Ok(Ok(())) => {
+            attempt.finish();
+            let _ = app.emit("app-shutdown-changed", ());
+            app.exit(0);
+        }
+        failure => {
+            drop(attempt);
+            let _ = app.emit("app-shutdown-changed", ());
+            match failure {
+                Ok(Err(error)) => log::error!("{error}; quit remains retryable"),
+                Err(_) => log::error!("Shutdown task panicked; quit remains retryable"),
+                Ok(Ok(())) => unreachable!(),
+            }
+            use tauri_plugin_dialog::DialogExt;
+            app.dialog()
+                .message("Vox Jot could not finish shutting down. Try Quit again.")
+                .title("Shutdown could not finish")
+                .kind(tauri_plugin_dialog::MessageDialogKind::Error)
+                .show(|_| {});
+        }
+    }
 }
 
 #[tauri::command]
 #[specta::specta]
-fn trigger_update_check(app: AppHandle) -> Result<(), String> {
-    #[cfg(vox_jot_app_store)]
-    {
-        let _ = app;
-        return Ok(());
-    }
-
-    #[cfg(not(vox_jot_app_store))]
-    {
-        let settings = settings::get_settings(&app);
-        if !settings.update_checks_enabled {
-            return Ok(());
-        }
-        app.emit("check-for-updates", ())
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
+fn get_app_shutdown_status() -> app_shutdown::ShutdownPhase {
+    APP_SHUTDOWN.phase()
 }
 
 #[tauri::command]
@@ -991,139 +1046,50 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
     let specta_builder = Builder::<tauri::Wry>::new().commands(collect_commands![
         shortcut::change_binding,
         shortcut::reset_binding,
-        shortcut::change_ptt_setting,
-        shortcut::change_audio_feedback_setting,
-        shortcut::change_audio_feedback_volume_setting,
-        shortcut::change_sound_theme_setting,
-        shortcut::change_app_theme_setting,
-        shortcut::change_app_font_scale_setting,
-        shortcut::change_start_hidden_setting,
-        shortcut::change_autostart_setting,
-        shortcut::change_translate_to_english_setting,
-        shortcut::change_selected_language_setting,
-        shortcut::change_translation_output_mode_setting,
-        shortcut::change_translation_target_language_setting,
-        shortcut::change_translation_route_preference_setting,
-        shortcut::change_translation_bilingual_layout_setting,
-        shortcut::change_translation_translate_snippets_setting,
-        shortcut::change_translation_destination_mode_setting,
-        shortcut::change_selection_translation_destination_mode_setting,
-        shortcut::change_tts_enabled_setting,
-        shortcut::change_tts_engine_preference_setting,
-        shortcut::change_tts_auto_readback_mode_setting,
-        shortcut::change_tts_auto_readback_scope_setting,
-        shortcut::change_tts_readback_text_mode_setting,
-        shortcut::change_tts_default_voice_id_setting,
-        shortcut::change_tts_rate_setting,
-        shortcut::change_tts_volume_setting,
-        shortcut::change_tts_stop_on_record_setting,
-        shortcut::change_audio_enhancement_enabled_setting,
-        shortcut::change_audio_enhancement_model_setting,
-        shortcut::change_acoustic_profile_setting,
-        shortcut::change_tts_model_store_path_setting,
-        shortcut::change_external_model_storage_enabled_setting,
-        shortcut::change_external_model_storage_auto_detect_setting,
-        shortcut::change_external_model_storage_path_setting,
-        shortcut::change_speech_runtime_path_setting,
-        shortcut::change_overlay_position_setting,
-        shortcut::change_recording_overlay_style_setting,
-        shortcut::change_debug_mode_setting,
-        shortcut::change_show_technical_features_setting,
-        shortcut::change_word_correction_threshold_setting,
-        shortcut::change_paste_method_setting,
-        shortcut::get_available_typing_tools,
-        shortcut::change_typing_tool_setting,
-        shortcut::change_external_script_path_setting,
-        shortcut::change_clipboard_handling_setting,
-        shortcut::change_auto_submit_setting,
-        shortcut::change_auto_submit_key_setting,
-        shortcut::change_post_process_enabled_setting,
-        shortcut::change_adaptive_selection_rewrite_enabled_setting,
-        shortcut::change_cloud_selection_rewrite_allowed_setting,
-        shortcut::change_markdown_export_enabled_setting,
-        shortcut::change_markdown_export_dir_setting,
-        shortcut::change_markdown_export_min_words_setting,
-        shortcut::change_markdown_export_content_source_setting,
-        shortcut::change_markdown_export_frontmatter_setting,
-        shortcut::change_markdown_export_include_rewrite_selection_setting,
-        shortcut::change_markdown_export_include_failed_paste_setting,
-        shortcut::test_markdown_export_write,
-        shortcut::change_suggest_meeting_apps_setting,
-        shortcut::change_show_live_partials_setting,
-        shortcut::change_local_privacy_mode_setting,
-        settings::set_onboarding_completed,
-        shortcut::change_screen_context_enabled_setting,
-        shortcut::change_screen_context_excluded_bundle_ids_setting,
-        shortcut::change_screen_context_pause_on_idle_setting,
-        shortcut::change_screen_context_idle_threshold_ms_setting,
-        shortcut::change_context_capture_mode_setting,
-        shortcut::change_screen_context_ocr_quality_setting,
-        shortcut::change_screen_context_ocr_engine_setting,
-        shortcut::change_screen_context_ocr_timeout_ms_setting,
-        shortcut::change_screen_context_token_budget_setting,
-        shortcut::change_screen_context_stale_threshold_ms_setting,
-        shortcut::change_post_process_mode_setting,
-        shortcut::change_post_process_cleanup_level_setting,
-        shortcut::change_experimental_enabled_setting,
-        shortcut::change_post_process_base_url_setting,
-        shortcut::change_post_process_api_key_setting,
-        shortcut::change_post_process_model_setting,
-        shortcut::change_translation_model_setting,
-        shortcut::change_translation_model_ids_setting,
-        shortcut::set_post_process_provider,
-        shortcut::set_translation_provider,
-        shortcut::fetch_post_process_models,
-        shortcut::add_post_process_prompt,
-        shortcut::update_post_process_prompt,
-        shortcut::delete_post_process_prompt,
-        shortcut::set_post_process_selected_prompt,
-        shortcut::update_custom_words,
-        shortcut::change_custom_filler_words_setting,
-        shortcut::update_personal_dictionary,
-        shortcut::change_max_rewrite_strength_setting,
-        shortcut::change_show_preview_before_paste_setting,
-        shortcut::change_fallback_to_raw_on_failure_setting,
-        shortcut::change_app_aware_tone_enabled_setting,
-        shortcut::change_write_rules_enabled_setting,
-        shortcut::update_tone_definitions,
         shortcut::suspend_binding,
         shortcut::resume_binding,
-        shortcut::change_mute_while_recording_setting,
-        shortcut::change_audio_ducking_setting,
-        shortcut::change_append_trailing_space_setting,
-        shortcut::change_app_language_setting,
-        shortcut::change_global_language_sync_enabled_setting,
-        shortcut::change_update_checks_setting,
-        shortcut::change_crash_reporting_setting,
-        shortcut::change_usage_analytics_setting,
-        shortcut::change_keyboard_implementation_setting,
-        shortcut::get_keyboard_implementation,
-        shortcut::change_show_tray_icon_setting,
-        shortcut::change_correction_tracking_enabled_setting,
-        shortcut::change_file_transcription_apply_dictionary_setting,
-        shortcut::change_snippets_enabled_setting,
-        shortcut::update_snippets,
-        shortcut::import_snippets,
-        shortcut::export_snippets,
+        shortcut::change_keyboard_implementation,
         shortcut::handy_keys::start_handy_keys_recording,
         shortcut::handy_keys::stop_handy_keys_recording,
-        trigger_update_check,
+        commands::settings::get_app_settings,
+        commands::settings::get_settings_snapshot,
+        commands::settings::get_default_settings,
+        commands::settings::update_setting,
+        commands::settings::get_available_typing_tools,
+        commands::settings::test_markdown_export_write,
+        commands::post_process::set_post_process_base_url,
+        commands::post_process::set_post_process_api_key,
+        commands::post_process::set_post_process_model,
+        commands::post_process::set_translation_model,
+        commands::post_process::fetch_post_process_models,
+        commands::post_process::get_post_process_configuration,
+        commands::post_process::add_post_process_prompt,
+        commands::post_process::update_post_process_prompt,
+        commands::post_process::delete_post_process_prompt,
+        commands::snippets::import_snippets,
+        commands::snippets::export_snippets,
         show_main_window_command,
+        get_app_shutdown_status,
         commands::cancel_operation,
+        commands::pinned_target::get_pin_state,
+        commands::pinned_target::pin_field,
+        commands::pinned_target::clear_pin,
+        commands::pinned_target::copy_pinned_delivery,
+        commands::text_output::copy_text_output,
+        commands::pinned_target::get_pinned_delivery,
+        commands::pinned_target::get_unsaved_pinned_deliveries,
+        commands::pinned_target::get_unresolved_pinned_deliveries,
+        commands::pinned_target::retry_delivery,
+        commands::pinned_target::deliver_via_paste,
+        commands::pinned_target::open_pinned_delivery_target,
         commands::get_app_dir_path,
         commands::get_external_model_storage_status,
-        commands::get_external_model_storage_disconnect_event,
-        commands::refresh_external_model_storage,
         commands::pick_external_model_storage_dir,
         commands::open_external_model_storage_dir,
-        commands::get_app_settings,
-        commands::get_default_settings,
         commands::get_log_dir_path,
-        commands::set_log_level,
         commands::open_recordings_folder,
         commands::open_log_dir,
         commands::open_app_data_dir,
-        commands::check_apple_intelligence_available,
         commands::preview_post_process_text,
         commands::resolve_post_process_preview,
         commands::debug_analyze_post_process_route,
@@ -1132,27 +1098,27 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::prepare_macos_permission_relaunch,
         commands::open_screen_recording_settings,
         commands::tts::tts_speak,
-        commands::tts::tts_speak_with_preset,
         commands::tts::tts_speak_reader,
-        commands::tts::export_reader_audio,
+        commands::tts::tts_speak_reader_document,
         commands::tts::export_reader_audiobook,
         commands::tts::get_reader_audio_cache_status,
         commands::tts::prepare_reader_audio_cache,
-        commands::tts::play_reader_audio_unit,
         commands::tts::synthesize_reader_audio_unit,
         commands::tts::tts_stop,
+        audio_policy::get_audio_policy,
+        audio_policy::begin_audio_playback,
+        audio_policy::end_audio_playback,
         commands::tts::get_available_tts_voices,
         commands::tts::get_tts_voices_for_selection,
-        commands::tts::refresh_tts_voices,
-        commands::tts::preview_tts_voice,
         commands::tts::preview_tts_voice_preset,
         commands::tts::preview_tts_voice_preset_draft,
-        commands::tts::prepare_sidecar_engine,
         commands::tts::get_available_tts_packs,
-        commands::tts::download_tts_pack,
-        commands::tts::remove_tts_pack,
+        commands::tts::install_tts_model,
+        commands::tts::remove_tts_model,
         commands::tts::list_tts_voice_presets,
         commands::tts::create_tts_voice_preset,
+        commands::tts::materialize_tts_catalog_voice,
+        commands::tts::update_default_tts_voice,
         commands::tts::update_tts_voice_preset,
         commands::tts::delete_tts_voice_preset,
         commands::tts::set_active_tts_voice_preset,
@@ -1162,50 +1128,33 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::tts::delete_tts_voice_profile,
         commands::tts::set_active_improvement_profile,
         commands::tts::clear_profile_collected_data,
-        commands::tts::get_voice_profile_progress,
         commands::tts::convert_voice_sample,
         commands::tts::convert_voice_recording,
         commands::initialize_enigo,
         commands::initialize_shortcuts,
         commands::models::get_available_models,
         commands::models::get_model_info,
+        commands::models::get_model_catalog,
         commands::models::get_model_platform_overview,
-        commands::models::get_model_platform_overview_json,
         commands::models::download_model,
         commands::models::delete_model,
         commands::models::cancel_download,
-        commands::models::set_stt_platform_selection,
         commands::models::set_tts_platform_selection,
-        commands::models::download_tts_hf_model,
         commands::models::cancel_artifact_download,
-        commands::models::delete_tts_hf_model,
         commands::models::set_active_model,
         commands::models::get_current_model,
         commands::models::get_transcription_model_status,
-        commands::models::is_model_loading,
         commands::models::has_any_models_available,
-        commands::models::has_any_models_or_downloads,
-        commands::audio::update_microphone_mode,
-        commands::audio::get_microphone_mode,
         commands::audio::start_microphone_level_preview,
         commands::audio::stop_microphone_level_preview,
         commands::audio::get_windows_microphone_permission_status,
         commands::audio::open_microphone_privacy_settings,
         commands::audio::get_available_microphones,
-        commands::audio::set_selected_microphone,
-        commands::audio::get_selected_microphone,
         commands::audio::get_available_output_devices,
-        commands::audio::set_selected_output_device,
-        commands::audio::get_selected_output_device,
         commands::audio::play_test_sound,
         commands::audio::check_custom_sounds,
-        commands::audio::set_clamshell_microphone,
-        commands::audio::get_clamshell_microphone,
         commands::audio::is_recording,
-        commands::transcription::set_model_unload_timeout,
-        commands::transcription::get_model_load_status,
         commands::transcription::get_runtime_memory_status,
-        commands::transcription::unload_model_manually,
         commands::transcription::clean_audio_file,
         commands::transcription::enhance_audio_file,
         commands::transcription::demucs_runtime_status,
@@ -1236,16 +1185,17 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::transcription::list_watch_folder_files,
         commands::transcription::transcribe_watch_folder_files,
         commands::transcription::remove_watch_folder,
-        commands::transcription::set_watch_folder_enabled,
         commands::transcription::update_watch_folder_format,
         commands::reader::list_reader_documents,
+        commands::reader::reserve_reader_visit,
         commands::reader::read_reader_document,
+        commands::reader::close_reader_visit,
+        commands::reader::advance_reader_audio_context,
+        commands::reader::cancel_reader_work,
         commands::reader::remove_reader_document,
         commands::reader::reader_transform_text,
         commands::reader::render_reader_page,
         commands::speech_analysis::get_speech_analysis_catalog,
-        commands::speech_analysis::get_speech_analysis_model,
-        commands::speech_analysis::get_speech_analysis_selection,
         commands::speech_analysis::set_speech_analysis_selection,
         commands::speech_analysis::download_speech_analysis_model,
         commands::speech_analysis::cancel_speech_analysis_download,
@@ -1262,7 +1212,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::write_rules::reorder_write_rules,
         commands::write_rules::test_resolve_write_rule,
         commands::write_rules::get_frontmost_url_for_write_rules,
-        commands::write_rules::change_write_rules_url_capture_enabled_setting,
         commands::http_api::set_http_api_enabled,
         commands::http_api::set_http_api_port,
         commands::http_api::get_http_api_status,
@@ -1278,24 +1227,18 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::history::retry_history_markdown_export,
         commands::history::reveal_history_markdown_export,
         commands::history::delete_history_entry,
-        commands::history::update_history_limit,
-        commands::history::update_history_auto_analyze_speakers_long_recordings_enabled,
-        commands::history::update_history_auto_analyze_speakers_min_duration_ms,
-        commands::history::update_recording_retention_period,
         commands::history::update_field_snapshot,
         commands::history::update_history_entry_transcription,
         commands::history::update_history_entry_display_title,
-        commands::history::update_history_entry_speaker_labels_visible,
         commands::history::update_history_entry_speaker_display_names,
         commands::history::analyze_history_entry_speakers,
         helpers::clamshell::is_laptop,
         ollama::check_ollama_status,
-        ollama::install_ollama,
         ollama::pull_ollama_model,
         ollama::delete_ollama_model,
         ollama::get_recommended_ollama_models,
-        ollama::start_ollama_serve,
         refine_models::get_refine_model_catalog,
+        refine_models::get_refine_model_readiness,
         refine_models::set_refine_model_selection,
         refine_models::install_refine_model,
         refine_models::delete_refine_model,
@@ -1321,9 +1264,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::corrections::add_transcript_word_correction,
         commands::stats::get_dictation_stats,
         commands::story_studio::render_story_audio,
-        commands::story_studio::generate_create_speech_audio,
-        commands::story_studio::get_stable_audio3_status,
-        commands::story_studio::prepare_stable_audio3,
         commands::story_studio::get_creative_audio_model_catalog,
         commands::story_studio::set_creative_audio_model_selection,
         commands::story_studio::download_creative_audio_model,
@@ -1335,12 +1275,10 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::story_studio::cancel_story_render,
         commands::story_studio::list_story_render_jobs,
         commands::story_studio::play_story_audio,
-        commands::story_studio::stop_story_audio,
         commands::story_studio::reveal_story_audio,
         commands::story_studio::list_story_audio,
         commands::story_studio::toggle_story_audio_starred,
         commands::story_studio::rename_story_audio,
-        commands::story_studio::update_story_audio_title,
         commands::story_studio::delete_story_audio,
         commands::story_studio::create_processed_story_audio,
         commands::show_detail_view,
@@ -1349,29 +1287,175 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::list_installed_apps,
         commands::get_app_icon,
         commands::get_file_icon,
-        commands::convo::convo_check_availability,
-        commands::convo::convo_prepare_session,
-        commands::convo::convo_send_text_turn,
-        commands::convo::convo_reset_session,
-        commands::convo::convo_get_session,
-        commands::convo::convo_update_speak_replies,
-        commands::convo::convo_capture_selection,
-        commands::convo::convo_get_clipboard_text,
-        commands::convo::convo_add_context_item,
-        commands::convo::convo_remove_context_item,
-        commands::convo::convo_list_context_items,
-        commands::convo::convo_pick_files_context,
-        commands::convo::convo_pick_folder_context,
-        commands::convo::convo_get_settings_catalog,
-        commands::convo::convo_start_audio_capture,
-        commands::convo::convo_stop_audio_capture,
-        commands::convo::convo_save_audio_capture,
-        commands::convo::convo_send_audio_turn,
-        commands::convo::convo_play_audio_reply,
-        commands::convo::convo_ensure_helper_running,
-        commands::convo::convo_is_audio_capturing,
+        commands::settings_coach::settings_coach_open,
+        commands::settings_coach::settings_coach_ask,
+        commands::settings_coach::settings_coach_close,
+        commands::voice_sample::voice_sample_start,
+        commands::voice_sample::voice_sample_stop,
+        commands::voice_sample::voice_sample_cancel,
+        commands::voice_sample::voice_sample_save,
+            commands::settings::preferences::change_ptt_setting,
+        commands::settings::preferences::change_audio_feedback_setting,
+        commands::settings::preferences::change_audio_feedback_volume_setting,
+        commands::settings::preferences::change_sound_theme_setting,
+        commands::settings::preferences::change_app_theme_setting,
+        commands::settings::preferences::change_app_font_scale_setting,
+        commands::settings::preferences::change_start_hidden_setting,
+        commands::settings::preferences::change_autostart_setting,
+        commands::settings::preferences::change_translate_to_english_setting,
+        commands::settings::preferences::change_selected_language_setting,
+        commands::settings::preferences::change_translation_output_mode_setting,
+        commands::settings::preferences::change_translation_target_language_setting,
+        commands::settings::preferences::change_translation_route_preference_setting,
+        commands::settings::preferences::change_translation_bilingual_layout_setting,
+        commands::settings::preferences::change_translation_translate_snippets_setting,
+        commands::settings::preferences::change_translation_destination_mode_setting,
+        commands::settings::preferences::change_selection_translation_destination_mode_setting,
+        commands::settings::preferences::change_tts_enabled_setting,
+        commands::settings::preferences::change_tts_auto_readback_mode_setting,
+        commands::settings::preferences::change_tts_auto_readback_scope_setting,
+        commands::settings::preferences::change_tts_readback_text_mode_setting,
+        commands::settings::preferences::change_tts_volume_setting,
+        commands::settings::preferences::change_tts_stop_on_record_setting,
+        commands::settings::preferences::change_audio_enhancement_enabled_setting,
+        commands::settings::preferences::change_audio_enhancement_model_setting,
+        commands::settings::preferences::change_acoustic_profile_setting,
+        commands::settings::preferences::change_tts_model_store_path_setting,
+        commands::settings::preferences::change_external_model_storage_enabled_setting,
+        commands::settings::preferences::change_external_model_storage_auto_detect_setting,
+        commands::settings::preferences::change_external_model_storage_path_setting,
+        commands::settings::preferences::change_speech_runtime_path_setting,
+        commands::settings::preferences::change_overlay_position_setting,
+        commands::settings::preferences::change_recording_overlay_style_setting,
+        commands::settings::preferences::change_debug_mode_setting,
+        commands::settings::preferences::change_show_technical_features_setting,
+        commands::settings::preferences::change_word_correction_threshold_setting,
+        commands::settings::preferences::change_paste_method_setting,
+        commands::settings::preferences::change_typing_tool_setting,
+        commands::settings::preferences::change_external_script_path_setting,
+        commands::settings::preferences::change_clipboard_handling_setting,
+        commands::settings::preferences::change_auto_submit_setting,
+        commands::settings::preferences::change_auto_submit_key_setting,
+        commands::settings::preferences::change_post_process_enabled_setting,
+        commands::settings::preferences::change_adaptive_selection_rewrite_enabled_setting,
+        commands::settings::preferences::change_cloud_selection_rewrite_allowed_setting,
+        commands::settings::preferences::change_markdown_export_enabled_setting,
+        commands::settings::preferences::change_markdown_export_dir_setting,
+        commands::settings::preferences::change_markdown_export_min_words_setting,
+        commands::settings::preferences::change_markdown_export_content_source_setting,
+        commands::settings::preferences::change_markdown_export_frontmatter_setting,
+        commands::settings::preferences::change_markdown_export_include_rewrite_selection_setting,
+        commands::settings::preferences::change_markdown_export_include_failed_paste_setting,
+        commands::settings::preferences::change_suggest_meeting_apps_setting,
+        commands::settings::preferences::change_show_live_partials_setting,
+        commands::settings::preferences::change_local_privacy_mode_setting,
+        commands::settings::preferences::set_onboarding_completed,
+        commands::settings::preferences::change_screen_context_enabled_setting,
+        commands::settings::preferences::change_screen_context_excluded_bundle_ids_setting,
+        commands::settings::preferences::change_screen_context_pause_on_idle_setting,
+        commands::settings::preferences::change_screen_context_idle_threshold_ms_setting,
+        commands::settings::preferences::change_context_capture_mode_setting,
+        commands::settings::preferences::change_screen_context_ocr_quality_setting,
+        commands::settings::preferences::change_screen_context_ocr_engine_setting,
+        commands::settings::preferences::change_screen_context_ocr_timeout_ms_setting,
+        commands::settings::preferences::change_screen_context_token_budget_setting,
+        commands::settings::preferences::change_screen_context_stale_threshold_ms_setting,
+        commands::settings::preferences::change_post_process_mode_setting,
+        commands::settings::preferences::change_post_process_cleanup_level_setting,
+        commands::settings::preferences::change_experimental_enabled_setting,
+        commands::settings::aliases::change_post_process_base_url_setting,
+        commands::settings::aliases::change_post_process_api_key_setting,
+        commands::settings::aliases::change_post_process_model_setting,
+        commands::settings::aliases::change_translation_model_setting,
+        commands::settings::aliases::change_translation_model_ids_setting,
+        commands::settings::preferences::set_post_process_provider,
+        commands::settings::preferences::set_translation_provider,
+        commands::settings::preferences::set_post_process_selected_prompt,
+        commands::settings::preferences::update_custom_words,
+        commands::settings::preferences::change_custom_filler_words_setting,
+        commands::settings::preferences::update_personal_dictionary,
+        commands::settings::preferences::change_max_rewrite_strength_setting,
+        commands::settings::preferences::change_show_preview_before_paste_setting,
+        commands::settings::preferences::change_fallback_to_raw_on_failure_setting,
+        commands::settings::preferences::change_app_aware_tone_enabled_setting,
+        commands::settings::preferences::change_write_rules_enabled_setting,
+        commands::settings::preferences::update_tone_definitions,
+        commands::settings::preferences::change_mute_while_recording_setting,
+        commands::settings::preferences::change_audio_ducking_setting,
+        commands::settings::preferences::change_append_trailing_space_setting,
+        commands::settings::preferences::change_app_language_setting,
+        commands::settings::preferences::change_global_language_sync_enabled_setting,
+        commands::settings::preferences::change_update_checks_setting,
+        commands::settings::preferences::change_crash_reporting_setting,
+        commands::settings::preferences::change_usage_analytics_setting,
+        commands::settings::aliases::change_keyboard_implementation_setting,
+        commands::settings::aliases::get_keyboard_implementation,
+        commands::settings::preferences::change_show_tray_icon_setting,
+        commands::settings::preferences::change_correction_tracking_enabled_setting,
+        commands::settings::preferences::change_file_transcription_apply_dictionary_setting,
+        commands::settings::preferences::change_snippets_enabled_setting,
+        commands::settings::preferences::update_snippets,
+        trigger_update_check,
+        commands::get_external_model_storage_disconnect_event,
+        commands::refresh_external_model_storage,
+        commands::settings::preferences::set_log_level,
+        commands::tts::tts_speak_with_preset,
+        commands::tts::preview_tts_voice,
+        commands::tts::get_voice_profile_progress,
+        commands::models::set_stt_platform_selection,
+        commands::models::is_model_loading,
+        commands::models::has_any_models_or_downloads,
+        commands::settings::preferences::update_microphone_mode,
+        commands::audio::get_microphone_mode,
+        commands::settings::preferences::set_selected_microphone,
+        commands::audio::get_selected_microphone,
+        commands::settings::preferences::set_selected_output_device,
+        commands::audio::get_selected_output_device,
+        commands::settings::preferences::set_clamshell_microphone,
+        commands::audio::get_clamshell_microphone,
+        commands::settings::preferences::set_model_unload_timeout,
+        commands::transcription::get_model_load_status,
+        commands::transcription::unload_model_manually,
+        commands::transcription::set_watch_folder_enabled,
+        commands::speech_analysis::get_speech_analysis_model,
+        commands::speech_analysis::get_speech_analysis_selection,
+        commands::settings::preferences::change_write_rules_url_capture_enabled_setting,
+        commands::settings::preferences::update_history_limit,
+        commands::settings::preferences::update_history_auto_analyze_speakers_long_recordings_enabled,
+        commands::settings::preferences::update_history_auto_analyze_speakers_min_duration_ms,
+        commands::settings::preferences::update_recording_retention_period,
+        commands::history::update_history_entry_speaker_labels_visible,
+        commands::story_studio::generate_create_speech_audio,
+        commands::story_studio::get_stable_audio3_status,
+        commands::story_studio::prepare_stable_audio3,
+        commands::story_studio::update_story_audio_title,
     ]);
-    specta_builder.dangerously_cast_bigints_to_number()
+    specta_builder
+        .typ::<external_model_storage::ExternalModelStorageDisconnectEvent>()
+        .typ::<post_processing::PostProcessPreviewPayload>()
+        .typ::<artifact_download::ArtifactProgress>()
+        .typ::<ocr_models::OcrPreparationProgress>()
+        .dangerously_cast_bigints_to_number()
+}
+
+/// Generate fixtures from native declarations for cross-language behavior checks.
+/// This is used by the binding generator, never by capture or synthesis.
+pub fn generate_managed_speech_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&tts::managed_contract())
+        .map(|json| format!("{json}\n"))
+        .map_err(|error| error.to_string())
+}
+
+pub fn generate_tts_installation_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&tts::installation_contract_fixture())
+        .map(|json| format!("{json}\n"))
+        .map_err(|error| error.to_string())
+}
+
+pub fn generate_tts_control_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&tts::control_contract_fixture())
+        .map(|json| format!("{json}\n"))
+        .map_err(|error| error.to_string())
 }
 
 pub fn generate_typescript_bindings() -> Result<String, String> {
@@ -1512,8 +1596,13 @@ pub fn run(cli_args: CliArgs) {
     builder = builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_os::init());
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder = builder.plugin(tauri_plugin_clipboard_manager::init());
+    }
+    builder = builder
         .plugin(tauri_plugin_macos_permissions::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -1556,10 +1645,19 @@ pub fn run(cli_args: CliArgs) {
     }
 
     builder = builder.manage(cli_args.clone());
+    builder = builder.manage(Arc::new(media_runtime::MediaRuntime::default()));
+    builder = builder.manage(commands::reader::ReaderRepositories::default());
+    builder = builder.manage(commands::reader::ReaderVisits::default());
+    builder = builder.manage(commands::reader::ReaderRuntimes::default());
 
     builder
         .setup(move |app| {
             app.manage(MainWindowVisibilityIntent::default());
+
+            let media_bundle = app.path().resolve("resources/media-runtime", tauri::path::BaseDirectory::Resource)?;
+            if let Err(error) = app.state::<Arc<media_runtime::MediaRuntime>>().configure_bundle(&media_bundle) {
+                log::error!("Media decoding is blocked: {error}");
+            }
 
             let mut settings = get_settings(app.handle());
             let app_handle = app.handle().clone();
@@ -1713,11 +1811,16 @@ pub fn run(cli_args: CliArgs) {
                 settings.log_level = settings::LogLevel::Trace;
             }
 
-            let tauri_log_level: tauri_plugin_log::LogLevel = settings.log_level.into();
-            let file_log_level: log::Level = tauri_log_level.into();
-            // Store the file log level in the atomic for the filter to use
-            FILE_LOG_LEVEL.store(file_log_level.to_level_filter() as u8, Ordering::Relaxed);
+            settings_runtime::set_file_log_level(settings.log_level);
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
+            app.manage(actions::session::DictationSessions::default());
+            let audio_policy = Arc::new(audio_policy::AudioPolicy::default());
+            app.manage(audio_policy.clone());
+            audio_policy.observe(app_handle.clone());
+            app.manage(text_output::OutputService::default());
+            #[cfg(target_os = "linux")]
+            app.state::<text_output::OutputService>().prepare_clipboard();
+            app.manage(shortcut::CancelShortcutController::default());
             app.manage(PreviewManager::default());
 
             crate::storage_paths::ensure_model_storage_layout(&app_handle).map_err(|error| {
@@ -1787,7 +1890,27 @@ pub fn run(cli_args: CliArgs) {
 
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                let app = webview.app_handle();
+                commands::reader::ReaderVisits::get(app).end_window(webview.window().label());
+                if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() { coach.end_window(webview.window().label()); }
+                if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() { samples.end_window(webview.window().label()); }
+                if let Some(policy) = app.try_state::<Arc<audio_policy::AudioPolicy>>() {
+                    policy.end_window(webview.window().label());
+                }
+            }
+        })
         .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Destroyed => {
+                let app = window.app_handle();
+                commands::reader::ReaderVisits::get(app).end_window(window.label());
+                if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() { coach.end_window(window.label()); }
+                if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() { samples.end_window(window.label()); }
+                if let Some(policy) = window.app_handle().try_state::<Arc<audio_policy::AudioPolicy>>() {
+                    policy.end_window(window.label());
+                }
+            }
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 if window.label() != "main" {
                     return;
@@ -1835,25 +1958,25 @@ pub fn run(cli_args: CliArgs) {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = &event {
-                if meeting_capture::prepare_exit(app) {
-                    api.prevent_exit();
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        for _ in 0..80 {
-                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                            if !meeting_capture::stop_active(&app) { app.exit(0); return; }
-                        }
-                        // Partial WAVs remain recoverable even if native capture stalls.
-                        app.exit(0);
-                    });
-                    return;
+                match APP_SHUTDOWN.request() {
+                    app_shutdown::ExitRequest::Allow => {}
+                    app_shutdown::ExitRequest::Defer => api.prevent_exit(),
+                    app_shutdown::ExitRequest::Start(attempt) => {
+                        api.prevent_exit();
+                        let _ = app.emit("app-shutdown-changed", ());
+                        tauri::async_runtime::spawn(finish_app_shutdown(app.clone(), attempt));
+                    }
                 }
             }
-            if matches!(
-                &event,
-                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-            ) {
-                shutdown_core_logic(app);
+            if let tauri::RunEvent::Exit = &event {
+                if !APP_SHUTDOWN.is_ready() {
+                    // Last-resort native Exit without a normal ExitRequested;
+                    // no live UI event loop remains to defer in this case.
+                    if let Some(output) = app.try_state::<text_output::OutputService>() {
+                        output.native_loop_stopped(app);
+                    }
+                    if let Err(error) = shutdown_core_logic(app) { log::error!("{error}"); }
+                }
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Ready = &event {
@@ -1920,50 +2043,25 @@ mod specta_tests {
             "Freshness comparison must detect simulated stale bindings mismatch"
         );
     }
+}
 
-    #[test]
-    fn ollama_startup_repair_only_mutates_the_current_selection() {
-        let mut current = settings::get_default_settings();
-        current.post_process_enabled = true;
-        current.post_process_provider_id = settings::OLLAMA_PROVIDER_ID.to_string();
-        current.post_process_models.insert(
-            settings::OLLAMA_PROVIDER_ID.to_string(),
-            "missing:latest".into(),
-        );
-        current.selected_llm_provider_id = settings::OLLAMA_PROVIDER_ID.to_string();
-        current.selected_llm_model_id = "missing:latest".into();
-        current.show_tray_icon = false;
+#[tauri::command]
+#[specta::specta]
+fn trigger_update_check(app: AppHandle) -> Result<(), String> {
+    #[cfg(vox_jot_app_store)]
+    {
+        let _ = app;
+        Ok(())
+    }
 
-        assert!(replace_unavailable_startup_ollama_model(
-            &mut current,
-            "missing:latest",
-            "installed:latest"
-        ));
-        assert_eq!(
-            current
-                .post_process_models
-                .get(settings::OLLAMA_PROVIDER_ID)
-                .map(String::as_str),
-            Some("installed:latest")
-        );
-        assert_eq!(current.selected_llm_model_id, "installed:latest");
-        assert!(!current.show_tray_icon, "unrelated settings must survive");
-
-        current.post_process_models.insert(
-            settings::OLLAMA_PROVIDER_ID.to_string(),
-            "user-selected:latest".into(),
-        );
-        assert!(!replace_unavailable_startup_ollama_model(
-            &mut current,
-            "missing:latest",
-            "other:latest"
-        ));
-        assert_eq!(
-            current
-                .post_process_models
-                .get(settings::OLLAMA_PROVIDER_ID)
-                .map(String::as_str),
-            Some("user-selected:latest")
-        );
+    #[cfg(not(vox_jot_app_store))]
+    {
+        let settings = settings::get_settings(&app);
+        if !settings.update_checks_enabled {
+            return Ok(());
+        }
+        app.emit("check-for-updates", ())
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 }

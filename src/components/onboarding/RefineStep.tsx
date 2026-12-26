@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { invoke } from "@tauri-apps/api/core";
 import { Check, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { useOllamaStore } from "@/stores/ollamaStore";
-import { useSettingsStore } from "@/stores/settingsStore";
+import { commands } from "@/bindings";
 import { interactiveFocusRingClass } from "@/lib/interactiveFocus";
 import OnboardingLayout from "./OnboardingLayout";
 
@@ -22,20 +21,25 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
   const {
     status,
     isChecking,
-    isInstalling,
-    installProgress,
     pullProgress,
+    pullStages,
     pullingModels,
+    cancellingModels,
     checkStatus,
-    installOllama,
     pullModel,
-    startServe,
+    cancelPull,
     loadRecommendedModels,
     recommendedModels,
   } = useOllamaStore();
-  const { setPostProcessProvider } = useSettingsStore();
-
   const [error, setError] = useState<string | null>(null);
+  const [activePullModelId, setActivePullModelId] = useState<string | null>(
+    null,
+  );
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const keepDownloadRef = useRef<HTMLButtonElement>(null);
+  const setupButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreCancelFocusRef = useRef(false);
   const autoFinishedRef = useRef(false);
   const installInFlightRef = useRef(false);
   const refineEyebrow = t("onboarding.refine.eyebrow", {
@@ -56,15 +60,25 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
     [recommendedModels],
   );
   const installedRefineModelId = installedModels[0] ?? null;
-  const refineModelId = installedRefineModelId ?? preferredRefineModelId;
+  const refineModelId =
+    activePullModelId ?? installedRefineModelId ?? preferredRefineModelId;
   const hasRefineModel = installedModels.length > 0;
   const isPullingRefineModel = pullingModels.has(refineModelId);
+  const isCancelling = cancellingModels.has(refineModelId);
   const refinePullPercent = pullProgress[refineModelId] ?? 0;
+  const isInstalling =
+    isPullingRefineModel &&
+    ["downloading_runtime", "installing_runtime", "starting_runtime"].includes(
+      pullStages[refineModelId],
+    );
+  const installProgress =
+    pullStages[refineModelId] === "starting_runtime"
+      ? "Starting the local runtime…"
+      : "Preparing the app-managed local runtime…";
 
   const phase: Phase = useMemo(() => {
+    if (isPullingRefineModel) return isInstalling ? "installing" : "pulling";
     if (!status || isChecking) return "checking";
-    if (isInstalling) return "installing";
-    if (isPullingRefineModel) return "pulling";
     if (status?.installed && status.running && hasRefineModel) return "ready";
     return "idle";
   }, [status, isChecking, isInstalling, isPullingRefineModel, hasRefineModel]);
@@ -74,17 +88,64 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
   const showFooterActions =
     phase !== "checking" && phase !== "installing" && phase !== "pulling";
 
+  useEffect(() => {
+    if (confirmCancel) keepDownloadRef.current?.focus();
+    else if (
+      restoreCancelFocusRef.current ||
+      (error && isPullingRefineModel && !isCancelling)
+    ) {
+      restoreCancelFocusRef.current = false;
+      cancelButtonRef.current?.focus();
+    } else if (error && showFooterActions) setupButtonRef.current?.focus();
+  }, [
+    confirmCancel,
+    error,
+    showFooterActions,
+    isPullingRefineModel,
+    isCancelling,
+  ]);
+
+  const dismissCancel = () => {
+    restoreCancelFocusRef.current = true;
+    setConfirmCancel(false);
+  };
+
+  const handleCancel = async () => {
+    const revision = useOllamaStore.getState().pullRevisions[refineModelId];
+    setConfirmCancel(false);
+    setError(null);
+    try {
+      await cancelPull(refineModelId);
+    } catch {
+      const current = useOllamaStore.getState();
+      if (
+        current.pullRevisions[refineModelId] !== revision ||
+        !current.pullingModels.has(refineModelId)
+      )
+        return;
+      setError(
+        "Could not request cancellation. The download is still running; retry Cancel.",
+      );
+      cancelButtonRef.current?.focus();
+    }
+  };
+
   const finalizeAndContinue = async (modelId: string) => {
     if (autoFinishedRef.current) return;
     autoFinishedRef.current = true;
     try {
-      await setPostProcessProvider("ollama");
-      await invoke("change_post_process_model_setting", {
-        providerId: "ollama",
-        model: modelId,
-      });
-    } catch (e) {
-      console.error("Failed to set default Refine provider/model:", e);
+      const selected = await commands.setRefineModelSelection(
+        "ollama",
+        modelId,
+      );
+      if (selected.status === "error") {
+        autoFinishedRef.current = false;
+        setError(selected.error);
+        return;
+      }
+    } catch (error) {
+      autoFinishedRef.current = false;
+      throw error;
     }
     onComplete();
   };
@@ -94,19 +155,12 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
     installInFlightRef.current = true;
     setError(null);
     try {
-      const installed = await installOllama();
-      if (!installed) {
-        setError(t("onboarding.refine.errors.installFailed"));
-        return;
-      }
-      // Ensure Ollama is serving before pulling.
       const latest = await checkStatus();
-      if (latest.installed && !latest.running) {
-        const started = await startServe();
-        if (!started) {
-          setError(t("onboarding.refine.errors.startFailed"));
-          return;
-        }
+      if (!latest.running && !latest.can_install && !latest.can_start) {
+        setError(
+          latest.issue || "Check the configured Ollama server and retry.",
+        );
+        return;
       }
       await loadRecommendedModels();
 
@@ -117,17 +171,29 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
         return;
       }
 
-      const pulled = await pullModel(refineModelId);
-      if (!pulled) {
-        setError(t("onboarding.refine.errors.pullFailed"));
+      setActivePullModelId(refineModelId);
+      const pulled = await pullModel(refineModelId, "refine");
+      if (pulled !== "succeeded") {
+        setError(
+          pulled === "cancelled"
+            ? "Refine setup cancelled. Your previous selection is unchanged. You can retry or continue without Refine."
+            : t("onboarding.refine.errors.pullFailed"),
+        );
         return;
       }
-      await finalizeAndContinue(refineModelId);
+      // The native installation command includes its guarded selection. Keep
+      // the original endpoint/settings intent through that actual result.
+      if (!autoFinishedRef.current) {
+        autoFinishedRef.current = true;
+        onComplete();
+      }
     } catch (e) {
       console.error("Refine onboarding install failed:", e);
       toast.error(t("onboarding.refine.errors.installFailed"));
       setError(t("onboarding.refine.errors.installFailed"));
     } finally {
+      setActivePullModelId(null);
+      setConfirmCancel(false);
       installInFlightRef.current = false;
     }
   };
@@ -140,11 +206,16 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
   // the default model already pulled, just continue. Don't auto-write the
   // provider in that case — they may already have a different one set up.
   useEffect(() => {
-    if (phase === "ready" && !autoFinishedRef.current) {
+    if (
+      phase === "ready" &&
+      !installInFlightRef.current &&
+      !error &&
+      !autoFinishedRef.current
+    ) {
       autoFinishedRef.current = true;
       onComplete();
     }
-  }, [phase, onComplete]);
+  }, [phase, onComplete, error]);
 
   // ─── Left content ──────────────────────────────────────────────────────────
 
@@ -160,27 +231,21 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
         </p>
       </>
     );
-  } else if (phase === "installing") {
+  } else if (phase === "pulling" || phase === "installing") {
     leftContent = (
       <>
         <p className="ob-eyebrow">{refineEyebrow}</p>
         <h1 className="ob-heading">
-          {t("onboarding.refine.installing.title")}
+          {isInstalling
+            ? t("onboarding.refine.installing.title")
+            : t("onboarding.refine.pulling.title")}
         </h1>
-        <p className="ob-subtext" role="status" aria-live="polite">
-          {installProgress || t("onboarding.refine.installing.description")}
-        </p>
-      </>
-    );
-  } else if (phase === "pulling") {
-    leftContent = (
-      <>
-        <p className="ob-eyebrow">{refineEyebrow}</p>
-        <h1 className="ob-heading">{t("onboarding.refine.pulling.title")}</h1>
         <p className="ob-subtext">
-          {t("onboarding.refine.pulling.description", {
-            model: refineModelId,
-          })}
+          {isInstalling
+            ? installProgress
+            : t("onboarding.refine.pulling.description", {
+                model: refineModelId,
+              })}
         </p>
         <div className="mt-4">
           <div
@@ -199,9 +264,66 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
             />
           </div>
           <p className="ob-footnote mt-2" role="status" aria-live="polite">
-            {refinePullPercent}%
+            {isCancelling
+              ? "Cancelling Refine setup…"
+              : `${refinePullPercent}%`}
           </p>
         </div>
+        {confirmCancel ? (
+          <div
+            className="mt-4"
+            role="group"
+            aria-label="Cancel Refine setup?"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                dismissCancel();
+              }
+            }}
+          >
+            <p className="ob-subtext">
+              {t("onboarding.refine.confirmCancel", {
+                defaultValue: "Cancel Refine setup?",
+              })}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                ref={keepDownloadRef}
+                onClick={dismissCancel}
+                className={`min-h-11 rounded-md border border-[var(--ob-border)] px-3 py-2 text-sm font-semibold text-[var(--ob-text)] ${interactiveFocusRingClass}`}
+              >
+                {t("onboarding.refine.keepDownloading", {
+                  defaultValue: "Keep downloading",
+                })}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCancel()}
+                className={`min-h-11 rounded-md border border-[var(--ob-border)] px-3 py-2 text-sm font-semibold text-[var(--ob-text)] ${interactiveFocusRingClass}`}
+              >
+                {t("onboarding.refine.confirmCancelAction", {
+                  defaultValue: "Confirm cancel",
+                })}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            ref={cancelButtonRef}
+            disabled={isCancelling}
+            onClick={() => setConfirmCancel(true)}
+            className={`mt-4 min-h-11 rounded-md border border-[var(--ob-border)] px-3 py-2 text-sm font-semibold text-[var(--ob-text)] ${interactiveFocusRingClass}`}
+          >
+            {isCancelling ? "Cancelling…" : "Cancel Refine setup"}
+          </button>
+        )}
+        {error && (
+          <p role="alert" className="mt-4 text-sm text-[var(--ob-text)]">
+            {error}
+          </p>
+        )}
       </>
     );
   } else {
@@ -226,15 +348,26 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
           </li>
         </ul>
 
-        {error && (
+        {(error || status?.issue) && (
           <p
             role="alert"
             className="mt-4 rounded-xl bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]"
           >
-            {error}
+            {error || status?.issue}
           </p>
         )}
 
+        {Boolean(status?.setup_download_bytes) && (
+          <p className="ob-footnote">
+            {t("onboarding.refine.runtimeFootprint", {
+              defaultValue:
+                "Local runtime download: {{size}} MiB. The model downloads separately.",
+              size: ((status?.setup_download_bytes ?? 0) / 1024 / 1024).toFixed(
+                0,
+              ),
+            })}
+          </p>
+        )}
         <p className="ob-footnote">{t("onboarding.refine.footnote")}</p>
       </>
     );
@@ -303,11 +436,18 @@ const RefineStep: React.FC<RefineStepProps> = ({ onComplete, onBack }) => {
           <>
             <button
               type="button"
+              ref={setupButtonRef}
               onClick={handleInstall}
               disabled={isInstalling}
               className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-[var(--ob-border)] bg-transparent px-3 py-2 text-sm font-semibold text-[var(--ob-text)] transition-colors hover:bg-[var(--ob-primary-light)] ${interactiveFocusRingClass}`}
             >
-              {t("onboarding.refine.installCta")}
+              {status?.running
+                ? t("onboarding.refine.prepareCta", {
+                    defaultValue: "Set up Refine model",
+                  })
+                : status?.can_install || status?.can_start
+                  ? t("onboarding.refine.installCta")
+                  : t("common.retry", { defaultValue: "Retry" })}
             </button>
             <button
               type="button"

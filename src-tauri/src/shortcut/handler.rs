@@ -17,7 +17,7 @@ use crate::TranscriptionCoordinator;
 ///
 /// This function contains the shared logic for:
 /// - Looking up the action in ACTION_MAP
-/// - Handling the cancel binding (only fires when recording)
+/// - Handling cancellation during recording, processing and preview
 /// - Handling push-to-talk mode (start on press, stop on release)
 /// - Handling toggle mode (toggle state on press only)
 ///
@@ -58,10 +58,13 @@ pub fn handle_shortcut_event(
         return;
     };
 
-    // Cancel binding: only fires when recording and key is pressed
+    // Escape stays available during processing and required preview as well.
     if binding_id == "cancel" {
         if let Some(audio_manager) = app.try_state::<Arc<AudioRecordingManager>>() {
-            if audio_manager.is_recording() && is_pressed {
+            let session_active = app
+                .try_state::<crate::actions::session::DictationSessions>()
+                .is_some_and(|sessions| sessions.is_active());
+            if (audio_manager.is_recording() || session_active) && is_pressed {
                 action.start(app, binding_id, hotkey_string);
             }
         } else {

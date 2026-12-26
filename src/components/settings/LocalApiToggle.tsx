@@ -1,3 +1,5 @@
+import { copyTextOutput } from "../../lib/textOutput";
+import { toast } from "sonner";
 // Settings UI for the loopback HTTP API.
 //
 // What the user sees:
@@ -159,13 +161,22 @@ export const LocalApiToggle: React.FC<{ grouped?: boolean }> = ({
     2,
   );
 
-  const copyUrl = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      /* clipboard may be unavailable in some contexts; non-fatal */
-    }
-  }, [url]);
+  const copyText = useCallback(
+    async (text: string) => {
+      try {
+        await copyTextOutput(text);
+      } catch {
+        toast.error(
+          t("common.copyFailed", {
+            defaultValue: "Could not copy the text. Please try again.",
+          }),
+        );
+      }
+    },
+    [t],
+  );
+
+  const copyUrl = useCallback(() => copyText(url), [copyText, url]);
 
   const testConnection = useCallback(async () => {
     const checkId = ++activeCheckIdRef.current;
@@ -221,20 +232,13 @@ export const LocalApiToggle: React.FC<{ grouped?: boolean }> = ({
       setError(tokenResult.error);
       return;
     }
-    try {
-      await navigator.clipboard.writeText(tokenResult.data);
-    } catch {
-      /* clipboard may be unavailable in some contexts; non-fatal */
-    }
-  }, []);
+    await copyText(tokenResult.data);
+  }, [copyText]);
 
-  const copyMcpConfig = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(mcpConfig);
-    } catch {
-      /* clipboard may be unavailable in some contexts; non-fatal */
-    }
-  }, [mcpConfig]);
+  const copyMcpConfig = useCallback(
+    () => copyText(mcpConfig),
+    [copyText, mcpConfig],
+  );
 
   const rotateToken = useCallback(async () => {
     setBusy(true);

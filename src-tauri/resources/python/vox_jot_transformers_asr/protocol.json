@@ -1,0 +1,41 @@
+{
+  "adapter": "vox-jot-transformers-asr",
+  "adapter_version": "2026.10.14.1",
+  "protocol_version": 1,
+  "capabilities": [
+    "model-leases",
+    "pcm-transcription",
+    "text-policy",
+    "execution-device"
+  ],
+  "models": [
+    {
+      "id": "granite-speech-4-1-2b",
+      "model_type": "granite_speech",
+      "required_files": [
+        "config.json",
+        "tokenizer_config.json",
+        "tokenizer.json",
+        "preprocessor_config.json",
+        "processor_config.json",
+        "model.safetensors.index.json",
+        "chat_template.jinja"
+      ]
+    },
+    {
+      "id": "cohere-transcribe-03-2026",
+      "model_type": "cohere_asr",
+      "required_files": [
+        "config.json",
+        "tokenizer_config.json",
+        "tokenizer.json",
+        "tokenizer.model",
+        "preprocessor_config.json",
+        "processor_config.json",
+        "model.safetensors"
+      ]
+    }
+  ],
+  "min_pcm_samples": 1,
+  "max_pcm_samples": 115200000
+}

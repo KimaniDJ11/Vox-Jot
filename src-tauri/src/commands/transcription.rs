@@ -8,15 +8,12 @@ use crate::managers::transcription::TranscriptionManager;
 use crate::managers::watch_folders::{
     build_output_path, is_supported_media_file, scan_existing_media_files, WatchFolderManager,
 };
-use crate::settings::{
-    get_settings, write_settings, ModelUnloadTimeout, WatchFolderConfig, WatchFolderOutputFormat,
-};
+use crate::settings::{self, get_settings, WatchFolderConfig, WatchFolderOutputFormat};
 use crate::sidecar::SidecarManager;
 use crate::speech_analysis::{
     self, EmotionResult, SpeakerLabeledSegment, SpeakerTurn, SpeechAnalysisSegment,
     CURRENT_DICTATION_ASR_ID,
 };
-use log::warn;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -34,9 +31,6 @@ use std::sync::Arc;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
-
-const SPEECH_ANALYSIS_SIDECAR_SOURCE: &str =
-    include_str!("../../../scripts/speech_analysis_sidecar.py");
 
 pub(crate) fn resample_linear(samples: &[f32], source_rate: u32, target_rate: u32) -> Vec<f32> {
     if samples.is_empty() || source_rate == target_rate {
@@ -108,163 +102,40 @@ fn process_rss_mb(pid: u32) -> Option<f64> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn set_model_unload_timeout(app: AppHandle, timeout: ModelUnloadTimeout) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    settings.model_unload_timeout = timeout;
-    write_settings(&app, settings);
-    Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_model_load_status(
-    transcription_manager: State<'_, Arc<TranscriptionManager>>,
-) -> Result<ModelLoadStatus, String> {
-    Ok(ModelLoadStatus {
-        is_loaded: transcription_manager.is_model_loaded(),
-        current_model: transcription_manager.get_current_model(),
-    })
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_runtime_memory_status(
+pub async fn get_runtime_memory_status(
     sidecar_manager: State<'_, Arc<SidecarManager>>,
 ) -> Result<RuntimeMemoryStatus, String> {
-    let sidecar_pid = sidecar_manager.process_id();
-    Ok(RuntimeMemoryStatus {
-        app_rss_mb: process_rss_mb(std::process::id()),
-        sidecar_rss_mb: sidecar_pid.and_then(process_rss_mb),
-        sidecar_running: sidecar_manager.is_running(),
-        sidecar_pid,
-    })
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn unload_model_manually(
-    app: AppHandle,
-    transcription_manager: State<'_, Arc<TranscriptionManager>>,
-) -> Result<(), String> {
-    // "Unload" means "free the RAM now", so also drop the background
-    // file-transcription engine if it is holding a model copy.
-    if let Some(file_engine) = app.try_state::<crate::managers::FileTranscriptionEngine>() {
-        if let Err(e) = file_engine.0.unload_model() {
-            warn!("Failed to unload background file engine: {}", e);
+    let sidecar = sidecar_manager.inner().clone();
+    // OS process/RSS queries belong off the UI thread. Readiness itself is
+    // cached; polling this diagnostic never probes a runtime HTTP endpoint.
+    tokio::task::spawn_blocking(move || {
+        let sidecar_pids = sidecar.process_ids();
+        let sidecar_pid = sidecar_pids.first().copied();
+        RuntimeMemoryStatus {
+            app_rss_mb: process_rss_mb(std::process::id()),
+            sidecar_rss_mb: if sidecar_pids.is_empty() {
+                None
+            } else {
+                sidecar_pids
+                    .iter()
+                    .map(|pid| process_rss_mb(*pid))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|resident| resident.into_iter().sum())
+            },
+            sidecar_running: !sidecar_pids.is_empty(),
+            sidecar_pid,
         }
-    }
-    transcription_manager
-        .unload_model()
-        .map_err(|e| format!("Failed to unload model: {}", e))
-}
-
-fn target_triple_str() -> &'static str {
-    if cfg!(all(target_arch = "x86_64", target_os = "macos")) {
-        "x86_64-apple-darwin"
-    } else if cfg!(all(target_arch = "aarch64", target_os = "macos")) {
-        "aarch64-apple-darwin"
-    } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
-        "x86_64-unknown-linux-gnu"
-    } else if cfg!(all(target_arch = "aarch64", target_os = "linux")) {
-        "aarch64-unknown-linux-gnu"
-    } else if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
-        "x86_64-pc-windows-msvc"
-    } else if cfg!(all(target_arch = "aarch64", target_os = "windows")) {
-        "aarch64-pc-windows-msvc"
-    } else {
-        ""
-    }
-}
-
-pub(crate) fn resolve_ffmpeg_exe() -> PathBuf {
-    let exe_ext = if cfg!(windows) { ".exe" } else { "" };
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let triple = target_triple_str();
-            for name in [
-                format!("vox-jot-ffmpeg-{}{}", triple, exe_ext),
-                format!("vox-jot-ffmpeg{}", exe_ext),
-            ] {
-                let candidate = dir.join(&name);
-                if candidate.exists() {
-                    return candidate;
-                }
-            }
-        }
-    }
-    PathBuf::from(if cfg!(windows) {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
     })
+    .await
+    .map_err(|err| format!("Failed to query runtime memory: {err}"))
 }
 
-pub(crate) fn decode_with_ffmpeg_blocking(
-    ffmpeg_exe: &Path,
-    input_path: &str,
-) -> Result<Vec<f32>, String> {
-    decode_with_ffmpeg_blocking_at(ffmpeg_exe, input_path, 16_000)
-}
-
-/// Decode any audio/video file to mono f32 PCM at `target_rate` Hz via ffmpeg.
-/// The 16 kHz path feeds speech-to-text; the full-band path feeds Enhance Audio.
-pub(crate) fn decode_with_ffmpeg_blocking_at(
-    ffmpeg_exe: &Path,
-    input_path: &str,
-    target_rate: u32,
-) -> Result<Vec<f32>, String> {
-    let target_rate_arg = target_rate.to_string();
-    let output = std::process::Command::new(ffmpeg_exe)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            input_path,
-            "-f",
-            "f32le",
-            "-acodec",
-            "pcm_f32le",
-            "-ac",
-            "1",
-            "-ar",
-            &target_rate_arg,
-            "-",
-        ])
-        .output()
-        .map_err(|e| {
-            format!(
-                "Could not run ffmpeg ({}): {}. Install ffmpeg on your PATH or bundle the sidecar.",
-                ffmpeg_exe.display(),
-                e
-            )
-        })?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "ffmpeg exited with status {:?}: {}",
-            output.status.code(),
-            stderr.trim()
-        ));
-    }
-
-    let bytes = output.stdout;
-    if bytes.is_empty() {
-        return Err("ffmpeg produced no audio data".into());
-    }
-    if bytes.len() % 4 != 0 {
-        return Err(format!(
-            "ffmpeg output byte length {} is not a multiple of 4 (f32le)",
-            bytes.len()
-        ));
-    }
-    let mut samples = Vec::with_capacity(bytes.len() / 4);
-    for chunk in bytes.as_chunks::<4>().0 {
-        samples.push(f32::from_le_bytes(*chunk));
-    }
-    Ok(samples)
+fn media_runtime_for_app(
+    app: &AppHandle,
+) -> Result<Arc<crate::media_runtime::MediaRuntime>, String> {
+    app.try_state::<Arc<crate::media_runtime::MediaRuntime>>()
+        .map(|decoder| decoder.inner().clone())
+        .ok_or_else(|| "The media decoding service is unavailable.".into())
 }
 
 pub(crate) fn write_wav(path: &Path, samples: &[f32], sample_rate: u32) -> Result<(), String> {
@@ -292,15 +163,6 @@ pub(crate) fn write_wav_16k(path: &Path, samples: &[f32]) -> Result<(), String> 
     write_wav(path, samples, 16_000)
 }
 
-fn write_temp_wav_16k(samples: &[f32]) -> Result<PathBuf, String> {
-    let path = std::env::temp_dir().join(format!(
-        "vox-jot-speech-analysis-{}.wav",
-        uuid::Uuid::new_v4()
-    ));
-    write_wav_16k(&path, samples)?;
-    Ok(path)
-}
-
 fn default_clean_audio_output_path(input_path: &str) -> PathBuf {
     let source = Path::new(input_path);
     let parent = source.parent().unwrap_or_else(|| Path::new("."));
@@ -325,15 +187,6 @@ fn default_clean_audio_output_path(input_path: &str) -> PathBuf {
     parent.join(format!("{}-cleaned-{}.wav", stem, uuid::Uuid::new_v4()))
 }
 
-fn decode_audio_file_for_cleanup(path: &str) -> Result<(Vec<f32>, u32), String> {
-    if path.to_ascii_lowercase().ends_with(".wav") {
-        read_wav_as_mono_f32(path)
-    } else {
-        let ffmpeg_exe = resolve_ffmpeg_exe();
-        decode_with_ffmpeg_blocking(&ffmpeg_exe, path).map(|samples| (samples, 16_000))
-    }
-}
-
 #[derive(Serialize, Type)]
 pub struct CleanAudioFileResult {
     pub output_path: String,
@@ -343,9 +196,13 @@ pub struct CleanAudioFileResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn clean_audio_file(
+    app: AppHandle,
     path: String,
     output_path: Option<String>,
 ) -> Result<CleanAudioFileResult, String> {
+    let decoder = media_runtime_for_app(&app)?;
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
     tokio::task::spawn_blocking(move || -> Result<CleanAudioFileResult, String> {
         let source_path = PathBuf::from(&path);
         if !source_path.is_file() {
@@ -370,7 +227,7 @@ pub async fn clean_audio_file(
             }
         }
 
-        let (samples, sample_rate) = decode_audio_file_for_cleanup(&path)?;
+        let (samples, sample_rate) = decoder.read_file(&path, 16_000, &cancellation)?;
         if samples.is_empty() {
             return Err("Audio file did not contain usable samples.".to_string());
         }
@@ -424,16 +281,6 @@ fn default_enhanced_output_path(input_path: &str) -> PathBuf {
     }
 
     parent.join(format!("{}-enhanced-{}.wav", stem, uuid::Uuid::new_v4()))
-}
-
-fn decode_audio_file_at(path: &str, target_rate: u32) -> Result<(Vec<f32>, u32), String> {
-    if path.to_ascii_lowercase().ends_with(".wav") {
-        // WAV: keep the native rate; the enhancer resamples internally.
-        read_wav_as_mono_f32(path)
-    } else {
-        let ffmpeg_exe = resolve_ffmpeg_exe();
-        decode_with_ffmpeg_blocking_at(&ffmpeg_exe, path, target_rate).map(|s| (s, target_rate))
-    }
 }
 
 #[derive(Debug, Deserialize, Type)]
@@ -502,15 +349,13 @@ const DEMUCS_MODEL_REQUIRED_FILES: &[&str] = &["htdemucs.safetensors", "htdemucs
 static ACTIVE_DEMUCS_SETUP: Lazy<Mutex<bool>> = Lazy::new(|| Mutex::new(false));
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-struct DemucsSetupGuard;
+struct DemucsSetupGuard {
+    _download: crate::artifact_download::DownloadJob,
+}
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 impl Drop for DemucsSetupGuard {
     fn drop(&mut self) {
-        crate::artifact_download::clear_download_cancel_flag(
-            DEMUCS_DOWNLOAD_DOMAIN,
-            DEMUCS_DOWNLOAD_ARTIFACT_ID,
-        );
         let mut active = ACTIVE_DEMUCS_SETUP
             .lock()
             .unwrap_or_else(|err| err.into_inner());
@@ -526,12 +371,17 @@ fn begin_demucs_setup() -> Result<(Arc<AtomicBool>, DemucsSetupGuard), String> {
     if *active {
         return Err("Demucs setup is already running.".to_string());
     }
-    *active = true;
-    let cancel_flag = crate::artifact_download::register_download_cancel_flag(
+    let download = crate::artifact_download::begin_download_job(
         DEMUCS_DOWNLOAD_DOMAIN,
         DEMUCS_DOWNLOAD_ARTIFACT_ID,
-    );
-    Ok((cancel_flag, DemucsSetupGuard))
+    )?;
+    *active = true;
+    Ok((
+        download.flag(),
+        DemucsSetupGuard {
+            _download: download,
+        },
+    ))
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -837,7 +687,9 @@ async fn download_demucs_runtime_file(
         final_path: final_path.clone(),
         expected_sha256: Some(expected_sha256.to_string()),
         expected_size: Some(expected_size),
-        bearer_token: crate::speech_analysis::hugging_face_token_for_runtime(),
+        authorization: crate::artifact_download::DownloadAuthorization::hugging_face(
+            crate::speech_analysis::hugging_face_token_for_runtime(),
+        ),
         cancel_flag: Some(cancel_flag),
         progress: Some(progress),
     })
@@ -866,7 +718,6 @@ async fn download_demucs_weights(
         return Ok(());
     }
 
-    let staging_dir = weights_dir.with_file_name(".staging-demucs-mlx-fp16");
     let progress_app = app.clone();
     let progress = Arc::new(
         move |mut progress: crate::artifact_download::ArtifactProgress| {
@@ -886,25 +737,21 @@ async fn download_demucs_weights(
         domain: DEMUCS_DOWNLOAD_DOMAIN.to_string(),
         artifact_id: DEMUCS_DOWNLOAD_ARTIFACT_ID.to_string(),
         repo_id: DEMUCS_MODEL_REPO_ID.to_string(),
-        staging_dir,
         final_dir: weights_dir.clone(),
         token: crate::speech_analysis::hugging_face_token_for_runtime(),
-        gated: false,
-        resume_existing_staging: true,
+        validation: crate::artifact_download::HfValidation::RequiredFiles(
+            DEMUCS_MODEL_REQUIRED_FILES
+                .iter()
+                .map(|p| p.to_string())
+                .collect(),
+        ),
         cancel_flag: Some(cancel_flag),
         file_filter: Some(file_filter),
         progress: Some(progress),
     })
     .await?;
 
-    if demucs_weights_ready(&weights_dir) {
-        Ok(())
-    } else {
-        Err(
-            "Demucs model download completed, but required HTDemucs weights are missing."
-                .to_string(),
-        )
-    }
+    Ok(())
 }
 
 /// Install (or repair) Demucs vocal-isolation assets. This downloads the
@@ -984,6 +831,9 @@ pub async fn enhance_audio_file(
     output_path: Option<String>,
     options: Option<EnhanceAudioOptions>,
 ) -> Result<EnhanceAudioFileResult, String> {
+    let decoder = media_runtime_for_app(&app)?;
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
     tokio::task::spawn_blocking(move || -> Result<EnhanceAudioFileResult, String> {
         let source_path = PathBuf::from(&path);
         if !source_path.is_file() {
@@ -1047,7 +897,8 @@ pub async fn enhance_audio_file(
             // DeepFilterNet (Python sidecar) is full-band 48 kHz only. Decode the
             // source to a temp WAV; the sidecar resamples to 48 kHz, denoises, and
             // writes a 48 kHz WAV that we read back and persist.
-            let (samples, sample_rate) = decode_audio_file_at(&path, FULL_BAND_SAMPLE_RATE)?;
+            let (samples, sample_rate) =
+                decoder.read_file(&path, FULL_BAND_SAMPLE_RATE, &cancellation)?;
             if samples.is_empty() {
                 return Err("Audio file did not contain usable samples.".to_string());
             }
@@ -1091,7 +942,7 @@ pub async fn enhance_audio_file(
             .unwrap_or(FULL_BAND_SAMPLE_RATE);
 
         // Decode at the target rate (or higher for WAV) so denoising is full-band.
-        let (samples, sample_rate) = decode_audio_file_at(&path, output_sample_rate)?;
+        let (samples, sample_rate) = decoder.read_file(&path, output_sample_rate, &cancellation)?;
         if samples.is_empty() {
             return Err("Audio file did not contain usable samples.".to_string());
         }
@@ -1156,242 +1007,102 @@ pub fn reveal_enhanced_audio(path: String) -> Result<(), String> {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct SpeechAnalysisSidecarOutput {
-    ok: bool,
-    text: Option<String>,
-    segments: Option<Vec<TimedSegment>>,
-    speaker_turns: Option<Vec<SpeakerTurn>>,
-    emotion: Option<EmotionResult>,
-    error: Option<String>,
-}
-
-fn legacy_speech_analysis_python_path() -> PathBuf {
-    if let Ok(path) = std::env::var("VOX_JOT_SPEECH_ANALYSIS_PYTHON") {
-        return PathBuf::from(path);
-    }
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join(".venv")
-        .join("bin")
-        .join("python")
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SpeechAnalysisPythonRuntime {
-    GemmaAudio,
-    MlxAudio,
-    SpeechAnalysis,
-    Legacy,
-}
-
-fn speech_analysis_python_runtime(
-    asr_model_id: &str,
-    diarization_model_id: &str,
-    emotion_model_id: &str,
-) -> SpeechAnalysisPythonRuntime {
-    if speech_analysis::model_uses_gemma_audio_runtime(asr_model_id) {
-        return SpeechAnalysisPythonRuntime::GemmaAudio;
-    }
-
-    if speech_analysis::model_uses_mlx_native(asr_model_id)
-        || speech_analysis::model_uses_mlx_native(diarization_model_id)
-    {
-        return SpeechAnalysisPythonRuntime::MlxAudio;
-    }
-
-    if speech_analysis::model_uses_managed_python_runtime(asr_model_id)
-        || speech_analysis::model_uses_managed_python_runtime(diarization_model_id)
-        || speech_analysis::model_uses_managed_python_runtime(emotion_model_id)
-    {
-        return SpeechAnalysisPythonRuntime::SpeechAnalysis;
-    }
-
-    SpeechAnalysisPythonRuntime::Legacy
-}
-
-fn speech_analysis_python_path(
-    sidecar_manager: &Arc<SidecarManager>,
-    asr_model_id: &str,
-    diarization_model_id: &str,
-    emotion_model_id: &str,
-) -> Result<PathBuf, String> {
-    match speech_analysis_python_runtime(asr_model_id, diarization_model_id, emotion_model_id) {
-        SpeechAnalysisPythonRuntime::GemmaAudio => sidecar_manager.ensure_gemma_audio_environment(),
-        SpeechAnalysisPythonRuntime::MlxAudio => sidecar_manager.ensure_mlx_audio_environment(),
-        SpeechAnalysisPythonRuntime::SpeechAnalysis => {
-            sidecar_manager.ensure_speech_analysis_environment()
-        }
-        SpeechAnalysisPythonRuntime::Legacy => {
-            let python = legacy_speech_analysis_python_path();
-            if python.exists() {
-                Ok(python)
-            } else {
-                Err(format!(
-                    "Speech-analysis Python runtime not found at {}. Vox Jot will normally install the managed runtime automatically; set VOX_JOT_SPEECH_ANALYSIS_PYTHON only for local experiments.",
-                    python.display()
-                ))
-            }
-        }
-    }
-}
-
-fn speech_analysis_sidecar_path(app: &AppHandle) -> Result<PathBuf, String> {
-    if let Ok(path) = std::env::var("VOX_JOT_SPEECH_ANALYSIS_SIDECAR") {
-        let path = PathBuf::from(path);
-        return if path.exists() {
-            Ok(path)
-        } else {
-            Err(format!(
-                "Speech-analysis sidecar not found at {}",
-                path.display()
-            ))
-        };
-    }
-
-    let runtime_dir = crate::portable::app_data_dir(app)
-        .map_err(|err| format!("Failed to resolve app data dir for speech analysis: {err}"))?
-        .join("speech-analysis-runtime");
-    fs::create_dir_all(&runtime_dir)
-        .map_err(|err| format!("Failed to create speech-analysis runtime dir: {err}"))?;
-    let sidecar = runtime_dir.join("speech_analysis_sidecar.py");
-    let should_write = fs::read_to_string(&sidecar)
-        .map(|existing| existing != SPEECH_ANALYSIS_SIDECAR_SOURCE)
-        .unwrap_or(true);
-    if should_write {
-        fs::write(&sidecar, SPEECH_ANALYSIS_SIDECAR_SOURCE)
-            .map_err(|err| format!("Failed to write speech-analysis sidecar: {err}"))?;
-    }
-    Ok(sidecar)
-}
-
-fn bundled_polyvoice_bin(app: &AppHandle) -> Option<PathBuf> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let relative = "resources/bin/macos-aarch64/polyvoice";
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    let relative = "resources/bin/macos-x64/polyvoice";
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let relative = "resources/bin/linux-x64/polyvoice";
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    let relative = "resources/bin/windows-x64/polyvoice.exe";
-    #[cfg(not(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "x86_64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    )))]
-    let relative = "";
-
-    if relative.is_empty() {
-        return None;
-    }
-    crate::portable::resolve_resource(app, relative).ok()
-}
-
-fn bundled_polyvoice_model_dir(app: &AppHandle) -> Option<PathBuf> {
-    crate::portable::resolve_resource(app, "resources/models/polyvoice").ok()
-}
-
-fn parse_speech_analysis_sidecar_output(
-    stdout: &[u8],
-) -> Result<SpeechAnalysisSidecarOutput, String> {
-    serde_json::from_slice::<SpeechAnalysisSidecarOutput>(stdout).or_else(|exact_err| {
-        let text = String::from_utf8_lossy(stdout);
-        text.lines()
-            .rev()
-            .map(str::trim)
-            .filter(|line| line.starts_with('{'))
-            .find_map(|line| serde_json::from_str::<SpeechAnalysisSidecarOutput>(line).ok())
-            .ok_or_else(|| format!("Invalid speech-analysis sidecar JSON: {exact_err}"))
-    })
-}
-
-#[allow(clippy::type_complexity)]
-fn run_speech_analysis_sidecar(
-    app: &AppHandle,
-    sidecar_manager: &Arc<SidecarManager>,
-    audio_16k: &[f32],
-    asr_model_id: &str,
-    diarization_model_id: &str,
-    emotion_model_id: &str,
-) -> Result<
-    (
-        String,
-        Vec<TimedSegment>,
-        Vec<SpeakerTurn>,
-        Option<EmotionResult>,
-    ),
+type AnalysisOutput = (
     String,
-> {
-    let python = speech_analysis_python_path(
-        sidecar_manager,
-        asr_model_id,
-        diarization_model_id,
-        emotion_model_id,
-    )?;
-    let sidecar = speech_analysis_sidecar_path(app)?;
+    Vec<TimedSegment>,
+    Vec<SpeakerTurn>,
+    Option<EmotionResult>,
+);
 
-    let wav = write_temp_wav_16k(audio_16k)?;
-    let model_root = crate::storage_paths::speech_analysis_models_dir(app)
-        .map_err(|e| format!("Failed to resolve speech-analysis model directory: {e}"))?;
-    let stt_model_root = crate::storage_paths::stt_models_dir(app)
-        .map_err(|e| format!("Failed to resolve STT model directory: {e}"))?;
-    let mut command = Command::new(&python);
-    command.env("VOX_JOT_SPEECH_ANALYSIS_MODEL_ROOT", &model_root);
-    command.env("VOX_JOT_STT_MODEL_ROOT", &stt_model_root);
-    command.env("PYTORCH_ENABLE_MPS_FALLBACK", "1");
-    command.env("TOKENIZERS_PARALLELISM", "false");
-    if let Some(polyvoice_bin) = bundled_polyvoice_bin(app) {
-        command.env("VOX_JOT_POLYVOICE_BIN", polyvoice_bin);
-    }
-    if let Some(polyvoice_model_dir) = bundled_polyvoice_model_dir(app) {
-        command.env("VOX_JOT_POLYVOICE_MODEL_DIR", polyvoice_model_dir);
-    }
-    if let Some(token) = speech_analysis::hugging_face_token_for_runtime() {
-        command.env("HF_TOKEN", token);
-    }
-    let output_result = command
-        .arg(&sidecar)
-        .arg("--audio")
-        .arg(&wav)
-        .arg("--asr-model")
-        .arg(asr_model_id)
-        .arg("--diarization-model")
-        .arg(diarization_model_id)
-        .arg("--emotion-model")
-        .arg(emotion_model_id)
-        .output();
-    let _ = std::fs::remove_file(&wav);
-    let output =
-        output_result.map_err(|e| format!("Failed to run speech-analysis sidecar: {}", e))?;
+fn run_speech_analysis(
+    manager: &Arc<SidecarManager>,
+    audio: &[f32],
+    asr: &str,
+    diarization: &str,
+    emotion: &str,
+    cancellation: &crate::cancellation::Cancellation,
+) -> Result<AnalysisOutput, String> {
+    execute_analysis(
+        asr,
+        diarization,
+        emotion,
+        cancellation,
+        || {
+            if speech_analysis::model_uses_owned_whisperx(asr) {
+                manager.transcribe_whisperx(audio, asr, cancellation)
+            } else {
+                manager.transcribe_transformers_asr(audio, asr, cancellation)
+            }
+        },
+        || {
+            if diarization == speech_analysis::POLYVOICE_DIARIZATION_ID {
+                manager.diarize_polyvoice(audio, diarization, cancellation)
+            } else if speech_analysis::model_uses_owned_pyannote(diarization)
+                || speech_analysis::model_uses_owned_whisperx(diarization)
+            {
+                manager.diarize_pyannote(audio, diarization, cancellation)
+            } else {
+                manager.diarize_mlx(audio, diarization, cancellation)
+            }
+        },
+        || manager.classify_emotion(audio, emotion, cancellation),
+    )
+}
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let detail = if !stderr.trim().is_empty() {
-            stderr.trim()
-        } else {
-            stdout.trim()
-        };
-        return Err(format!(
-            "Speech-analysis sidecar failed for ASR '{}' and diarization '{}': {}",
-            asr_model_id, diarization_model_id, detail
-        ));
+fn execute_analysis(
+    asr: &str,
+    diarization: &str,
+    emotion: &str,
+    cancellation: &crate::cancellation::Cancellation,
+    owned_asr: impl FnOnce() -> Result<(String, Vec<TimedSegment>), String>,
+    owned_speaker: impl FnOnce() -> Result<Vec<SpeakerTurn>, String>,
+    owned_emotion: impl FnOnce() -> Result<EmotionResult, String>,
+) -> Result<AnalysisOutput, String> {
+    if cancellation.is_cancelled() {
+        return Err("Transcription cancelled.".into());
     }
-
-    let payload = parse_speech_analysis_sidecar_output(&output.stdout)?;
-    if !payload.ok {
-        return Err(payload
-            .error
-            .unwrap_or_else(|| "Speech-analysis sidecar returned ok=false".to_string()));
+    let speaker_requested = diarization != speech_analysis::NO_DIARIZATION_ID;
+    let owned_diarization = crate::mlx_diarization_runtime::canonical_model(diarization).is_ok()
+        || speech_analysis::model_uses_owned_pyannote(diarization)
+        || speech_analysis::model_uses_owned_whisperx(diarization)
+        || diarization == speech_analysis::POLYVOICE_DIARIZATION_ID;
+    if speaker_requested && !owned_diarization {
+        return Err("Unknown canonical diarization selection.".into());
     }
-
-    Ok((
-        payload.text.unwrap_or_default(),
-        payload.segments.unwrap_or_default(),
-        payload.speaker_turns.unwrap_or_default(),
-        payload.emotion,
-    ))
+    let emotion_requested = speech_analysis::model_uses_owned_emotion(emotion);
+    if emotion != speech_analysis::NO_EMOTION_ID && !emotion_requested {
+        return Err("The selected emotion model has no owned execution adapter.".into());
+    }
+    if asr != CURRENT_DICTATION_ASR_ID && !speech_analysis::model_uses_owned_file_asr(asr) {
+        return Err("The selected analysis ASR model has no owned execution adapter.".into());
+    }
+    // Every stage has exactly one owner. Current-dictation ASR has already run
+    // in the file engine and cannot be reloaded implicitly by a speaker choice.
+    let (text, segments) = if asr == CURRENT_DICTATION_ASR_ID {
+        (String::new(), Vec::new())
+    } else {
+        owned_asr()?
+    };
+    if cancellation.is_cancelled() {
+        return Err("Transcription cancelled.".into());
+    }
+    let speakers = if speaker_requested {
+        owned_speaker()?
+    } else {
+        Vec::new()
+    };
+    if cancellation.is_cancelled() {
+        return Err("Transcription cancelled.".into());
+    }
+    let emotion = if emotion_requested {
+        Some(owned_emotion()?)
+    } else {
+        None
+    };
+    if cancellation.is_cancelled() {
+        return Err("Transcription cancelled.".into());
+    }
+    Ok((text, segments, speakers, emotion))
 }
 
 fn timed_segments_to_analysis_segments(segments: &[TimedSegment]) -> Vec<SpeechAnalysisSegment> {
@@ -1450,10 +1161,9 @@ fn format_speaker_labeled_text(
         .join("\n")
 }
 
-/// Return type for `transcribe_file`. `segments` is empty when the
-/// underlying engine did not expose timestamps (Moonshine/GigaAM/MLX
-/// today). The frontend uses an empty list as the signal to disable
-/// SRT/WebVTT export buttons.
+/// File text and timed segments for subtitle export. Provider timestamps are
+/// retained; text-only output may use whole-file timing when speaker labeling
+/// is inactive. Synthetic whole-file timing is never fed into diarization.
 #[derive(Serialize, Type)]
 pub struct TranscriptionFileResult {
     pub text: String,
@@ -1485,8 +1195,9 @@ pub(crate) async fn transcribe_file_impl(
     correction_store: Arc<CorrectionStore>,
     path: String,
 ) -> Result<TranscriptionFileResult, String> {
-    let selection = speech_analysis::selection_from_settings(&app);
-    transcribe_file_impl_with_models(
+    let settings = get_settings(&app);
+    let selection = speech_analysis::selection_for_settings(&settings);
+    transcribe_file_impl_with_snapshot(
         app,
         speech_sidecar_manager,
         correction_store,
@@ -1494,27 +1205,7 @@ pub(crate) async fn transcribe_file_impl(
         selection.asr_model_id,
         selection.diarization_model_id,
         selection.emotion_model_id,
-    )
-    .await
-}
-
-pub(crate) async fn transcribe_file_impl_with_models(
-    app: AppHandle,
-    speech_sidecar_manager: Arc<SidecarManager>,
-    correction_store: Arc<CorrectionStore>,
-    path: String,
-    asr_model_id: String,
-    diarization_model_id: String,
-    emotion_model_id: String,
-) -> Result<TranscriptionFileResult, String> {
-    transcribe_file_impl_with_snapshot(
-        app,
-        speech_sidecar_manager,
-        correction_store,
-        path,
-        asr_model_id,
-        diarization_model_id,
-        emotion_model_id,
+        settings,
         None,
     )
     .await
@@ -1528,22 +1219,28 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
     asr_model_id: String,
     diarization_model_id: String,
     emotion_model_id: String,
-    snapshot: Option<crate::settings::AppSettings>,
+    request_settings: crate::settings::AppSettings,
+    parent_cancellation: Option<Arc<crate::cancellation::Cancellation>>,
 ) -> Result<TranscriptionFileResult, String> {
-    // File jobs run on the dedicated background engine (or the live manager
-    // for remote-runtime models) so they never block live dictation.
-    let manager = if snapshot.is_some() {
-        app.try_state::<crate::managers::FileTranscriptionEngine>()
-            .map(|state| state.0.clone())
-    } else {
-        crate::managers::file_transcription_engine(&app)
-    }
-    .ok_or_else(|| "TranscriptionManager not available".to_string())?;
-    let request_settings = snapshot.unwrap_or_else(|| get_settings(&app));
     let use_sidecar_asr = asr_model_id != CURRENT_DICTATION_ASR_ID;
+    let owned_model_asr = speech_analysis::model_uses_owned_asr(&asr_model_id);
+    let manager = if use_sidecar_asr && !owned_model_asr {
+        None // This path owns a separate speech-analysis runtime, not a live engine.
+    } else {
+        Some(
+            crate::managers::background_transcription(&app).ok_or_else(|| {
+                "Selected background transcription engine is unavailable.".to_string()
+            })?,
+        )
+    };
+    let scope = parent_cancellation
+        .as_deref()
+        .map(crate::cancellation::CancellationScope::child)
+        .unwrap_or_default();
+    let cancellation = scope.token();
     let use_diarization = speech_analysis::should_run_diarization(&diarization_model_id);
     let use_emotion = speech_analysis::should_run_emotion(&emotion_model_id);
-    let alignment_asr_model_id = if use_diarization && !use_sidecar_asr {
+    let alignment_asr_model_id = if use_diarization && (!use_sidecar_asr || owned_model_asr) {
         speech_analysis::prefer_timestamp_asr_for_speaker_alignment(&app, &asr_model_id)
     } else {
         asr_model_id.clone()
@@ -1565,15 +1262,15 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
         active_speech_analysis_models.push(emotion_model_id.clone());
     }
     let speech_analysis_model_guard =
-        speech_analysis::mark_models_in_use(active_speech_analysis_models);
-    let is_wav = path.to_ascii_lowercase().ends_with(".wav");
-    let sidecar_app = app.clone();
-    let ffmpeg_exe = if is_wav {
-        None
-    } else {
-        Some(resolve_ffmpeg_exe())
-    };
+        speech_analysis::mark_models_in_use(active_speech_analysis_models)?;
+    let decoder = media_runtime_for_app(&app)?;
 
+    let mut inference_settings = request_settings.clone();
+    if owned_model_asr {
+        // Frozen file selection uses the same keyed native owner as dictation.
+        // Diarization/emotion retain their existing independent analysis path.
+        inference_settings.selected_model = asr_model_id.clone();
+    }
     let (raw_text, raw_segments, raw_speaker_turns, raw_emotion, audio_duration) =
         tokio::task::spawn_blocking(
             move || -> Result<
@@ -1587,24 +1284,22 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
                 String,
             > {
                 let _speech_analysis_model_guard = speech_analysis_model_guard;
-                let audio_16k = if is_wav {
-                    let (mono, sample_rate) = read_wav_as_mono_f32(&path)?;
-                    resample_linear(&mono, sample_rate, 16_000)
-                } else {
-                    let ff = ffmpeg_exe.expect("ffmpeg path resolved for non-wav");
-                    decode_with_ffmpeg_blocking(&ff, &path)?
-                };
+                if cancellation.is_cancelled() { return Err("Transcription cancelled.".into()); }
+                let (mono, sample_rate) = decoder.read_file(&path, 16_000, &cancellation)?;
+                if cancellation.is_cancelled() { return Err("Transcription cancelled.".into()); }
+                let audio_16k = Arc::new(if sample_rate == 16_000 { mono }
+                    else { resample_linear(&mono, sample_rate, 16_000) });
                 let duration_ms = audio_duration_ms(&audio_16k);
 
-                if use_sidecar_asr {
+                if use_sidecar_asr && !owned_model_asr {
                     let (sidecar_text, mut sidecar_segments, speaker_turns, emotion) =
-                        run_speech_analysis_sidecar(
-                            &sidecar_app,
+                        run_speech_analysis(
                             &speech_sidecar_manager,
                             &audio_16k,
                             &asr_model_id,
                             &diarization_model_id,
                             &emotion_model_id,
+                            &cancellation,
                         )?;
                     if sidecar_segments.is_empty() {
                         sidecar_segments = maybe_whole_file_segment_for_export(
@@ -1622,22 +1317,25 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
                     ));
                 }
 
-                let (current_text, mut current_segments) = manager
-                    .transcribe_with_segments_and_settings(Arc::new(audio_16k.clone()), request_settings.clone())
+                let (current_text, mut current_segments) = manager.as_ref().expect("current ASR engine was routed")
+                    .transcribe_with_segments_and_settings(Arc::clone(&audio_16k), inference_settings.clone(),
+                        if owned_model_asr { crate::managers::TranscriptionTextPolicy::ProviderText }
+                        else { crate::managers::TranscriptionTextPolicy::Dictation }, &cancellation)
                     .map_err(|e| format!("Failed to transcribe file: {}", e))?;
 
-                // The current-dictation ASR runs in-process, but diarization and
+                if cancellation.is_cancelled() { return Err("Transcription cancelled.".into()); }
+                // The current-dictation ASR may share a runtime; diarization and
                 // emotion still need the sidecar. Invoke it once for whichever of the
                 // two is requested; passing the "no_*" ids makes the sidecar skip the
                 // unwanted stage.
                 let (speaker_turns, emotion) = if use_diarization || use_emotion {
-                    let (_, _, speaker_turns, emotion) = run_speech_analysis_sidecar(
-                        &sidecar_app,
+                    let (_, _, speaker_turns, emotion) = run_speech_analysis(
                         &speech_sidecar_manager,
                         &audio_16k,
                         CURRENT_DICTATION_ASR_ID,
                         &diarization_model_id,
                         &emotion_model_id,
+                        &cancellation,
                     )?;
                     (speaker_turns, emotion)
                 } else {
@@ -1654,14 +1352,23 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
                     && alignment_asr_model_id != CURRENT_DICTATION_ASR_ID;
 
                 if needs_timestamp_asr {
-                    match run_speech_analysis_sidecar(
-                        &sidecar_app,
+                    let timestamp_result = if speech_analysis::model_uses_owned_asr(&alignment_asr_model_id) {
+                        let mut alignment_settings = inference_settings.clone();
+                        alignment_settings.selected_model = alignment_asr_model_id.clone();
+                        manager.as_ref().expect("background ASR was routed").transcribe_with_segments_and_settings(
+                            Arc::clone(&audio_16k), alignment_settings,
+                            crate::managers::TranscriptionTextPolicy::ProviderText, &cancellation)
+                            .map(|(text, segments)| (text, segments, Vec::new(), None))
+                            .map_err(|error| error.to_string())
+                    } else { run_speech_analysis(
                         &speech_sidecar_manager,
                         &audio_16k,
                         &alignment_asr_model_id,
                         speech_analysis::NO_DIARIZATION_ID,
                         speech_analysis::NO_EMOTION_ID,
-                    ) {
+                        &cancellation,
+                    ) };
+                    match timestamp_result {
                         Ok((_, timed_segments, _, _))
                             if speech_analysis::asr_segments_usable_for_speaker_alignment(
                                 &timed_segments_to_analysis_segments(&timed_segments),
@@ -1690,6 +1397,7 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
                     }
                 }
 
+                if cancellation.is_cancelled() { return Err("Transcription cancelled.".into()); }
                 if current_segments.is_empty() {
                     current_segments = maybe_whole_file_segment_for_export(
                         &audio_16k,
@@ -1710,10 +1418,16 @@ pub(crate) async fn transcribe_file_impl_with_snapshot(
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
 
-    let settings = get_settings(&app);
+    if scope.token().is_cancelled() {
+        return Err("Transcription cancelled.".into());
+    }
+    let settings = request_settings;
     let mut text = raw_text;
     if let Some(converted) = crate::actions::maybe_convert_chinese_variant(&settings, &text).await {
         text = converted;
+    }
+    if scope.token().is_cancelled() {
+        return Err("Transcription cancelled.".into());
     }
 
     if settings.file_transcription_apply_dictionary {
@@ -1784,7 +1498,7 @@ pub fn export_subtitles_vtt(segments: Vec<TimedSegment>, path: String) -> Result
 
 // ─────────────────────────────────────────────────────────────────────────
 // Watch folders (auto-transcribe files dropped into chosen folders).
-// All commands persist via `write_settings`, then ask the manager to
+// All commands persist via `settings::try_update`, then ask the manager to
 // rebuild its watch list on the next tick. The watcher itself runs on a
 // background supervisor thread spun up at startup in `lib.rs`.
 // ─────────────────────────────────────────────────────────────────────────
@@ -1818,10 +1532,6 @@ pub fn add_watch_folder(
     if !Path::new(&path).is_dir() {
         return Err(format!("'{}' is not a folder", path));
     }
-    let mut settings = get_settings(&app);
-    if settings.watch_folders.iter().any(|f| f.path == path) {
-        return Err(format!("'{}' is already being watched", path));
-    }
     let cfg = WatchFolderConfig {
         id: uuid::Uuid::new_v4().to_string(),
         path,
@@ -1830,8 +1540,13 @@ pub fn add_watch_folder(
         delete_after,
         enabled: true,
     };
-    settings.watch_folders.push(cfg.clone());
-    write_settings(&app, settings);
+    settings::try_update(&app, |settings| {
+        if settings.watch_folders.iter().any(|f| f.path == cfg.path) {
+            return Err(format!("'{}' is already being watched", cfg.path));
+        }
+        settings.watch_folders.push(cfg.clone());
+        Ok(())
+    })?;
     watch_manager.reload_from_settings();
     Ok(cfg)
 }
@@ -2015,33 +1730,14 @@ pub fn remove_watch_folder(
     watch_manager: State<'_, Arc<WatchFolderManager>>,
     id: String,
 ) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    let before = settings.watch_folders.len();
-    settings.watch_folders.retain(|f| f.id != id);
-    if settings.watch_folders.len() == before {
-        return Err(format!("watch folder {} not found", id));
-    }
-    write_settings(&app, settings);
-    watch_manager.reload_from_settings();
-    Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_watch_folder_enabled(
-    app: AppHandle,
-    watch_manager: State<'_, Arc<WatchFolderManager>>,
-    id: String,
-    enabled: bool,
-) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    let folder = settings
-        .watch_folders
-        .iter_mut()
-        .find(|f| f.id == id)
-        .ok_or_else(|| format!("watch folder {} not found", id))?;
-    folder.enabled = enabled;
-    write_settings(&app, settings);
+    settings::try_update(&app, |settings| {
+        let before = settings.watch_folders.len();
+        settings.watch_folders.retain(|f| f.id != id);
+        if settings.watch_folders.len() == before {
+            return Err(format!("watch folder {} not found", id));
+        }
+        Ok(())
+    })?;
     watch_manager.reload_from_settings();
     Ok(())
 }
@@ -2054,14 +1750,15 @@ pub fn update_watch_folder_format(
     id: String,
     output_format: WatchFolderOutputFormat,
 ) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    let folder = settings
-        .watch_folders
-        .iter_mut()
-        .find(|f| f.id == id)
-        .ok_or_else(|| format!("watch folder {} not found", id))?;
-    folder.output_format = output_format;
-    write_settings(&app, settings);
+    settings::try_update(&app, |settings| {
+        let folder = settings
+            .watch_folders
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| format!("watch folder {} not found", id))?;
+        folder.output_format = output_format;
+        Ok::<_, String>(())
+    })?;
     watch_manager.reload_from_settings();
     Ok(())
 }
@@ -2073,6 +1770,240 @@ mod tests {
         align_segments_to_speakers, SpeakerLabeledSegment, SpeakerTurn, SpeechAnalysisSegment,
         NO_EMOTION_ID,
     };
+
+    fn emotion_fixture() -> EmotionResult {
+        EmotionResult {
+            source_model_id: "emotion2vec-plus-large".into(),
+            top_label: "neutral".into(),
+            top_score: 0.9,
+            scores: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn mixed_analysis_keeps_each_owner_and_preserves_all_results() {
+        let cancellation = crate::cancellation::Cancellation::default();
+        let calls = std::cell::RefCell::new(Vec::new());
+        let result = execute_analysis(
+            "granite-speech-4-1-2b",
+            "mlx-sortformer-4spk-v1",
+            "emotion2vec-plus-large",
+            &cancellation,
+            || {
+                calls.borrow_mut().push("asr");
+                Ok((
+                    "transcript".into(),
+                    vec![TimedSegment {
+                        start_ms: 0,
+                        end_ms: 1000,
+                        text: "transcript".into(),
+                    }],
+                ))
+            },
+            || {
+                calls.borrow_mut().push("speakers");
+                Ok(vec![SpeakerTurn {
+                    speaker_id: "speaker".into(),
+                    start_ms: 0,
+                    end_ms: 1000,
+                    confidence: None,
+                    source_model_id: "mlx-sortformer-4spk-v1".into(),
+                }])
+            },
+            || {
+                calls.borrow_mut().push("emotion");
+                Ok(emotion_fixture())
+            },
+        )
+        .unwrap();
+        assert_eq!(*calls.borrow(), vec!["asr", "speakers", "emotion"]);
+        assert_eq!(result.0, "transcript");
+        assert_eq!(result.1.len(), 1);
+        assert_eq!(result.2[0].source_model_id, "mlx-sortformer-4spk-v1");
+        assert_eq!(result.3, Some(emotion_fixture()));
+    }
+
+    #[test]
+    fn every_native_and_python_speaker_has_failure_and_cancellation_suppression() {
+        for id in crate::pyannote_runtime::model_ids()
+            .chain(crate::whisperx_runtime::model_ids())
+            .chain([speech_analysis::POLYVOICE_DIARIZATION_ID])
+        {
+            for asr in [
+                CURRENT_DICTATION_ASR_ID,
+                "granite-speech-4-1-2b",
+                "whisper-diarization",
+            ] {
+                for outcome in ["success", "failed", "cancelled"] {
+                    let token = crate::cancellation::Cancellation::default();
+                    let calls = std::cell::RefCell::new(Vec::new());
+                    let result = execute_analysis(
+                        asr,
+                        id,
+                        NO_EMOTION_ID,
+                        &token,
+                        || {
+                            calls.borrow_mut().push("asr");
+                            Ok(("transcript".into(), Vec::new()))
+                        },
+                        || {
+                            calls.borrow_mut().push("speaker");
+                            if outcome == "failed" {
+                                return Err("speaker failure".into());
+                            }
+                            if outcome == "cancelled" {
+                                token.cancel();
+                            }
+                            Ok(Vec::new())
+                        },
+                        || panic!("no emotion requested"),
+                    );
+                    assert_eq!(result.is_ok(), outcome == "success");
+                    assert_eq!(
+                        *calls.borrow(),
+                        if asr == CURRENT_DICTATION_ASR_ID {
+                            vec!["speaker"]
+                        } else {
+                            vec!["asr", "speaker"]
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn speaker_and_emotion_stages_never_reload_current_dictation_asr() {
+        let cancellation = crate::cancellation::Cancellation::default();
+        for (diarization, emotion) in [
+            ("mlx-sortformer-4spk-v2-1", NO_EMOTION_ID),
+            (speech_analysis::POLYVOICE_DIARIZATION_ID, NO_EMOTION_ID),
+            (speech_analysis::NO_DIARIZATION_ID, "emotion2vec-plus-large"),
+            ("mlx-sortformer-4spk-v1", "emotion2vec-plus-large"),
+        ] {
+            let output = execute_analysis(
+                CURRENT_DICTATION_ASR_ID,
+                diarization,
+                emotion,
+                &cancellation,
+                || panic!("speaker analysis must not reload ASR"),
+                || {
+                    assert_ne!(diarization, speech_analysis::NO_DIARIZATION_ID);
+                    Ok(Vec::new())
+                },
+                || {
+                    assert_ne!(emotion, NO_EMOTION_ID);
+                    Ok(emotion_fixture())
+                },
+            )
+            .unwrap();
+            assert!(output.0.is_empty());
+            assert_eq!(output.3.is_some(), emotion != NO_EMOTION_ID);
+        }
+        execute_analysis(
+            CURRENT_DICTATION_ASR_ID,
+            speech_analysis::NO_DIARIZATION_ID,
+            NO_EMOTION_ID,
+            &cancellation,
+            || panic!("no analysis requested"),
+            || panic!("no analysis requested"),
+            || panic!("no analysis requested"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn analysis_failure_or_unknown_selection_never_returns_partial_success() {
+        let token = crate::cancellation::Cancellation::default();
+        for failed in ["asr", "speakers", "emotion"] {
+            let calls = std::cell::RefCell::new(Vec::new());
+            let result = execute_analysis(
+                "granite-speech-4-1-2b",
+                "mlx-sortformer-4spk-v1",
+                "emotion2vec-plus-large",
+                &token,
+                || {
+                    calls.borrow_mut().push("asr");
+                    if failed == "asr" {
+                        Err("ASR failed".into())
+                    } else {
+                        Ok(("partial".into(), Vec::new()))
+                    }
+                },
+                || {
+                    calls.borrow_mut().push("speakers");
+                    if failed == "speakers" {
+                        Err("Diarization failed".into())
+                    } else {
+                        Ok(Vec::new())
+                    }
+                },
+                || {
+                    calls.borrow_mut().push("emotion");
+                    Err("Emotion failed".into())
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!(calls.borrow().last().copied(), Some(failed));
+        }
+        for (diarization, emotion) in [
+            ("unknown", NO_EMOTION_ID),
+            ("diarizen-wavlm-large-s80-md", NO_EMOTION_ID),
+            (speech_analysis::NO_DIARIZATION_ID, "unknown"),
+        ] {
+            assert!(execute_analysis(
+                CURRENT_DICTATION_ASR_ID,
+                diarization,
+                emotion,
+                &token,
+                || panic!("unknown selection must not load a model"),
+                || unreachable!(),
+                || unreachable!()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn cancellation_before_between_and_after_stages_never_publishes_output() {
+        for stop in ["before", "asr", "speakers", "emotion"] {
+            let token = crate::cancellation::Cancellation::default();
+            if stop == "before" {
+                token.cancel();
+            }
+            let calls = std::cell::RefCell::new(Vec::new());
+            let result = execute_analysis(
+                "cohere-transcribe-03-2026",
+                "mlx-sortformer-4spk-v1",
+                "emotion2vec-plus-large",
+                &token,
+                || {
+                    calls.borrow_mut().push("asr");
+                    if stop == "asr" {
+                        token.cancel();
+                    }
+                    Ok(("partial".into(), Vec::new()))
+                },
+                || {
+                    calls.borrow_mut().push("speakers");
+                    if stop == "speakers" {
+                        token.cancel();
+                    }
+                    Ok(Vec::new())
+                },
+                || {
+                    calls.borrow_mut().push("emotion");
+                    token.cancel();
+                    Ok(emotion_fixture())
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!(
+                calls.borrow().last().copied(),
+                if stop == "before" { None } else { Some(stop) }
+            );
+        }
+    }
 
     fn labeled(speaker: &str, start_ms: u64, end_ms: u64, text: &str) -> SpeakerLabeledSegment {
         SpeakerLabeledSegment {
@@ -2243,57 +2174,10 @@ mod tests {
     }
 
     #[test]
-    fn speech_analysis_python_runtime_prefers_mlx_for_mlx_asr_with_polyvoice() {
-        assert_eq!(
-            speech_analysis_python_runtime(
-                "mlx-mega-asr",
-                "onnx-polyvoice-diarization",
-                NO_EMOTION_ID,
-            ),
-            SpeechAnalysisPythonRuntime::MlxAudio,
-        );
-    }
-
-    #[test]
     fn whole_file_segment_returns_empty_for_blank_text() {
         let audio = vec![0.0_f32; 16_000];
         assert!(whole_file_segment(&audio, "   \n\t  ").is_empty());
         assert!(whole_file_segment(&audio, "").is_empty());
-    }
-
-    #[test]
-    fn speech_analysis_sidecar_output_accepts_clean_json() {
-        let payload = parse_speech_analysis_sidecar_output(
-            br#"{"ok":true,"text":"hello","segments":[{"start_ms":0,"end_ms":1000,"text":"hello"}]}"#,
-        )
-        .expect("clean JSON should parse");
-
-        assert!(payload.ok);
-        assert_eq!(payload.text.as_deref(), Some("hello"));
-        assert_eq!(payload.segments.unwrap().len(), 1);
-    }
-
-    #[test]
-    fn speech_analysis_sidecar_output_uses_last_json_line_after_stdout_noise() {
-        let payload = parse_speech_analysis_sidecar_output(
-            br#"native library banner
-download progress: 100%
-{"ok":true,"text":"final transcript","segments":[],"speaker_turns":[]}
-"#,
-        )
-        .expect("last JSON line should parse");
-
-        assert!(payload.ok);
-        assert_eq!(payload.text.as_deref(), Some("final transcript"));
-        assert!(payload.speaker_turns.unwrap().is_empty());
-    }
-
-    #[test]
-    fn speech_analysis_sidecar_output_rejects_noise_without_json() {
-        let error = parse_speech_analysis_sidecar_output(b"native library banner only")
-            .expect_err("stdout without JSON should fail");
-
-        assert!(error.contains("Invalid speech-analysis sidecar JSON"));
     }
 
     #[test]
@@ -2418,4 +2302,72 @@ download progress: 100%
         assert_eq!(labeled[0].speaker_id, "HIGH");
         assert_eq!(labeled[0].confidence, Some(0.95));
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_model_load_status(
+    transcription_manager: State<'_, Arc<TranscriptionManager>>,
+) -> Result<ModelLoadStatus, String> {
+    let (is_loaded, current_model) = transcription_manager.model_snapshot();
+    Ok(ModelLoadStatus {
+        is_loaded,
+        current_model,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn unload_model_manually(
+    app: AppHandle,
+    transcription_manager: State<'_, Arc<TranscriptionManager>>,
+) -> Result<(), String> {
+    let mut managers = Vec::new();
+    if let Some(file_engine) = app.try_state::<crate::managers::BackgroundTranscription>() {
+        managers.push(file_engine.0.clone());
+    }
+    managers.push(transcription_manager.inner().clone());
+    // Each independent engine owns its drain. A long file must not delay
+    // unloading an idle dictation cache (or the reverse).
+    let outcomes = futures_util::future::join_all(managers.into_iter().map(|manager| {
+        crate::managers::mutate_transcription_model(
+            manager,
+            crate::managers::TranscriptionModelMutation::Unload,
+            None,
+        )
+    }))
+    .await;
+    let errors: Vec<_> = outcomes
+        .into_iter()
+        .filter_map(|outcome| outcome.err().map(|error| error.to_string()))
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Failed to unload transcription resources: {}",
+            errors.join("; ")
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_watch_folder_enabled(
+    app: AppHandle,
+    watch_manager: State<'_, Arc<WatchFolderManager>>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    crate::settings::try_update(&app, |settings| {
+        let folder = settings
+            .watch_folders
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| format!("watch folder {} not found", id))?;
+        folder.enabled = enabled;
+        Ok::<_, String>(())
+    })?;
+    watch_manager.reload_from_settings();
+    Ok(())
 }

@@ -1,3 +1,5 @@
+import { copyTextOutput } from "../lib/textOutput";
+import { toast } from "sonner";
 import React, {
   useCallback,
   useEffect,
@@ -194,11 +196,20 @@ export const CommandMenu: React.FC<CommandMenuProps> = ({
           }
           const latest = result.data;
           const text =
-            latest.pasted_text?.trim() ||
+            latest.pinned_delivery?.text ||
+            latest.output_text?.trim() ||
             latest.post_processed_text?.trim() ||
             latest.transcription_text.trim();
           if (text) {
-            await navigator.clipboard.writeText(text);
+            try {
+              await copyTextOutput(text);
+            } catch {
+              toast.error(
+                t("common.copyFailed", {
+                  defaultValue: "Could not copy the text. Please try again.",
+                }),
+              );
+            }
           }
         },
       },

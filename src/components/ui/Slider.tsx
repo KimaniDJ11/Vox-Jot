@@ -151,6 +151,7 @@ export const Slider: React.FC<SliderProps> = ({
           ) : null}
           <input
             type="range"
+            aria-label={label}
             min={min}
             max={max}
             step={step}
@@ -160,7 +161,7 @@ export const Slider: React.FC<SliderProps> = ({
             onKeyUp={commit}
             onBlur={commit}
             disabled={disabled}
-            className="relative z-0 block h-11 w-full appearance-none bg-transparent cursor-pointer focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+            className={`relative z-0 block h-11 w-full appearance-none bg-transparent cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${interactiveFocusRingClass}`}
             style={trackStyle}
           />
           {showValue && (
@@ -320,6 +321,7 @@ const CompactSlider: React.FC<{
         ) : null}
         <input
           type="range"
+          aria-label={label}
           min={min}
           max={max}
           step={step}
@@ -330,7 +332,7 @@ const CompactSlider: React.FC<{
           onBlur={commit}
           onDoubleClick={canReset ? onResetToDefault : undefined}
           disabled={disabled}
-          className="relative z-0 block h-11 w-full appearance-none bg-transparent cursor-pointer focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+          className={`relative z-0 block h-11 w-full appearance-none bg-transparent cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${interactiveFocusRingClass}`}
           style={trackStyle}
         />
         {showValue && (

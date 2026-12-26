@@ -1,3 +1,6 @@
+import { useAudioPlayback } from "@/hooks/useAudioPlayback";
+import { isPlaybackCancelled } from "@/lib/audioPlayback";
+import { copyTextOutput } from "../../lib/textOutput";
 import React, {
   useCallback,
   useEffect,
@@ -17,7 +20,6 @@ import {
   FolderOpen,
   Forward,
   Loader2,
-  Music2,
   Rewind,
   Save,
   SkipBack,
@@ -125,9 +127,6 @@ type StoryAudioView = "timeline" | "player";
 
 const compactAudioSelectClassName =
   "h-9 max-w-full appearance-none rounded-full border border-[var(--border)] bg-[var(--bg)] py-1.5 pe-8 ps-3 text-[12px] font-semibold text-[var(--text)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-glow)] disabled:cursor-not-allowed disabled:opacity-50";
-
-const storyChipClassName =
-  "inline-flex max-w-full min-w-0 items-center rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold leading-4 text-[var(--muted)]";
 
 const storyMetaSeparatorClassName =
   "shrink-0 text-[color-mix(in_srgb,var(--muted),transparent_50%)]";
@@ -599,7 +598,7 @@ const StoryAudioHistoryCard: React.FC<StoryAudioHistoryCardProps> = ({
   const handleCopyScript = async () => {
     if (!hasScript) return;
     try {
-      await navigator.clipboard.writeText(item.script_text);
+      await copyTextOutput(item.script_text);
       setShowCopied(true);
       window.setTimeout(() => setShowCopied(false), 2000);
     } catch (error) {
@@ -837,9 +836,26 @@ const StoryAudioPlayerView: React.FC<{
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const animationRef = useRef<number | undefined>(undefined);
 
+  const playbackGeneration = useRef(0);
+  const {
+    acquire,
+    release,
+    play: playAudio,
+    isActive,
+  } = useAudioPlayback(() => {
+    playbackGeneration.current += 1;
+    audioRef.current?.pause();
+    setIsPlaying(false);
+    setIsLoadingAudio(false);
+  });
+
   const hasScript = Boolean(item?.script_text.trim());
 
   useEffect(() => {
+    playbackGeneration.current += 1;
+    release();
+    audioRef.current?.pause();
+    setIsLoadingAudio(false);
     setCurrentTime(0);
     setDuration(item && item.duration_ms > 0 ? item.duration_ms / 1000 : 0);
     setIsPlaying(false);
@@ -852,7 +868,13 @@ const StoryAudioPlayerView: React.FC<{
       }
       return null;
     });
-  }, [item?.id, item?.sample_rate_hz, item?.duration_ms, item?.audio_effect]);
+  }, [
+    item?.id,
+    item?.sample_rate_hz,
+    item?.duration_ms,
+    item?.audio_effect,
+    release,
+  ]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -893,40 +915,46 @@ const StoryAudioPlayerView: React.FC<{
     };
   }, [audioSrc]);
 
-  const loadAudio = useCallback(async () => {
-    if (!item) return null;
-    if (audioSrc) return audioSrc;
-    setIsLoadingAudio(true);
-    try {
-      const fileData = await readFile(item.output_path);
-      const blob = new Blob([fileData], { type: "audio/wav" });
-      const nextSrc = URL.createObjectURL(blob);
-      setAudioSrc(nextSrc);
-      return nextSrc;
-    } catch (error) {
-      console.error("Failed to load story audio:", error);
-      toast.error(t("storyAudio.errors.load"));
-      return null;
-    } finally {
-      setIsLoadingAudio(false);
-    }
-  }, [audioSrc, item]);
-
   const togglePlayback = async () => {
     const audio = audioRef.current;
     if (!audio || !item || isLoadingAudio) return;
     if (isPlaying) {
+      playbackGeneration.current += 1;
+      release();
       audio.pause();
       return;
     }
-    const src = await loadAudio();
-    if (!src) return;
-    audio.playbackRate = playbackRate;
+    const generation = ++playbackGeneration.current;
+    setIsLoadingAudio(true);
     try {
-      await audio.play();
+      const lease = await acquire();
+      if (generation !== playbackGeneration.current) return;
+      let source = audioSrc;
+      if (!source) {
+        const fileData = await readFile(item.output_path);
+        if (generation !== playbackGeneration.current) return;
+        lease.assertActive();
+        source = URL.createObjectURL(
+          new Blob([fileData], { type: "audio/wav" }),
+        );
+        setAudioSrc(source);
+      }
+      lease.assertActive();
+      if (audio.src !== source) audio.src = source;
+      audio.playbackRate = playbackRate;
+      await playAudio(audio, lease);
     } catch (error) {
-      console.error("Playback failed:", error);
-      toast.error(t("storyAudio.errors.play"));
+      if (
+        generation === playbackGeneration.current &&
+        !isPlaybackCancelled(error)
+      ) {
+        release();
+        toast.error(
+          error instanceof Error ? error.message : t("storyAudio.errors.play"),
+        );
+      }
+    } finally {
+      if (generation === playbackGeneration.current) setIsLoadingAudio(false);
     }
   };
 
@@ -1050,9 +1078,19 @@ const StoryAudioPlayerView: React.FC<{
           setDuration(event.currentTarget.duration || 0);
           event.currentTarget.playbackRate = playbackRate;
         }}
-        onAudioPlay={() => setIsPlaying(true)}
+        onAudioPlay={() => {
+          if (isActive()) setIsPlaying(true);
+          else audioRef.current?.pause();
+        }}
         onAudioPause={() => setIsPlaying(false)}
+        onAudioError={(error) => {
+          if (!isActive()) return;
+          release();
+          setIsPlaying(false);
+          toast.error(error.message || t("storyAudio.errors.play"));
+        }}
         onAudioEnded={() => {
+          release();
           setIsPlaying(false);
           setCurrentTime(duration || 0);
         }}
@@ -1092,6 +1130,7 @@ interface DockedStoryAudioPlayerProps {
   onAudioPlay: () => void;
   onAudioPause: () => void;
   onAudioEnded: () => void;
+  onAudioError: (error: MediaError) => void;
 }
 
 const DockedStoryAudioPlayer: React.FC<DockedStoryAudioPlayerProps> = ({
@@ -1123,6 +1162,7 @@ const DockedStoryAudioPlayer: React.FC<DockedStoryAudioPlayerProps> = ({
   onAudioPlay,
   onAudioPause,
   onAudioEnded,
+  onAudioError,
 }) => {
   const { t } = useTranslation();
   const hasAudio = duration > 0;
@@ -1186,6 +1226,7 @@ const DockedStoryAudioPlayer: React.FC<DockedStoryAudioPlayerProps> = ({
       onAudioPlay={onAudioPlay}
       onAudioPause={onAudioPause}
       onAudioEnded={onAudioEnded}
+      onAudioError={onAudioError}
       floatingTitle={
         isEditingTitle ? (
           <input

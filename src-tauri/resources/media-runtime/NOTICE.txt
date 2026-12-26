@@ -1,0 +1,9 @@
+FFmpeg 9.0.2, LGPL-2.1-or-later, https://ffmpeg.org
+Built without GPL/nonfree codecs; LAME 4.0 is linked statically for MP3 export.
+zlib 1.3.2 is linked statically for compressed formats and PNG cover images.
+The exact FFmpeg and LAME sources, FFmpeg publisher signature and key
+accompany this executable in source/. LAME's notice/license is COPYING.LAME.
+Build recipe: scripts/build-media-runtime.py; configure flags: manifest.json.
+Rebuild independently: python3 build-recipe.py --work <build-cache> --destination <new-bundle>
+Payload digests are verified before app packaging. macOS packaging signs
+nested code; the signed app seal owns installed-file integrity afterwards.

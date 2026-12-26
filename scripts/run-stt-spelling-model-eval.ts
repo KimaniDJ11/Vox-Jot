@@ -5,7 +5,7 @@
  * post-processing disabled so the numbers reflect raw STT behavior.
  */
 
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,10 +18,6 @@ const APP_SUPPORT = resolve(
   "Library/Application Support/com.iriedinamik.voxjot",
 );
 const STT_MODELS_DIR = resolve(APP_SUPPORT, "models/stt");
-const MLX_AUDIO_PYTHON = resolve(APP_SUPPORT, "mlx-audio-venv/bin/python");
-const MLX_AUDIO_DEFAULT_PORT = 8008;
-const MLX_AUDIO_FALLBACK_PORT = 8018;
-
 interface Config {
   models: string[];
   manifestPath: string;
@@ -511,107 +507,10 @@ function repairLocalAudioManifest(config: Config) {
   );
 }
 
-function mlxAudioBaseUrl(port: number): string {
-  return `http://127.0.0.1:${port}`;
-}
-
-async function serviceResponds(baseUrl: string): Promise<boolean> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 750);
-  try {
-    const response = await fetch(`${baseUrl}/health`, {
-      signal: controller.signal,
-    });
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function mlxAudioHealthy(baseUrl: string): Promise<boolean> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 750);
-  try {
-    const response = await fetch(`${baseUrl}/v1/models`, {
-      signal: controller.signal,
-    });
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function waitForMlxAudio(
-  baseUrl: string,
-  attempts: number,
-): Promise<boolean> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (await mlxAudioHealthy(baseUrl)) return true;
-    await new Promise((resolveSleep) => setTimeout(resolveSleep, 500));
-  }
-  return false;
-}
-
-async function ensureMlxAudioSidecar(
-  models: NativeModel[],
-): Promise<{ baseUrl?: string; stop: () => void }> {
-  if (!models.some((model) => model.runtime === "mlx")) {
-    return { stop: () => {} };
-  }
-
-  const defaultBaseUrl = mlxAudioBaseUrl(MLX_AUDIO_DEFAULT_PORT);
-  if (await mlxAudioHealthy(defaultBaseUrl)) {
-    return { baseUrl: defaultBaseUrl, stop: () => {} };
-  }
-
-  if (!existsSync(MLX_AUDIO_PYTHON)) {
-    throw new Error(
-      `MLX models are installed, but the managed mlx-audio Python runtime is missing at ${MLX_AUDIO_PYTHON}. Open Vox Jot once with the MLX backend, or install the runtime before running this benchmark.`,
-    );
-  }
-
-  const port = (await serviceResponds(defaultBaseUrl))
-    ? MLX_AUDIO_FALLBACK_PORT
-    : MLX_AUDIO_DEFAULT_PORT;
-  const baseUrl = mlxAudioBaseUrl(port);
-
-  console.log(
-    `Starting mlx-audio sidecar for STT benchmark coverage on ${baseUrl}...`,
-  );
-  const child: ChildProcess = spawn(
-    MLX_AUDIO_PYTHON,
-    ["-m", "mlx_audio.server", "--port", String(port)],
-    {
-      cwd: dirname(dirname(MLX_AUDIO_PYTHON)),
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
-      stdio: ["ignore", "ignore", "inherit"],
-    },
-  );
-
-  if (!(await waitForMlxAudio(baseUrl, 60))) {
-    child.kill();
-    throw new Error(
-      "Timed out waiting for mlx-audio sidecar to become healthy.",
-    );
-  }
-
-  return {
-    baseUrl,
-    stop: () => {
-      child.kill();
-    },
-  };
-}
-
 function runModel(
   model: NativeModel,
   config: Config,
   outputRoot: string,
-  mlxAudioBaseUrl?: string,
 ): ModelSummary {
   const modelDir = resolve(outputRoot, safeSegment(model.id));
   mkdirSync(modelDir, { recursive: true });
@@ -640,12 +539,7 @@ function runModel(
     execFileSync("cargo", args, {
       cwd: PROJECT_ROOT,
       stdio: "inherit",
-      env: {
-        ...process.env,
-        ...(model.runtime === "mlx" && mlxAudioBaseUrl
-          ? { VOX_JOT_MLX_AUDIO_BASE_URL: mlxAudioBaseUrl }
-          : {}),
-      },
+      env: process.env,
     });
   } catch (error) {
     return {
@@ -806,49 +700,44 @@ async function main() {
   const outputRoot = resolve(config.outputDir, timestamp);
   mkdirSync(outputRoot, { recursive: true });
 
-  const mlxAudioSidecar = await ensureMlxAudioSidecar(nativeModels);
-  try {
-    const summaries = nativeModels.map((model) =>
-      runModel(model, config, outputRoot, mlxAudioSidecar.baseUrl),
-    );
-    const skippedSummaries: ModelSummary[] = unsupported.map((model) => ({
-      id: model.id,
-      label: model.label,
-      engine: "runtime-backed",
-      status: "skipped",
-      reason: model.reason,
-    }));
-    const allSummaries = [...summaries, ...skippedSummaries];
-    const caseCategories = loadCaseCategories(config.casesPath);
-    const markdown = buildMarkdown(
-      config,
-      allSummaries,
-      unsupported,
-      caseCategories,
-    );
+  const summaries = nativeModels.map((model) =>
+    runModel(model, config, outputRoot),
+  );
+  const skippedSummaries: ModelSummary[] = unsupported.map((model) => ({
+    id: model.id,
+    label: model.label,
+    engine: "runtime-backed",
+    status: "skipped",
+    reason: model.reason,
+  }));
+  const allSummaries = [...summaries, ...skippedSummaries];
+  const caseCategories = loadCaseCategories(config.casesPath);
+  const markdown = buildMarkdown(
+    config,
+    allSummaries,
+    unsupported,
+    caseCategories,
+  );
 
-    writeFileSync(resolve(outputRoot, `${config.summaryName}.md`), markdown);
-    writeFileSync(
-      resolve(outputRoot, `${config.summaryName}.json`),
-      `${JSON.stringify(
-        {
-          generated_at: new Date().toISOString(),
-          manifest_path: config.manifestPath,
-          native_models: summaries,
-          skipped_models: unsupported,
-        },
-        null,
-        2,
-      )}\n`,
-    );
+  writeFileSync(resolve(outputRoot, `${config.summaryName}.md`), markdown);
+  writeFileSync(
+    resolve(outputRoot, `${config.summaryName}.json`),
+    `${JSON.stringify(
+      {
+        generated_at: new Date().toISOString(),
+        manifest_path: config.manifestPath,
+        native_models: summaries,
+        skipped_models: unsupported,
+      },
+      null,
+      2,
+    )}\n`,
+  );
 
-    console.log("");
-    console.log(markdown);
-    console.log("");
-    console.log(`Summary written to ${outputRoot}`);
-  } finally {
-    mlxAudioSidecar.stop();
-  }
+  console.log("");
+  console.log(markdown);
+  console.log("");
+  console.log(`Summary written to ${outputRoot}`);
 }
 
 main().catch((error) => {

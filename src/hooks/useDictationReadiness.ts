@@ -7,26 +7,42 @@ import {
   checkMicrophonePermission,
 } from "tauri-plugin-macos-permissions-api";
 
-import { commands } from "@/bindings";
+import { commands, type PostProcessProviderConfiguration } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
-import { isLocalBaseUrl } from "@/lib/providerPrivacy";
+import { useProviderConfiguration } from "@/hooks/useProviderConfiguration";
 
-const APPLE_INTELLIGENCE_PROVIDER_ID = "apple_intelligence";
-
-export function postProcessProviderNeedsCredentials(
-  providerId: string,
-  providers:
-    | Array<{
-        id: string;
-        base_url: string;
-      }>
-    | null
-    | undefined,
-): boolean {
-  const provider = providers?.find((candidate) => candidate.id === providerId);
-  if (!provider) return false;
-  if (provider.id === APPLE_INTELLIGENCE_PROVIDER_ID) return false;
-  return !isLocalBaseUrl(provider.base_url);
+/** Render native configuration results; never infer credential or runtime policy. */
+export function postProcessingGate(
+  configuration: PostProcessProviderConfiguration | undefined,
+  loading: boolean,
+  error: string | null,
+): Pick<DictationReadinessGate, "detail" | "state"> {
+  if (loading)
+    return { state: "warning", detail: "Checking provider configuration…" };
+  if (error || !configuration)
+    return {
+      state: "warning",
+      detail: error || "Provider status unavailable. Retry provider status.",
+    };
+  const issues = [
+    ...new Set([
+      ...configuration.readiness.issues,
+      ...configuration.listing_issues,
+    ]),
+  ];
+  if (issues.length) return { state: "warning", detail: issues.join(" ") };
+  if (configuration.readiness.state === "ready")
+    return { state: "ready", detail: "System model available." };
+  if (configuration.readiness.state === "installed")
+    return {
+      state: "warning",
+      detail:
+        "Configured. Provider availability is checked when a request runs.",
+    };
+  return {
+    state: "warning",
+    detail: "Provider is not ready. Check Models & AI settings.",
+  };
 }
 
 export type DictationReadinessGateId =
@@ -52,6 +68,8 @@ export interface DictationReadiness {
   blockingReason?: string;
   gates: DictationReadinessGate[];
   updatedAt: number;
+  providerStatusError: string | null;
+  retryProviderStatus: () => Promise<void>;
 }
 
 type PermissionSnapshot = {
@@ -63,6 +81,7 @@ type PermissionSnapshot = {
 export function useDictationReadiness(): DictationReadiness {
   const { t } = useTranslation();
   const { settings, audioDevices } = useSettings();
+  const providerStatus = useProviderConfiguration();
   const [permissions, setPermissions] = useState<PermissionSnapshot>({
     microphone: null,
     accessibility: null,
@@ -132,14 +151,14 @@ export function useDictationReadiness(): DictationReadiness {
     const postProcessingEnabled = settings?.post_process_enabled ?? false;
     const cleanupLevel = settings?.post_process_cleanup_level ?? "light";
     const postProvider = settings?.post_process_provider_id ?? "";
-    const postNeedsCredentials = postProcessProviderNeedsCredentials(
-      postProvider,
-      settings?.post_process_providers,
+    const postConfiguration = providerStatus.configurations?.find(
+      (row) => row.provider_id === postProvider,
     );
-    const postKeyReady =
-      !postProvider ||
-      !postNeedsCredentials ||
-      (settings?.post_process_api_key_status?.[postProvider] ?? false);
+    const postGate = postProcessingGate(
+      postConfiguration,
+      providerStatus.loading,
+      providerStatus.error,
+    );
     const screenContextEnabled = settings?.screen_context_enabled ?? true;
 
     const gates: DictationReadinessGate[] = [
@@ -214,18 +233,12 @@ export function useDictationReadiness(): DictationReadiness {
       {
         id: "post_processing",
         label: t("appSections.readiness.gates.postProcessing.label"),
-        detail:
-          postProcessingEnabled && cleanupLevel !== "raw"
-            ? postKeyReady
-              ? t("appSections.readiness.gates.postProcessing.ready")
-              : t(
-                  "appSections.readiness.gates.postProcessing.missingCredentials",
-                )
-            : t("appSections.readiness.gates.postProcessing.off"),
-        state:
-          postProcessingEnabled && cleanupLevel !== "raw" && !postKeyReady
-            ? "warning"
-            : "ready",
+        ...(postProcessingEnabled && cleanupLevel !== "raw"
+          ? postGate
+          : {
+              detail: t("appSections.readiness.gates.postProcessing.off"),
+              state: "ready" as const,
+            }),
       },
       {
         id: "screen_context",
@@ -245,6 +258,19 @@ export function useDictationReadiness(): DictationReadiness {
       blockingReason: blockingGate?.detail,
       gates,
       updatedAt: checkedAt,
+      providerStatusError: providerStatus.error,
+      retryProviderStatus: providerStatus.refresh,
     };
-  }, [audioDevices.length, checkedAt, loadedModel, permissions, settings, t]);
+  }, [
+    audioDevices.length,
+    checkedAt,
+    loadedModel,
+    permissions,
+    settings,
+    t,
+    providerStatus.configurations,
+    providerStatus.loading,
+    providerStatus.error,
+    providerStatus.refresh,
+  ]);
 }

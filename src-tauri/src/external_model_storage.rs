@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::settings::{get_settings, write_settings};
+use crate::settings::get_settings;
 
 pub const STATUS_EVENT: &str = "external-model-storage-changed";
 pub const DISCONNECT_TOAST_EVENT: &str = "external-model-storage-disconnected";
@@ -67,6 +67,7 @@ struct CachedRoot {
 
 static CACHE: OnceLock<Mutex<CachedRoot>> = OnceLock::new();
 static CONNECTED: AtomicBool = AtomicBool::new(false);
+static ROUTING_REVISION: AtomicU64 = AtomicU64::new(0);
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn cache() -> &'static Mutex<CachedRoot> {
@@ -82,7 +83,20 @@ fn snapshot() -> CachedRoot {
 
 fn store_snapshot(next: CachedRoot) {
     CONNECTED.store(next.status.connected, Ordering::Relaxed);
-    *cache().lock().unwrap_or_else(|poison| poison.into_inner()) = next;
+    let mut current = cache().lock().unwrap_or_else(|poison| poison.into_inner());
+    let routing_changed = current.local_root != next.local_root
+        || current.external_root != next.external_root
+        || current.status.connected != next.status.connected;
+    *current = next;
+    if routing_changed {
+        ROUTING_REVISION.fetch_add(1, Ordering::Release);
+    }
+}
+
+/// In-memory storage routing identity. File-count refreshes do not invalidate
+/// prepared metadata; changing/disconnecting a root does. No lock or disk I/O.
+pub(crate) fn routing_revision() -> u64 {
+    ROUTING_REVISION.load(Ordering::Acquire)
 }
 
 /// Cached connected flag. Never performs disk I/O.
@@ -610,43 +624,6 @@ fn watcher_needs_refresh() -> bool {
     snap.status.auto_detect || snap.status.configured_path.is_some()
 }
 
-pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<ExternalModelStorageStatus, String> {
-    let mut settings = get_settings(app);
-    settings.external_model_storage_enabled = enabled;
-    write_settings(app, settings);
-    Ok(refresh_and_notify(app))
-}
-
-pub fn set_auto_detect(
-    app: &AppHandle,
-    auto_detect: bool,
-) -> Result<ExternalModelStorageStatus, String> {
-    let mut settings = get_settings(app);
-    settings.external_model_storage_auto_detect = auto_detect;
-    write_settings(app, settings);
-    Ok(refresh_and_notify(app))
-}
-
-pub fn set_path(
-    app: &AppHandle,
-    path: Option<String>,
-) -> Result<ExternalModelStorageStatus, String> {
-    let mut settings = get_settings(app);
-    settings.external_model_storage_path = path.and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    });
-    if settings.external_model_storage_path.is_some() {
-        settings.external_model_storage_enabled = true;
-    }
-    write_settings(app, settings);
-    Ok(refresh_and_notify(app))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -715,6 +692,22 @@ mod tests {
             .unwrap();
         fs::create_dir_all(temp.path().join("tts").join("store")).unwrap();
         assert_eq!(count_model_artifacts(temp.path()), 2);
+    }
+
+    #[test]
+    fn counts_managed_whisper_payloads_and_excludes_private_preparation() {
+        let root = tempfile::tempdir().unwrap();
+        let stt = root.path().join("stt");
+        let model = crate::managers::model::ModelManager::catalog()
+            .remove("tiny")
+            .unwrap();
+        let target = crate::managers::model::installation::target(&stt, &model).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(&model.filename), b"weights").unwrap();
+        let staged = target.parent().unwrap().join(".vox-jot-preparing");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("partial.bin"), b"partial").unwrap();
+        assert_eq!(count_model_artifacts(root.path()), 1);
     }
 
     #[test]

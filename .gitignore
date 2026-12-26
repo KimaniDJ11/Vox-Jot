@@ -12,6 +12,7 @@ package-lock.json
 node_modules
 dist
 dist-ssr
+*.tsbuildinfo
 *.local
 *.local.*
 
@@ -89,6 +90,8 @@ scratch/
 # Model weights (stored on HuggingFace, not in git)
 *.safetensors
 *.tar.gz
+!/src-tauri/resources/media-runtime/source/*.tar.gz
+!/src-tauri/resources/media-runtime/*/ffmpeg.exe
 *.onnx
 !src-tauri/resources/models/silero_vad_v4.onnx
 !src-tauri/resources/tts-runtime/

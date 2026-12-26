@@ -1,0 +1,1108 @@
+{
+  "core_version": "2026.10.12.1",
+  "installation_receipt": ".vox-jot-install.json",
+  "models": [
+    {
+      "default_voice": "default",
+      "description": "Flexible local voice cloning and multilingual speech generation.",
+      "engine_family": "openvoice",
+      "label": "OpenVoice",
+      "layout": {
+        "checkpoint_dirs": [
+          "checkpoints_v2",
+          "checkpoints",
+          "OpenVoice/checkpoints_v2",
+          "OpenVoice/checkpoints",
+          "openvoice/checkpoints_v2",
+          "openvoice/checkpoints"
+        ],
+        "conversion_files": [],
+        "payload_dirs": ["", "OpenVoice", "openvoice"],
+        "required_dirs": ["base_speakers/ses"],
+        "required_files": ["converter/config.json", "converter/checkpoint.pth"]
+      },
+      "license_label": "MIT",
+      "model_dirs": [
+        "OpenVoice/OpenVoice",
+        "openvoice/openvoice",
+        "OpenVoice",
+        "openvoice"
+      ],
+      "model_id": "openvoice",
+      "provider_id": "openvoice",
+      "style_controls": [
+        {
+          "default": 1.0,
+          "description": "Speeds OpenVoice up or down for a tighter delivery fit.",
+          "group": "tempo",
+          "id": "tempo_rate",
+          "kind": "slider",
+          "label": "Tempo",
+          "max": 2.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": "x"
+        },
+        {
+          "default": 0.2,
+          "description": "Balances deterministic and stochastic duration prediction.",
+          "group": "style",
+          "id": "sdp_ratio",
+          "kind": "slider",
+          "label": "SDP Ratio",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.6,
+          "description": "Controls base voice acoustic variation before tone conversion.",
+          "group": "sampler",
+          "id": "noise_scale",
+          "kind": "slider",
+          "label": "Noise Scale",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.8,
+          "description": "Controls stochastic duration variation in the base voice.",
+          "group": "sampler",
+          "id": "noise_scale_w",
+          "kind": "slider",
+          "label": "Duration Noise",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.3,
+          "description": "Adjusts tone-color conversion strength for cloned voices.",
+          "group": "style",
+          "id": "tau",
+          "kind": "slider",
+          "label": "Tone Blend",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        }
+      ],
+      "supported_languages": ["en", "es", "fr", "zh", "ja", "ko"],
+      "supports_inline_tags": false,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": true,
+      "supports_voice_conversion": true
+    },
+    {
+      "default_voice": null,
+      "description": "Expressive local neural voice model with conditioning controls.",
+      "engine_family": "chatterbox",
+      "label": "Chatterbox",
+      "layout": {
+        "checkpoint_dirs": [
+          "checkpoints/base",
+          "checkpoints/turbo",
+          "checkpoints/multilingual",
+          "chatterbox",
+          "chatterbox-turbo",
+          "chatterbox-multilingual",
+          ""
+        ],
+        "conversion_files": ["s3gen.safetensors", "conds.pt"],
+        "payload_dirs": ["", "chatterbox"],
+        "required_dirs": [],
+        "required_files": [
+          "t3_cfg.safetensors",
+          "s3gen.safetensors",
+          "conds.pt"
+        ]
+      },
+      "license_label": "Apache-2.0",
+      "model_dirs": ["chatterbox", "Chatterbox"],
+      "model_id": "chatterbox",
+      "provider_id": "chatterbox",
+      "style_controls": [
+        {
+          "default": 0.5,
+          "description": "Controls how strongly Chatterbox follows its conditioning signal.",
+          "group": "guidance",
+          "id": "guidance",
+          "kind": "slider",
+          "label": "Guidance",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.8,
+          "description": "Controls sampling variation during audio generation.",
+          "group": "sampler",
+          "id": "randomness",
+          "kind": "slider",
+          "label": "Temperature",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.5,
+          "description": "Pushes Chatterbox toward a more pronounced style.",
+          "group": "style",
+          "id": "exaggeration",
+          "kind": "slider",
+          "label": "Exaggeration",
+          "max": 2.0,
+          "min": 0.25,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 1.2,
+          "description": "Discourages repeated words or token loops in longer reads.",
+          "group": "guidance",
+          "id": "repetition_penalty",
+          "kind": "slider",
+          "label": "Repetition Penalty",
+          "max": 3.0,
+          "min": 1.0,
+          "options": [],
+          "step": 0.1,
+          "unit": null
+        },
+        {
+          "default": 0.95,
+          "description": "Keeps sampling inside the most likely token mass.",
+          "group": "sampler",
+          "id": "top_p",
+          "kind": "slider",
+          "label": "Top P",
+          "max": 1.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.05,
+          "description": "Filters very unlikely audio tokens while keeping expressive options open.",
+          "group": "sampler",
+          "id": "min_p",
+          "kind": "slider",
+          "label": "Min P",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.01,
+          "unit": null
+        }
+      ],
+      "supported_languages": ["en"],
+      "supports_inline_tags": false,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": false,
+      "supports_voice_conversion": true
+    },
+    {
+      "default_voice": null,
+      "description": "Lower-latency Chatterbox voice cloning with native paralinguistic tags.",
+      "engine_family": "chatterbox",
+      "label": "Chatterbox Turbo",
+      "layout": {
+        "checkpoint_dirs": [
+          "checkpoints/turbo",
+          "checkpoints/base",
+          "checkpoints/multilingual",
+          "chatterbox-turbo",
+          "chatterbox-multilingual",
+          "chatterbox",
+          ""
+        ],
+        "conversion_files": ["s3gen.safetensors", "conds.pt"],
+        "payload_dirs": ["", "chatterbox-turbo"],
+        "required_dirs": [],
+        "required_files": [
+          "t3_turbo_v1.safetensors",
+          "s3gen_meanflow.safetensors",
+          "conds.pt"
+        ]
+      },
+      "license_label": "MIT",
+      "model_dirs": [
+        "chatterbox-turbo/chatterbox-turbo",
+        "chatterbox-turbo",
+        "Chatterbox-Turbo"
+      ],
+      "model_id": "chatterbox-turbo",
+      "provider_id": "chatterbox",
+      "style_controls": [
+        {
+          "default": 0.8,
+          "description": "Controls sampling variation during audio generation.",
+          "group": "sampler",
+          "id": "randomness",
+          "kind": "slider",
+          "label": "Temperature",
+          "max": 1.0,
+          "min": 0.1,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 1.2,
+          "description": "Discourages repeated words or token loops in longer reads.",
+          "group": "guidance",
+          "id": "repetition_penalty",
+          "kind": "slider",
+          "label": "Repetition Penalty",
+          "max": 3.0,
+          "min": 1.0,
+          "options": [],
+          "step": 0.1,
+          "unit": null
+        },
+        {
+          "default": 0.95,
+          "description": "Keeps sampling inside the most likely token mass.",
+          "group": "sampler",
+          "id": "top_p",
+          "kind": "slider",
+          "label": "Top P",
+          "max": 1.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 1000.0,
+          "description": "Caps how many candidate speech tokens can be sampled.",
+          "group": "sampler",
+          "id": "top_k",
+          "kind": "slider",
+          "label": "Top K",
+          "max": 1000.0,
+          "min": 1.0,
+          "options": [],
+          "step": 1.0,
+          "unit": null
+        }
+      ],
+      "supported_languages": ["en"],
+      "supports_inline_tags": true,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": true,
+      "supports_voice_conversion": true
+    },
+    {
+      "default_voice": null,
+      "description": "Zero-shot multilingual Chatterbox TTS with 23 language tags.",
+      "engine_family": "chatterbox",
+      "label": "Chatterbox Multilingual",
+      "layout": {
+        "checkpoint_dirs": [
+          "checkpoints/multilingual",
+          "checkpoints/base",
+          "checkpoints/turbo",
+          "chatterbox-multilingual",
+          "chatterbox",
+          "chatterbox-turbo",
+          ""
+        ],
+        "conversion_files": ["s3gen.safetensors", "conds.pt"],
+        "payload_dirs": ["", "chatterbox", "chatterbox-multilingual"],
+        "required_dirs": [],
+        "required_files": [
+          "t3_mtl23ls_v2.safetensors",
+          "s3gen.safetensors",
+          "conds.pt",
+          "grapheme_mtl_merged_expanded_v1.json"
+        ]
+      },
+      "license_label": "MIT",
+      "model_dirs": [
+        "chatterbox-multilingual/chatterbox",
+        "chatterbox-multilingual",
+        "chatterbox",
+        "Chatterbox"
+      ],
+      "model_id": "chatterbox-multilingual",
+      "provider_id": "chatterbox",
+      "style_controls": [
+        {
+          "default": 0.5,
+          "description": "Controls how strongly Chatterbox follows its conditioning signal.",
+          "group": "guidance",
+          "id": "guidance",
+          "kind": "slider",
+          "label": "Guidance",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.8,
+          "description": "Controls sampling variation during audio generation.",
+          "group": "sampler",
+          "id": "randomness",
+          "kind": "slider",
+          "label": "Temperature",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.5,
+          "description": "Pushes Chatterbox toward a more pronounced style.",
+          "group": "style",
+          "id": "exaggeration",
+          "kind": "slider",
+          "label": "Exaggeration",
+          "max": 2.0,
+          "min": 0.25,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 2.0,
+          "description": "Discourages repeated words or token loops in longer reads.",
+          "group": "guidance",
+          "id": "repetition_penalty",
+          "kind": "slider",
+          "label": "Repetition Penalty",
+          "max": 3.0,
+          "min": 1.0,
+          "options": [],
+          "step": 0.1,
+          "unit": null
+        },
+        {
+          "default": 1.0,
+          "description": "Keeps sampling inside the most likely token mass.",
+          "group": "sampler",
+          "id": "top_p",
+          "kind": "slider",
+          "label": "Top P",
+          "max": 1.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 0.05,
+          "description": "Filters very unlikely audio tokens while keeping expressive options open.",
+          "group": "sampler",
+          "id": "min_p",
+          "kind": "slider",
+          "label": "Min P",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.01,
+          "unit": null
+        }
+      ],
+      "supported_languages": [
+        "ar",
+        "da",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fi",
+        "fr",
+        "he",
+        "hi",
+        "it",
+        "ja",
+        "ko",
+        "ms",
+        "nl",
+        "no",
+        "pl",
+        "pt",
+        "ru",
+        "sv",
+        "sw",
+        "tr",
+        "zh"
+      ],
+      "supports_inline_tags": false,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": true,
+      "supports_voice_conversion": true
+    },
+    {
+      "default_voice": "af_heart",
+      "description": "Fast local speech model tuned for lightweight high-quality playback.",
+      "engine_family": "kokoro",
+      "label": "Kokoro 82M",
+      "layout": {
+        "checkpoint_dirs": ["checkpoints", ""],
+        "conversion_files": [],
+        "payload_dirs": ["", "kokoro"],
+        "required_dirs": [],
+        "required_files": [
+          "config.json",
+          "kokoro-v1_0.pth",
+          "voices/af_heart.pt"
+        ]
+      },
+      "license_label": "Apache-2.0",
+      "model_dirs": ["Kokoro/kokoro", "kokoro/kokoro", "Kokoro", "kokoro"],
+      "model_id": "kokoro-82m-v1.0",
+      "provider_id": "kokoro",
+      "style_controls": [
+        {
+          "default": 1.0,
+          "description": "Adjusts Kokoro delivery speed for this preset.",
+          "group": "tempo",
+          "id": "tempo_rate",
+          "kind": "slider",
+          "label": "Tempo",
+          "max": 2.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": "x"
+        }
+      ],
+      "supported_languages": ["en", "es", "fr", "hi", "it", "pt", "ja", "zh"],
+      "supports_inline_tags": false,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": false,
+      "supports_voice_conversion": false
+    },
+    {
+      "default_voice": null,
+      "description": "Coqui XTTS multilingual local synthesis with voice cloning.",
+      "engine_family": "xtts",
+      "label": "XTTS v2",
+      "layout": {
+        "checkpoint_dirs": ["checkpoints/xtts-v2", "XTTS-v2", "xtts-v2", ""],
+        "conversion_files": [],
+        "payload_dirs": ["", "XTTS-v2", "xtts-v2"],
+        "required_dirs": [],
+        "required_files": ["config.json", "model.pth", "vocab.json"]
+      },
+      "license_label": "Coqui Public Model License",
+      "model_dirs": ["Coqui/XTTS", "coqui-tts", "XTTS"],
+      "model_id": "xtts-v2",
+      "provider_id": "xtts",
+      "style_controls": [
+        {
+          "default": 1.0,
+          "description": "Adjusts XTTS delivery speed.",
+          "group": "tempo",
+          "id": "tempo_rate",
+          "kind": "slider",
+          "label": "Tempo",
+          "max": 2.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": "x"
+        },
+        {
+          "default": 0.65,
+          "description": "Controls sampling variation during audio generation.",
+          "group": "sampler",
+          "id": "randomness",
+          "kind": "slider",
+          "label": "Temperature",
+          "max": 1.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 2.0,
+          "description": "Discourages repeated words or token loops in longer reads.",
+          "group": "guidance",
+          "id": "repetition_penalty",
+          "kind": "slider",
+          "label": "Repetition Penalty",
+          "max": 3.0,
+          "min": 1.0,
+          "options": [],
+          "step": 0.1,
+          "unit": null
+        },
+        {
+          "default": 0.8,
+          "description": "Keeps sampling inside the most likely token mass.",
+          "group": "sampler",
+          "id": "top_p",
+          "kind": "slider",
+          "label": "Top P",
+          "max": 1.0,
+          "min": 0.5,
+          "options": [],
+          "step": 0.05,
+          "unit": null
+        },
+        {
+          "default": 50.0,
+          "description": "Caps how many candidate audio tokens can be sampled.",
+          "group": "sampler",
+          "id": "top_k",
+          "kind": "slider",
+          "label": "Top K",
+          "max": 100.0,
+          "min": 1.0,
+          "options": [],
+          "step": 1.0,
+          "unit": null
+        }
+      ],
+      "supported_languages": [
+        "en",
+        "es",
+        "fr",
+        "de",
+        "it",
+        "pt",
+        "pl",
+        "tr",
+        "ru",
+        "nl",
+        "cs",
+        "ar",
+        "zh-cn",
+        "hu",
+        "ko",
+        "ja",
+        "hi"
+      ],
+      "supports_inline_tags": false,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": true,
+      "supports_voice_conversion": false
+    },
+    {
+      "default_voice": "M1",
+      "description": "Ultra-fast multilingual ONNX TTS with fixed voice styles and inline expression tags.",
+      "engine_family": "supertonic",
+      "label": "Supertonic 3",
+      "layout": {
+        "checkpoint_dirs": [""],
+        "conversion_files": [],
+        "payload_dirs": ["", "supertonic-3"],
+        "required_dirs": [],
+        "required_files": [
+          "config.json",
+          "onnx/duration_predictor.onnx",
+          "onnx/text_encoder.onnx",
+          "onnx/tts.json",
+          "onnx/unicode_indexer.json",
+          "onnx/vector_estimator.onnx",
+          "onnx/vocoder.onnx",
+          "voice_styles/M1.json",
+          "voice_styles/F1.json"
+        ]
+      },
+      "license_label": "OpenRAIL-M",
+      "model_dirs": ["supertonic-3", "Supertone/supertonic-3"],
+      "model_id": "supertonic-3",
+      "provider_id": "supertonic",
+      "style_controls": [
+        {
+          "default": 1.05,
+          "description": "Adjusts Supertonic speech speed.",
+          "group": "tempo",
+          "id": "tempo_rate",
+          "kind": "slider",
+          "label": "Tempo",
+          "max": 2.0,
+          "min": 0.7,
+          "options": [],
+          "step": 0.05,
+          "unit": "x"
+        },
+        {
+          "default": 5.0,
+          "description": "Sets Supertonic denoising steps; higher can improve quality at the cost of latency.",
+          "group": "sampler",
+          "id": "quality_steps",
+          "kind": "slider",
+          "label": "Quality Steps",
+          "max": 12.0,
+          "min": 1.0,
+          "options": [],
+          "step": 1.0,
+          "unit": null
+        }
+      ],
+      "supported_languages": [
+        "en",
+        "ko",
+        "ja",
+        "ar",
+        "bg",
+        "cs",
+        "da",
+        "de",
+        "el",
+        "es",
+        "et",
+        "fi",
+        "fr",
+        "hi",
+        "hr",
+        "hu",
+        "id",
+        "it",
+        "lt",
+        "lv",
+        "nl",
+        "pl",
+        "pt",
+        "ro",
+        "ru",
+        "sk",
+        "sl",
+        "sv",
+        "tr",
+        "uk",
+        "vi"
+      ],
+      "supports_inline_tags": true,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": false,
+      "supports_voice_conversion": false
+    },
+    {
+      "default_voice": "en-Carter_man",
+      "description": "Experimental local speech with preset voices. Enable Labs to use.",
+      "engine_family": "vibevoice",
+      "label": "VibeVoice Realtime 0.5B",
+      "layout": {
+        "checkpoint_dirs": [""],
+        "conversion_files": [],
+        "payload_dirs": [""],
+        "required_dirs": [],
+        "required_files": [
+          "config.json",
+          "model.safetensors",
+          "preprocessor_config.json",
+          "qwen-tokenizer/merges.txt",
+          "qwen-tokenizer/tokenizer.json",
+          "qwen-tokenizer/tokenizer_config.json",
+          "qwen-tokenizer/vocab.json",
+          "qwen-tokenizer/LICENSE",
+          "voices/de-Spk0_man.pt",
+          "voices/de-Spk1_woman.pt",
+          "voices/en-Carter_man.pt",
+          "voices/en-Davis_man.pt",
+          "voices/en-Emma_woman.pt",
+          "voices/en-Frank_man.pt",
+          "voices/en-Grace_woman.pt",
+          "voices/en-Mike_man.pt",
+          "voices/fr-Spk0_man.pt",
+          "voices/fr-Spk1_woman.pt",
+          "voices/in-Samuel_man.pt",
+          "voices/it-Spk0_woman.pt",
+          "voices/it-Spk1_man.pt",
+          "voices/jp-Spk0_man.pt",
+          "voices/jp-Spk1_woman.pt",
+          "voices/kr-Spk0_woman.pt",
+          "voices/kr-Spk1_man.pt",
+          "voices/nl-Spk0_man.pt",
+          "voices/nl-Spk1_woman.pt",
+          "voices/pl-Spk0_man.pt",
+          "voices/pl-Spk1_woman.pt",
+          "voices/pt-Spk0_woman.pt",
+          "voices/pt-Spk1_man.pt",
+          "voices/sp-Spk0_woman.pt",
+          "voices/sp-Spk1_man.pt"
+        ]
+      },
+      "license_label": "MIT",
+      "model_dirs": ["vibevoice"],
+      "model_id": "vibevoice-realtime-0-5b",
+      "provider_id": "vibevoice",
+      "style_controls": [
+        {
+          "default": 1.3,
+          "description": "Controls VibeVoice classifier-free guidance strength.",
+          "group": "guidance",
+          "id": "cfg_weight",
+          "kind": "slider",
+          "label": "Guidance",
+          "max": 5.0,
+          "min": 0.0,
+          "options": [],
+          "step": 0.1,
+          "unit": null
+        }
+      ],
+      "supported_languages": ["en"],
+      "supports_inline_tags": false,
+      "supports_instruction_prompt": false,
+      "supports_voice_cloning": false,
+      "supports_voice_conversion": false
+    }
+  ],
+  "protocol": {
+    "adapter": "vox-jot-managed-speech",
+    "adapter_version": "2026.10.25.2",
+    "capabilities": [
+      "catalog",
+      "voices",
+      "prepare",
+      "synthesize",
+      "voice-conversion",
+      "model-manifest-v1",
+      "generation-leases-v1",
+      "cancellable-preparation-v1",
+      "prepared-jobs-v1",
+      "owned-inventory-v1",
+      "worker-resources-v1",
+      "atomic-provider-environments-v1",
+      "bounded-worker-idle-v1"
+    ],
+    "protocol_version": 1
+  },
+  "resource_profiles": {
+    "vibevoice": {
+      "default_voice": "en-Carter_man",
+      "model_files": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ],
+      "model_repo": "IrieDinamik/microsoft-VibeVoice-Realtime-0.5B",
+      "platforms": ["macos-aarch64", "linux-x64", "windows-x64"],
+      "requirements": [
+        "torch==2.11.0",
+        "transformers==4.51.3",
+        "accelerate==1.13.0",
+        "diffusers==0.37.1",
+        "librosa==0.11.0",
+        "numpy==2.4.4",
+        "scipy==1.17.1",
+        "soundfile==0.13.1",
+        "safetensors==0.7.0",
+        "huggingface-hub==0.36.2",
+        "ml-collections==1.1.0",
+        "absl-py==2.4.0"
+      ],
+      "schema_version": 1,
+      "source": {
+        "bytes": 126571984,
+        "revision": "e73d1e17c3754f046352014856a922f8208fb5d3",
+        "sha256": "99f20989e75b5de2e55f633161e362a679c2535a9673c5b88acbe90faf3ea0c6",
+        "url": "https://codeload.github.com/microsoft/VibeVoice/zip/e73d1e17c3754f046352014856a922f8208fb5d3"
+      },
+      "tokenizer_files": [
+        "merges.txt",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vocab.json",
+        "LICENSE"
+      ],
+      "tokenizer_repo": "Qwen/Qwen2.5-0.5B",
+      "version": "2026.10.23.1",
+      "voices": [
+        {
+          "bytes": 7039666,
+          "git_blob_sha1": "740731426768eb1902ede9276c9e1f33fb8bd37f",
+          "id": "de-Spk0_man",
+          "label": "DE · Spk0 man",
+          "locale": null,
+          "relative": "voices/de-Spk0_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/de-Spk0_man.pt"
+        },
+        {
+          "bytes": 5290778,
+          "git_blob_sha1": "c67e669e718639e1d7e451330e3122eb8a0ac071",
+          "id": "de-Spk1_woman",
+          "label": "DE · Spk1 woman",
+          "locale": null,
+          "relative": "voices/de-Spk1_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/de-Spk1_woman.pt"
+        },
+        {
+          "bytes": 4256002,
+          "git_blob_sha1": "1d795ef667e6641eecb8b22452bb853b089bfdbe",
+          "id": "en-Carter_man",
+          "label": "EN · Carter man",
+          "locale": "en",
+          "relative": "voices/en-Carter_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Carter_man.pt"
+        },
+        {
+          "bytes": 2471258,
+          "git_blob_sha1": "a259516c4d777016dbdc6ed925389cb35f2a6e4b",
+          "id": "en-Davis_man",
+          "label": "EN · Davis man",
+          "locale": "en",
+          "relative": "voices/en-Davis_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Davis_man.pt"
+        },
+        {
+          "bytes": 3343090,
+          "git_blob_sha1": "9876ca31f3fad23cea06ea4b73bfea799c3c747b",
+          "id": "en-Emma_woman",
+          "label": "EN · Emma woman",
+          "locale": "en",
+          "relative": "voices/en-Emma_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Emma_woman.pt"
+        },
+        {
+          "bytes": 3359578,
+          "git_blob_sha1": "2c37e82fc01855700bcf1f9389cc6ac11f54d789",
+          "id": "en-Frank_man",
+          "label": "EN · Frank man",
+          "locale": "en",
+          "relative": "voices/en-Frank_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Frank_man.pt"
+        },
+        {
+          "bytes": 2772466,
+          "git_blob_sha1": "366bda87ee88da801999dd649d95f1f685cd63b5",
+          "id": "en-Grace_woman",
+          "label": "EN · Grace woman",
+          "locale": "en",
+          "relative": "voices/en-Grace_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Grace_woman.pt"
+        },
+        {
+          "bytes": 2016234,
+          "git_blob_sha1": "f02ef03fb2c325c2be20c4c3e83b41e0a423b5a4",
+          "id": "en-Mike_man",
+          "label": "EN · Mike man",
+          "locale": "en",
+          "relative": "voices/en-Mike_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Mike_man.pt"
+        },
+        {
+          "bytes": 4386482,
+          "git_blob_sha1": "dcc72ffd49bf63b21ad49f895ea5fd8d46327b83",
+          "id": "fr-Spk0_man",
+          "label": "FR · Spk0 man",
+          "locale": null,
+          "relative": "voices/fr-Spk0_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/fr-Spk0_man.pt"
+        },
+        {
+          "bytes": 4272170,
+          "git_blob_sha1": "48756ff630f80e29949489a46c8cb415249b24d8",
+          "id": "fr-Spk1_woman",
+          "label": "FR · Spk1 woman",
+          "locale": null,
+          "relative": "voices/fr-Spk1_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/fr-Spk1_woman.pt"
+        },
+        {
+          "bytes": 3782658,
+          "git_blob_sha1": "9338cb669b22a80f0c0a7ba5f15e7713ce4cf9c9",
+          "id": "in-Samuel_man",
+          "label": "IN · Samuel man",
+          "locale": null,
+          "relative": "voices/in-Samuel_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/in-Samuel_man.pt"
+        },
+        {
+          "bytes": 2552026,
+          "git_blob_sha1": "c57fc61f6cec310ca4ad9bd303d8a50e1872d13f",
+          "id": "it-Spk0_woman",
+          "label": "IT · Spk0 woman",
+          "locale": null,
+          "relative": "voices/it-Spk0_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/it-Spk0_woman.pt"
+        },
+        {
+          "bytes": 2854514,
+          "git_blob_sha1": "68b658e5a4f9b0010f9b634e041a97dc787e2577",
+          "id": "it-Spk1_man",
+          "label": "IT · Spk1 man",
+          "locale": null,
+          "relative": "voices/it-Spk1_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/it-Spk1_man.pt"
+        },
+        {
+          "bytes": 4668234,
+          "git_blob_sha1": "bf710af211e9df24bb05f39ab96e7b21a8fc151c",
+          "id": "jp-Spk0_man",
+          "label": "JP · Spk0 man",
+          "locale": null,
+          "relative": "voices/jp-Spk0_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/jp-Spk0_man.pt"
+        },
+        {
+          "bytes": 4637994,
+          "git_blob_sha1": "4ea2def0b30b5cc61f2179be7fd29cafe85485dd",
+          "id": "jp-Spk1_woman",
+          "label": "JP · Spk1 woman",
+          "locale": null,
+          "relative": "voices/jp-Spk1_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/jp-Spk1_woman.pt"
+        },
+        {
+          "bytes": 4154002,
+          "git_blob_sha1": "42646663e0d9df5cc0fea69d2fc1e2004b933d1b",
+          "id": "kr-Spk0_woman",
+          "label": "KR · Spk0 woman",
+          "locale": null,
+          "relative": "voices/kr-Spk0_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/kr-Spk0_woman.pt"
+        },
+        {
+          "bytes": 5865138,
+          "git_blob_sha1": "c0eaafaeccac4d446a32dc2a12acf7bbb43c95d9",
+          "id": "kr-Spk1_man",
+          "label": "KR · Spk1 man",
+          "locale": null,
+          "relative": "voices/kr-Spk1_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/kr-Spk1_man.pt"
+        },
+        {
+          "bytes": 3704498,
+          "git_blob_sha1": "edeb893336d1dc23e94ce6143350d5f0d0fec951",
+          "id": "nl-Spk0_man",
+          "label": "NL · Spk0 man",
+          "locale": null,
+          "relative": "voices/nl-Spk0_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/nl-Spk0_man.pt"
+        },
+        {
+          "bytes": 5095874,
+          "git_blob_sha1": "5014702b1a9c0a6c87060c66b160dacff65b69f4",
+          "id": "nl-Spk1_woman",
+          "label": "NL · Spk1 woman",
+          "locale": null,
+          "relative": "voices/nl-Spk1_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/nl-Spk1_woman.pt"
+        },
+        {
+          "bytes": 3750522,
+          "git_blob_sha1": "f81b24ddd8d4bb00d71615fda399a1e2cf9e6356",
+          "id": "pl-Spk0_man",
+          "label": "PL · Spk0 man",
+          "locale": null,
+          "relative": "voices/pl-Spk0_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pl-Spk0_man.pt"
+        },
+        {
+          "bytes": 4978626,
+          "git_blob_sha1": "a55ed5a5bdcb1b05ca2bc13c35ae226430b1025c",
+          "id": "pl-Spk1_woman",
+          "label": "PL · Spk1 woman",
+          "locale": null,
+          "relative": "voices/pl-Spk1_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pl-Spk1_woman.pt"
+        },
+        {
+          "bytes": 2268290,
+          "git_blob_sha1": "0316c77f05f2bdadfb271acc4d8432f99e5b6eea",
+          "id": "pt-Spk0_woman",
+          "label": "PT · Spk0 woman",
+          "locale": null,
+          "relative": "voices/pt-Spk0_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pt-Spk0_woman.pt"
+        },
+        {
+          "bytes": 3554890,
+          "git_blob_sha1": "db7ca1b664a5fe8a24c500c5128627853339ac35",
+          "id": "pt-Spk1_man",
+          "label": "PT · Spk1 man",
+          "locale": null,
+          "relative": "voices/pt-Spk1_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pt-Spk1_man.pt"
+        },
+        {
+          "bytes": 4243906,
+          "git_blob_sha1": "4b84fa25f8529a93b8486326413ec91e619ad651",
+          "id": "sp-Spk0_woman",
+          "label": "SP · Spk0 woman",
+          "locale": null,
+          "relative": "voices/sp-Spk0_woman.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/sp-Spk0_woman.pt"
+        },
+        {
+          "bytes": 5130522,
+          "git_blob_sha1": "ec5698ae498246e1fdfc61d3b24bdecadbfb8149",
+          "id": "sp-Spk1_man",
+          "label": "SP · Spk1 man",
+          "locale": null,
+          "relative": "voices/sp-Spk1_man.pt",
+          "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/sp-Spk1_man.pt"
+        }
+      ]
+    }
+  },
+  "schema_version": 1,
+  "worker_resource_contract": {
+    "max_components": 16,
+    "providers": {
+      "chatterbox": {
+        "conversion": ["conversion_s3gen", "conversion_ve"],
+        "evidence": "torch-parameter",
+        "optional": [],
+        "tts": ["t3", "s3gen", "ve"]
+      },
+      "kokoro": {
+        "conversion": [],
+        "evidence": "torch-parameter",
+        "optional": [],
+        "tts": ["model"]
+      },
+      "openvoice": {
+        "conversion": ["converter"],
+        "evidence": "torch-parameter",
+        "optional": [
+          "watermark",
+          "melo_EN",
+          "melo_ES",
+          "melo_FR",
+          "melo_ZH",
+          "melo_JP",
+          "melo_KR"
+        ],
+        "tts": ["converter"]
+      },
+      "supertonic": {
+        "conversion": [],
+        "evidence": "onnx-providers",
+        "optional": [],
+        "tts": ["dp_ort", "text_enc_ort", "vector_est_ort", "vocoder_ort"]
+      },
+      "vibevoice": {
+        "conversion": [],
+        "evidence": "torch-parameter",
+        "optional": [],
+        "tts": ["model"]
+      },
+      "xtts": {
+        "conversion": [],
+        "evidence": "torch-parameter",
+        "optional": ["vocoder_model"],
+        "tts": ["tts_model"]
+      }
+    },
+    "schema_version": 1
+  }
+}

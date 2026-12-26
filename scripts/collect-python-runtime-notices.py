@@ -21,6 +21,14 @@ NOTICE_FILE_PATTERN = re.compile(
 IGNORED_DIRECTORIES = {"__pycache__", ".git", ".hg", ".svn"}
 
 
+def is_notice_path(path: Path) -> bool:
+    return (
+        not any(part in IGNORED_DIRECTORIES for part in path.parts)
+        and path.suffix.lower() not in {".pyc", ".pyo"}
+        and NOTICE_FILE_PATTERN.fullmatch(path.name) is not None
+    )
+
+
 def read_text(path: Path) -> str:
     content = path.read_bytes()
     if b"\0" in content:
@@ -40,7 +48,7 @@ def find_notice_files(root: Path) -> list[Path]:
         )
         base = Path(directory)
         for name in sorted(file_names):
-            if NOTICE_FILE_PATTERN.fullmatch(name):
+            if is_notice_path(base / name):
                 notices.append(base / name)
     return notices
 
@@ -72,7 +80,7 @@ def distribution_notice_files(
     seen: set[Path] = set()
     for relative_file in distribution.files or []:
         relative_path = Path(str(relative_file))
-        if not NOTICE_FILE_PATTERN.fullmatch(relative_path.name):
+        if not is_notice_path(relative_path):
             continue
         absolute_path = Path(str(distribution.locate_file(relative_file))).resolve()
         if absolute_path in seen or not absolute_path.is_file():
@@ -135,10 +143,10 @@ def render_distribution(distribution: importlib.metadata.Distribution) -> str:
     return "\n".join(lines)
 
 
-def unique_distributions() -> Iterable[importlib.metadata.Distribution]:
+def unique_distributions(paths: list[str] | None = None) -> Iterable[importlib.metadata.Distribution]:
     seen: set[tuple[str, str, str]] = set()
     distributions = sorted(
-        importlib.metadata.distributions(),
+        importlib.metadata.distributions(**({"path": paths} if paths is not None else {})),
         key=lambda distribution: (
             metadata_value(distribution_metadata(distribution), "Name").lower(),
             distribution.version,
@@ -159,6 +167,8 @@ def unique_distributions() -> Iterable[importlib.metadata.Distribution]:
 class Arguments(Protocol):
     runtime_root: Path
     output: str
+    site_packages: list[Path] | None
+    target_python: str | None
 
 
 def main() -> None:
@@ -169,6 +179,8 @@ def main() -> None:
         default="THIRD_PARTY_NOTICES.txt",
         help="Output path relative to runtime_root",
     )
+    _ = parser.add_argument("--site-packages", type=Path, action="append")
+    _ = parser.add_argument("--target-python", help="Version/provenance of a cross-built interpreter")
     args = cast(Arguments, cast(object, parser.parse_args()))
 
     runtime_root = args.runtime_root.resolve()
@@ -185,7 +197,9 @@ def main() -> None:
         runtime_documents.append((relative_path, read_text(notice_path)))
 
     distribution_sections = [
-        render_distribution(distribution) for distribution in unique_distributions()
+        render_distribution(distribution) for distribution in unique_distributions(
+            [str(path) for path in args.site_packages] if args.site_packages is not None else None
+        )
     ]
 
     lines = [
@@ -196,7 +210,7 @@ def main() -> None:
         "It preserves the license, copyright, attribution, and NOTICE files",
         "published inside the staged CPython runtime and installed distributions.",
         "",
-        f"Runtime Python: {sys.version}",
+        f"Runtime Python: {args.target_python or sys.version}",
         f"Runtime implementation: {json.dumps(sys.implementation.name)}",
         "Runtime source: https://github.com/astral-sh/python-build-standalone",
         "",

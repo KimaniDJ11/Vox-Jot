@@ -3,7 +3,8 @@
 mod storage;
 pub mod templates;
 
-use crate::managers::{model::ModelManager, FileTranscriptionEngine};
+use crate::cancellation::Cancellation;
+use crate::managers::{model::ModelManager, BackgroundTranscription};
 use crate::settings::get_settings;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct MeetingCaptureManager {
     active: Mutex<Option<Arc<RunSignals>>>,
-    jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    jobs: Mutex<HashMap<String, Arc<Cancellation>>>,
     recovering: AtomicBool,
 }
 
@@ -89,6 +90,10 @@ pub struct MeetingSession {
     pub fallback_reason: Option<String>,
     #[serde(default)]
     pub speaker_names: HashMap<String, String>,
+    #[serde(default)]
+    pub pinned_target: Option<crate::pinned_target::PinnedTarget>,
+    #[serde(default)]
+    pub pinned_delivery_id: Option<String>,
 }
 
 impl MeetingSession {
@@ -570,6 +575,30 @@ fn run_capture(
     signals.finished.store(true, Ordering::Release);
     changed(&app, &session);
     crate::tray::refresh_current_menu(&app);
+    if session.state == "recorded"
+        && session.pinned_target.is_some()
+        && !EXIT_AFTER_CAPTURE.load(Ordering::Acquire)
+    {
+        let app = app.clone();
+        let id = session.id.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) =
+                start_meeting_transcription(app.clone(), id.clone(), None, true).await
+            {
+                if let Ok(path) = directory(&app, &id) {
+                    if let Ok(mut session) = load(&path) {
+                        session.analysis_error=Some(format!("Pinned transcription could not start: {error}. Your recording is saved."));
+                        let _ = save(&path, &session);
+                        changed(&app, &session);
+                    }
+                }
+                let _ = app.emit(
+                    "pin-error",
+                    format!("Meeting recording saved. Transcription could not start: {error}"),
+                );
+            }
+        });
+    }
 }
 
 pub fn recover(app: &AppHandle) -> Result<(), String> {
@@ -689,6 +718,17 @@ pub async fn start_meeting(
     if manager.recovering.load(Ordering::Acquire) {
         return Err("Recovering saved meetings. Please try again in a moment.".into());
     }
+    if get_settings(&app).pinned_paste_enabled {
+        if let Some(error) = app
+            .state::<Arc<crate::pinned_target::PinManager>>()
+            .snapshot()
+            .error
+        {
+            return Err(format!(
+                "{error} Clear the failed destination or pin another field before recording."
+            ));
+        }
+    }
     let capabilities = get_meeting_capabilities().await?;
     if !capabilities.supported {
         return Err("Meeting capture requires macOS 15 or newer on Apple Silicon.".into());
@@ -742,6 +782,16 @@ pub async fn start_meeting(
         *active = Some(signals.clone());
     }
     crate::tray::refresh_current_menu(&app);
+    let pinned_target = if get_settings(&app).pinned_paste_enabled {
+        app.state::<Arc<crate::pinned_target::PinManager>>().bind()
+    } else {
+        None
+    };
+    let pin_for_recovery = pinned_target.clone();
+    if pinned_target.is_some() {
+        app.state::<Arc<crate::pinned_target::PinManager>>()
+            .publish(&app);
+    }
     let result = tokio::task::spawn_blocking({
         let signals = signals.clone();
         let app = app.clone();
@@ -789,6 +839,8 @@ pub async fn start_meeting(
                 audio_source: None,
                 fallback_reason: None,
                 speaker_names: HashMap::new(),
+                pinned_target,
+                pinned_delivery_id: None,
             };
             save(&path, &session)?;
             let worker_session = session.clone();
@@ -802,6 +854,11 @@ pub async fn start_meeting(
     .await
     .map_err(|e| e.to_string())?;
     if result.is_err() {
+        if let Some(target) = pin_for_recovery.as_ref() {
+            let manager = app.state::<Arc<crate::pinned_target::PinManager>>();
+            manager.release_binding(target);
+            manager.publish(&app);
+        }
         signals.finished.store(true, Ordering::Release);
         crate::tray::refresh_current_menu(&app);
     }
@@ -866,14 +923,14 @@ pub fn cancel_meeting_analysis(app: AppHandle, id: String) -> Result<(), String>
     let flag = jobs
         .get(&id)
         .ok_or("This meeting has no analysis running.")?;
-    flag.store(true, Ordering::Release);
+    flag.cancel();
     Ok(())
 }
 
 struct JobGuard {
     app: AppHandle,
     id: String,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<Cancellation>,
 }
 impl Drop for JobGuard {
     fn drop(&mut self) {
@@ -903,7 +960,7 @@ fn claim_job(app: &AppHandle, id: &str) -> Result<JobGuard, String> {
     if !jobs.is_empty() {
         return Err("A meeting operation is already running. Wait for it or cancel analysis before starting another.".into());
     }
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(Cancellation::default());
     jobs.insert(id.into(), cancel.clone());
     Ok(JobGuard {
         app: app.clone(),
@@ -970,7 +1027,7 @@ fn render_meeting_markdown(
 pub(crate) fn prepare_enhanced_track_sync<F>(
     path: &Path,
     name: &str,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
     is_recording: F,
 ) -> Result<PathBuf, String>
 where
@@ -987,7 +1044,7 @@ where
         }
         let _ = std::fs::remove_file(&enhanced_path);
     }
-    if cancel.load(Ordering::Acquire) {
+    if cancel.is_cancelled() {
         return Err("Enhancement cancelled.".into());
     }
 
@@ -1016,7 +1073,7 @@ async fn ensure_enhanced_track(
     app: &AppHandle,
     path: &Path,
     name: &str,
-    cancel: &Arc<AtomicBool>,
+    cancel: &Arc<Cancellation>,
 ) -> Result<PathBuf, String> {
     let raw_path = path.join(format!("{name}.wav"));
     let enhanced_path = path.join(format!("{name}.enhanced.wav"));
@@ -1029,14 +1086,14 @@ async fn ensure_enhanced_track(
         }
         let _ = std::fs::remove_file(&enhanced_path);
     }
-    if cancel.load(Ordering::Acquire) {
+    if cancel.is_cancelled() {
         return Err("Enhancement cancelled.".into());
     }
     while app
         .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
         .is_some_and(|m| m.is_recording())
     {
-        if cancel.load(Ordering::Acquire) {
+        if cancel.is_cancelled() {
             return Err("Enhancement cancelled.".into());
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -1110,12 +1167,21 @@ pub async fn transcribe_meeting(
     id: String,
     enhance: Option<bool>,
 ) -> Result<(), String> {
+    start_meeting_transcription(app, id, enhance, false).await
+}
+
+async fn start_meeting_transcription(
+    app: AppHandle,
+    id: String,
+    enhance: Option<bool>,
+    deliver_after: bool,
+) -> Result<(), String> {
     let job = claim_job(&app, &id)?;
     let path = directory(&app, &id)?;
     let mut session = load(&path)?;
     let request_enhance = enhance.unwrap_or(session.enhanced);
-    let selection = crate::speech_analysis::selection_from_settings(&app);
     let request_settings = get_settings(&app);
+    let selection = crate::speech_analysis::selection_for_settings(&request_settings);
     // External live-engine servers have shared locks/ports. Never let an hours-
     // long meeting steal them from dictation. File-analysis sidecars are separate.
     if selection.asr_model_id == crate::speech_analysis::CURRENT_DICTATION_ASR_ID {
@@ -1126,7 +1192,7 @@ pub async fn transcribe_meeting(
         if crate::managers::model::engine_uses_remote_runtime(&info.engine_type) {
             return Err("Choose a dedicated File Transcription ASR model, or an in-process dictation model such as Whisper, before processing meetings. Your live dictation engine will not be blocked.".into());
         }
-        if app.try_state::<FileTranscriptionEngine>().is_none() {
+        if app.try_state::<BackgroundTranscription>().is_none() {
             return Err("Background transcription engine is unavailable.".into());
         }
     }
@@ -1159,8 +1225,95 @@ pub async fn transcribe_meeting(
         }
         if let Err(error) = save(&path, &session) {
             log::error!("Meeting analysis status could not be saved: {error}");
+            let _=app.emit("pin-error",format!("Meeting transcript is saved, but its status could not be saved: {error}. Delivery was not attempted."));
+            return;
         }
         changed(&app, &session);
+        if deliver_after && session.transcript_ready && !_job.cancel.is_cancelled() {
+            if let Some(target) = session.pinned_target.clone() {
+                let app = app.clone();
+                let session_id = session.id.clone();
+                let path = path.clone();
+                let delivery_cancel = _job.cancel.clone();
+                // Analysis has already saved transcript.json and transcript.md.
+                // Only this first post-capture job can enqueue delivery; the
+                // normal re-transcribe command never inserts a second copy.
+                async move {
+                    let _delivery_job = _job;
+                    let manager = app
+                        .state::<Arc<crate::pinned_target::PinManager>>()
+                        .inner()
+                        .clone();
+                    let history = app
+                        .state::<Arc<crate::managers::history::HistoryManager>>()
+                        .inner()
+                        .clone();
+                    let work = tauri::async_runtime::spawn_blocking({
+                        let app = app.clone();
+                        let manager = manager.clone();
+                        let delivery_cancel = delivery_cancel.clone();
+                        move || {
+                            let text = fs::read_to_string(path.join("transcript.md"))
+                                .map_err(|e| e.to_string())?;
+                            let mut record = crate::pinned_target::DeliveryRecord::pending(
+                                crate::pinned_target::DeliverySource::Meeting,
+                                session_id,
+                                target,
+                                text,
+                            );
+                            if !manager.valid(&record.target)
+                                || delivery_cancel.is_cancelled()
+                            {
+                                record.state = crate::pinned_target::DeliveryState::Cancelled;
+                                record.reason = Some(crate::pinned_target::PinFailure::Cancelled);
+                                record.message = record.reason.as_ref().map(ToString::to_string);
+                            }
+                            if let Err(error) = history.create_meeting_delivery(&record) {
+                                manager.retain_unsaved(&app, record);
+                                return Err(error.to_string());
+                            }
+                            let mut session = load(&path)?;
+                            session.pinned_delivery_id = Some(record.id.clone());
+                            save(&path, &session)?;
+                            changed(&app, &session);
+                            let _ = app.emit("pin-delivery-updated", &record);
+                            Ok::<_, String>(record)
+                        }
+                    })
+                    .await;
+                    match work {
+                        Ok(Ok(record))
+                            if record.state == crate::pinned_target::DeliveryState::Pending =>
+                        {
+                            if let Err(error) = manager
+                                .deliver(
+                                    &app,
+                                    &record.id,
+                                    delivery_cancel,
+                                    crate::settings::get_settings(&app),
+                                )
+                                .await
+                            {
+                                let _ = app.emit(
+                                    "pin-error",
+                                    format!("Meeting transcript saved. Delivery stopped: {error}"),
+                                );
+                            }
+                        }
+                        Ok(Ok(_)) => {}
+                        Ok(Err(error)) => {
+                            let _=app.emit("pin-error",format!("Meeting transcript is saved. Delivery could not start: {error}"));
+                        }
+                        Err(error) => {
+                            let _ = app.emit(
+                                "pin-error",
+                                format!("Meeting delivery was interrupted: {error}"),
+                            );
+                        }
+                    }
+                }.await;
+            }
+        }
     });
     Ok(())
 }
@@ -1172,7 +1325,7 @@ async fn analyze_tracks(
     request_enhance: bool,
     selection: crate::speech_analysis::SpeechAnalysisSelection,
     request_settings: crate::settings::AppSettings,
-    cancel: &Arc<AtomicBool>,
+    cancel: &Arc<Cancellation>,
 ) -> Result<AnalysisOutcome, AnalysisFailure> {
     let sidecar = app
         .state::<Arc<crate::sidecar::SidecarManager>>()
@@ -1198,7 +1351,7 @@ async fn analyze_tracks(
             match ensure_enhanced_track(app, path, name, cancel).await {
                 Ok(enhanced_track) => enhanced_track,
                 Err(reason) => {
-                    if cancel.load(Ordering::Acquire) {
+                    if cancel.is_cancelled() {
                         return Err(AnalysisFailure::before_provenance(reason));
                     }
                     log::warn!(
@@ -1229,7 +1382,7 @@ async fn analyze_tracks(
 
     for (name, label, source) in tracks {
         for core_start_ms in (0..session.duration_ms).step_by(300_000) {
-            if cancel.load(Ordering::Acquire) {
+            if cancel.is_cancelled() {
                 return Err(AnalysisFailure::with_outcome(
                     &outcome,
                     "Analysis cancelled. Original audio and any previous transcript are preserved.",
@@ -1240,7 +1393,7 @@ async fn analyze_tracks(
                 .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
                 .is_some_and(|m| m.is_recording())
             {
-                if cancel.load(Ordering::Acquire) {
+                if cancel.is_cancelled() {
                     return Err(AnalysisFailure::with_outcome(
                         &outcome,
                         "Analysis cancelled.",
@@ -1256,7 +1409,7 @@ async fn analyze_tracks(
             .map_err(|error| AnalysisFailure::with_outcome(&outcome, error.to_string()))?
             .map_err(|error| AnalysisFailure::with_outcome(&outcome, error))?;
             for (chunk_index, chunk) in chunks.into_iter().enumerate() {
-                if cancel.load(Ordering::Acquire) {
+                if cancel.is_cancelled() {
                     return Err(AnalysisFailure::with_outcome(
                         &outcome,
                         "Analysis cancelled. Original audio and any previous transcript are preserved."
@@ -1269,7 +1422,7 @@ async fn analyze_tracks(
                     .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
                     .is_some_and(|m| m.is_recording())
                 {
-                    if cancel.load(Ordering::Acquire) {
+                    if cancel.is_cancelled() {
                         return Err(AnalysisFailure::with_outcome(
                             &outcome,
                             "Analysis cancelled.",
@@ -1289,7 +1442,8 @@ async fn analyze_tracks(
                         crate::speech_analysis::NO_DIARIZATION_ID.into()
                     },
                     crate::speech_analysis::NO_EMOTION_ID.into(),
-                    Some(request_settings.clone()),
+                    request_settings.clone(),
+                    Some(cancel.clone()),
                 )
                 .await
                 .map_err(|error| AnalysisFailure::with_outcome(&outcome, error))?;
@@ -1345,7 +1499,7 @@ async fn analyze_tracks(
             "No speech was recognized. Original recordings are preserved.",
         ));
     }
-    if cancel.load(Ordering::Acquire) {
+    if cancel.is_cancelled() {
         return Err(AnalysisFailure::with_outcome(
             &outcome,
             "Analysis cancelled; audio and previous results are preserved.",
@@ -1471,7 +1625,7 @@ async fn summarize_local(
     model: &str,
     transcript: &str,
     system_prompt: &str,
-    cancel: &AtomicBool,
+    cancel: &Cancellation,
 ) -> Result<String, String> {
     if transcript.split_whitespace().any(|word| word.len() > 6000) {
         return Err("The transcript contains an unbroken token larger than the local model context budget. Inspect the transcript before summarizing; original audio is preserved.".into());
@@ -1483,7 +1637,7 @@ async fn summarize_local(
         let single = chunks.len() == 1;
         let mut summaries = Vec::new();
         for chunk in chunks {
-            if cancel.load(Ordering::Acquire) {
+            if cancel.is_cancelled() {
                 return Err(
                     "Summary cancelled. Previous notes and transcript are preserved.".into(),
                 );
@@ -1511,6 +1665,7 @@ async fn summarize_local(
                 crate::llm_client::send_chat_completion_with_schema(
                     Some(app),
                     &provider,
+                    crate::http_transport::Access::LocalOnly,
                     key,
                     model,
                     chunk,
@@ -1530,7 +1685,7 @@ async fn summarize_local(
         {
             return Err("The local model returned an oversized summary. Audio and previous notes are preserved.".into());
         }
-        if cancel.load(Ordering::Acquire) {
+        if cancel.is_cancelled() {
             return Err("Summary cancelled.".into());
         }
         if single {
@@ -1749,7 +1904,7 @@ mod tests {
         writer.finish(1600).unwrap();
         assert!(storage::is_valid_analysis_track(&raw_path));
 
-        let cancel = AtomicBool::new(false);
+        let cancel = Cancellation::default();
         let enhanced_path = prepare_enhanced_track_sync(path, "system", &cancel, || false)
             .expect("Enhancement should succeed for valid raw track");
 
@@ -1785,6 +1940,8 @@ mod tests {
             audio_source: None,
             fallback_reason: None,
             speaker_names: HashMap::new(),
+            pinned_target: None,
+            pinned_delivery_id: None,
         };
 
         session.apply_analysis_outcome(&outcome);
@@ -1820,6 +1977,8 @@ mod tests {
             audio_source: Some("enhanced".into()),
             fallback_reason: Some("stale fallback".into()),
             speaker_names: HashMap::new(),
+            pinned_target: None,
+            pinned_delivery_id: None,
         };
 
         let outcome = AnalysisOutcome {
@@ -1853,7 +2012,8 @@ mod tests {
         assert!(storage::is_valid_analysis_track(&raw_path));
 
         // Trigger enhancement failure via cancellation flag
-        let cancel = AtomicBool::new(true);
+        let cancel = Cancellation::default();
+        cancel.cancel();
         let enhance_res = prepare_enhanced_track_sync(path, "system", &cancel, || false);
         assert!(enhance_res.is_err());
         let failure_reason = enhance_res.err().unwrap();
@@ -1895,6 +2055,8 @@ mod tests {
             audio_source: None,
             fallback_reason: None,
             speaker_names: HashMap::new(),
+            pinned_target: None,
+            pinned_delivery_id: None,
         };
 
         session.apply_analysis_outcome(&outcome);
@@ -1925,7 +2087,7 @@ mod tests {
         assert!(!storage::is_valid_analysis_track(&enhanced_path));
 
         // Pre-existing corrupt artifact is purged by prepare_enhanced_track_sync
-        let cancel = AtomicBool::new(false);
+        let cancel = Cancellation::default();
         let result = prepare_enhanced_track_sync(path, "system", &cancel, || false);
         assert!(result.is_ok());
         assert!(enhanced_path.is_file());
@@ -1933,7 +2095,8 @@ mod tests {
 
         // If corrupt file cannot be regenerated (e.g. cancelled), it is removed from disk
         std::fs::write(&enhanced_path, b"corrupted again").unwrap();
-        let cancel_cancelled = AtomicBool::new(true);
+        let cancel_cancelled = Cancellation::default();
+        cancel_cancelled.cancel();
         let failed_result =
             prepare_enhanced_track_sync(path, "system", &cancel_cancelled, || false);
         assert!(failed_result.is_err());
@@ -1973,6 +2136,8 @@ mod tests {
             audio_source: None,
             fallback_reason: None,
             speaker_names: HashMap::new(),
+            pinned_target: None,
+            pinned_delivery_id: None,
         };
 
         session.apply_analysis_outcome(&outcome);

@@ -17,7 +17,9 @@ import {
   Venus,
   X,
 } from "lucide-react";
-import { commands, type VoiceInfo } from "@/bindings";
+import { commands } from "@/bindings";
+import { VoiceInventoryStatus } from "../VoiceInventoryStatus";
+import { useVoiceInventory } from "@/hooks/useVoiceInventory";
 import ModelListControls from "@/components/model-hub/ModelListControls";
 import { Input } from "@/components/ui/Input";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -40,7 +42,6 @@ import type { ListenSpeechState } from "../useListenSpeechState";
 import { speechLibraryCardClassName } from "../styles";
 import {
   defaultVoiceTuning,
-  getTtsVoicesForSelection,
   isTunedVoicePreset,
   ttsPreviewSampleForLocale,
 } from "../utils";
@@ -54,7 +55,6 @@ import {
 type PickerView = "voices" | "my-voices" | "models";
 type CreateVoiceModelHubMode = "full" | "voice-design";
 
-const VOICE_INVENTORY_LOAD_CONCURRENCY = 2;
 const PREVIEW_RUNNING_DELAY_MS = 1500;
 
 interface FilterOption {
@@ -463,13 +463,14 @@ export const CreateVoiceModelHubPicker: React.FC<
     string | null
   >(null);
   const [previewRunning, setPreviewRunning] = useState(false);
-  const [voicesByModelKey, setVoicesByModelKey] = useState<
-    Map<string, VoiceInfo[]>
-  >(() => new Map());
-  const [loadingVoiceKeys, setLoadingVoiceKeys] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const loadingVoiceKeysRef = useRef(new Set<string>());
+  const voiceViewActive = open && view === "voices";
+  const {
+    voicesByModelKey,
+    errorsByModelKey,
+    loadingKeys: loadingVoiceKeys,
+    retryFailed,
+  } = useVoiceInventory(models, { enabled: voiceViewActive });
+  const voiceViewWasActiveRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
@@ -479,8 +480,6 @@ export const CreateVoiceModelHubPicker: React.FC<
       setVoiceAccentFilter("all");
       setPreviewingVoiceRowId(null);
       setPreviewRunning(false);
-      loadingVoiceKeysRef.current.clear();
-      setLoadingVoiceKeys(new Set());
     }
   }, [open]);
 
@@ -526,91 +525,11 @@ export const CreateVoiceModelHubPicker: React.FC<
   }, [models, selectedModelFilterKey]);
 
   useEffect(() => {
-    if (!open || view !== "voices") return;
-
-    const pendingModels = models.filter((model) => {
-      const key = `${model.provider_id}::${model.id}`;
-      return (
-        !voicesByModelKey.has(key) && !loadingVoiceKeysRef.current.has(key)
-      );
-    });
-
-    if (pendingModels.length === 0) return;
-
-    let cancelled = false;
-    const scheduledKeys = pendingModels.map(
-      (model) => `${model.provider_id}::${model.id}`,
-    );
-    for (const model of pendingModels) {
-      const key = `${model.provider_id}::${model.id}`;
-      loadingVoiceKeysRef.current.add(key);
+    if (voiceViewActive && !voiceViewWasActiveRef.current) {
+      retryFailed();
     }
-    setLoadingVoiceKeys((current) => {
-      const next = new Set(current);
-      for (const key of scheduledKeys) {
-        next.add(key);
-      }
-      return next;
-    });
-
-    const loadModelVoices = async (model: CatalogModelDescriptor) => {
-      const key = `${model.provider_id}::${model.id}`;
-      try {
-        const voices = await getTtsVoicesForSelection(
-          model.provider_id,
-          model.id,
-        );
-        if (cancelled) return;
-        setVoicesByModelKey((current) => {
-          const next = new Map(current);
-          next.set(key, voices);
-          return next;
-        });
-      } catch {
-        if (cancelled) return;
-        setVoicesByModelKey((current) => {
-          const next = new Map(current);
-          next.set(key, []);
-          return next;
-        });
-      } finally {
-        loadingVoiceKeysRef.current.delete(key);
-        setLoadingVoiceKeys((current) => {
-          const next = new Set(current);
-          next.delete(key);
-          return next;
-        });
-      }
-    };
-
-    void (async () => {
-      for (
-        let index = 0;
-        index < pendingModels.length && !cancelled;
-        index += VOICE_INVENTORY_LOAD_CONCURRENCY
-      ) {
-        await Promise.all(
-          pendingModels
-            .slice(index, index + VOICE_INVENTORY_LOAD_CONCURRENCY)
-            .map(loadModelVoices),
-        );
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      for (const key of scheduledKeys) {
-        loadingVoiceKeysRef.current.delete(key);
-      }
-      setLoadingVoiceKeys((current) => {
-        const next = new Set(current);
-        for (const key of scheduledKeys) {
-          next.delete(key);
-        }
-        return next;
-      });
-    };
-  }, [models, open, view, voicesByModelKey]);
+    voiceViewWasActiveRef.current = voiceViewActive;
+  }, [retryFailed, voiceViewActive]);
 
   const handleToggleVoicePreview = async (
     row: CreateVoiceHubVoiceRow,
@@ -976,6 +895,11 @@ export const CreateVoiceModelHubPicker: React.FC<
                 </label>
                 {view === "voices" ? (
                   <>
+                    <VoiceInventoryStatus
+                      models={models}
+                      errors={errorsByModelKey}
+                      onRetry={retryFailed}
+                    />
                     <VoiceFilterSelect
                       value={providerFilter}
                       options={providerOptions}

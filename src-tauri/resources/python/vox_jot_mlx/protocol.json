@@ -1,0 +1,14 @@
+{
+  "adapter": "vox-jot-mlx-stt",
+  "adapter_version": "2026.10.13.2",
+  "protocol_version": 1,
+  "capabilities": [
+    "model-leases",
+    "pcm-transcription",
+    "persistent-transcription",
+    "decoder-drain",
+    "text-policy",
+    "timed-transcription"
+  ],
+  "max_pcm_samples": 115200000
+}

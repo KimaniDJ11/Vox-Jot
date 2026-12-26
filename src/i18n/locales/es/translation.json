@@ -570,6 +570,14 @@
           "toggle_command_menu": {
             "name": "Menú de comando",
             "description": "Abra la paleta de comandos desde cualquier lugar."
+          },
+          "pin_field": {
+            "name": "Fijar campo de texto",
+            "description": "Haz clic en un campo de texto y usa el atajo Fijar campo de texto. El próximo dictado o reunión se añadirá allí mientras trabajas en otro lugar. Se requiere permiso de accesibilidad. Nunca se envían mensajes automáticamente."
+          },
+          "clear_pin": {
+            "name": "Quitar campo fijado",
+            "description": "Quitar campo fijado"
           }
         },
         "errors": {
@@ -1637,6 +1645,10 @@
       "sidecarIdle": "Asistente inactivo",
       "app": "Aplicación {{count}} MB",
       "sidecar": "Asistente {{count}} MB"
+    },
+    "errors": {
+      "saveFailed": "No se pudo guardar el cambio: {{error}}",
+      "modelListFailed": "No se pudieron cargar los modelos: {{error}}"
     }
   },
   "footer": {
@@ -1773,69 +1785,14 @@
     "speed": "Velocidad"
   },
   "convo": {
-    "title": "conversación",
-    "selection": {
-      "label": "Selección",
-      "title": "Selección",
-      "emptyState": "Resalte texto en cualquier aplicación y luego inicie una conversación al respecto.",
-      "pastePrompt": "O pegue el texto a continuación para discutir:",
-      "refreshSelection": "Actualizar selección",
-      "copyLastReply": "Copiar la última respuesta",
-      "refreshFailed": "No se pudo capturar una selección o un fragmento del portapapeles en este momento.",
-      "copiedReply": "Copié la última respuesta.",
-      "starterPrompts": [
-        "Resumir el texto seleccionado",
-        "Reescríbelo más claramente",
-        "Sacar elementos de acción"
-      ]
-    },
     "settingsCoach": {
-      "label": "Entrenador de configuración",
       "title": "Entrenador de configuración",
-      "emptyState": "Pregúntame cualquier cosa sobre las funciones y configuraciones de Vox Jot.",
-      "openFailed": "No se pudo abrir esa sección de configuración.",
-      "starterPrompts": [
-        "Ayúdame a reducir la latencia del dictado",
-        "Explicar la configuración de posprocesamiento",
-        "Mostrar configuraciones relacionadas con la privacidad"
-      ],
       "description": "Pregunta dónde está un ajuste de Vox Jot y ve directamente al panel recomendado.",
       "placeholder": "¿Cómo activo pulsar para hablar?",
       "inputAriaLabel": "Preguntar al entrenador de configuración",
       "ask": "Preguntar",
       "asking": "Preguntando...",
       "failed": "El entrenador de configuración falló."
-    },
-    "filesContext": {
-      "label": "Archivos y contexto",
-      "title": "Archivos y contexto",
-      "emptyState": "Pegue texto, adjunte archivos o seleccione una carpeta para discutir.",
-      "attachFiles": "Adjuntar archivos",
-      "attachFolder": "Adjuntar carpeta",
-      "pasteText": "Pegar texto",
-      "cancel": "Cancelar",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "Resume el contexto adjunto.",
-        "Compara los detalles clave",
-        "Redactar una respuesta desde este contexto."
-      ]
-    },
-    "common": {
-      "speakReplies": "Hablar Respuestas",
-      "resetConversation": "Restablecer conversación",
-      "typeMessage": "Escribe un mensaje...",
-      "send": "enviar",
-      "holdToSpeak": "Mantenga para hablar",
-      "recording": "Grabando...",
-      "thinking": "Pensando...",
-      "unavailable": "La conversación PersonaPlex requiere Apple Silicon (M1 o posterior).",
-      "helperNotRunning": "El asistente PersonaPlex no se está ejecutando. Inicie el servidor de audio en el puerto 8765.",
-      "helperStarting": "Iniciando el asistente PersonaPlex...",
-      "helperStartFailed": "No se pudo iniciar el asistente de audio PersonaPlex.",
-      "sendFailed": "El asistente no pudo responder a ese mensaje.",
-      "audioCaptureFailed": "No se pudo iniciar la captura de audio. Verifique los permisos del micrófono.",
-      "audioTurnFailed": "El giro de audio falló. Inténtalo de nuevo o escribe en su lugar."
     }
   },
   "listen": {
@@ -1905,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "Iniciando el micrófono…",
       "cloneProfiles": "Clonar perfiles",
       "cloneProfilesDescription": "Cree perfiles de origen de clonación de voz reutilizables y luego convierta cualquier perfil listo en un ajuste preestablecido de voz guardado.",
       "refresh": "Actualizar",
@@ -1946,6 +1904,7 @@
       "profiles": "Perfiles"
     },
     "voiceChanger": {
+      "startingRecording": "Iniciando el micrófono…",
       "title": "Cambiador de voz",
       "downloadingOpenVoice": "Preparando OpenVoice para el cambio de voz sin conexión.",
       "preparing": "Preparando cambiador de voz sin conexión.",
@@ -2048,6 +2007,8 @@
       "tunedVoice": "Ajustada",
       "unavailableVoiceModel": "Modelo no disponible",
       "loadingVoices": "Cargando voces disponibles...",
+      "voiceLoadFailed": "No se pudieron cargar algunas voces.",
+      "retryVoiceLoad": "Reintentar",
       "noVoiceSearchResults": "Ningún preajuste de voz instalado coincide con esos filtros.",
       "tuning": "Ajuste",
       "saveTunedVoice": "Guardar voz ajustada",
@@ -2440,7 +2401,8 @@
         "playbackFailed": "Falló la reproducción del lector.",
         "copyFailed": "No se pudo copiar el texto del documento.",
         "audioPrepareFailed": "No se pudo preparar el audio del lector.",
-        "audioExportFailed": "No se pudo exportar el audio del lector."
+        "audioExportFailed": "No se pudo exportar el audio del lector.",
+        "removeFailed": "No se pudo quitar el documento."
       },
       "title": "Lector",
       "description": "Importa documentos, escuchalos en voz alta y conserva una biblioteca local de lectura.",
@@ -2451,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT o Markdown",
       "viewerEmptyTitle": "No hay ningun documento abierto",
       "viewerEmptyHint": "Elige un documento de tu biblioteca",
-      "exportAudio": "Exportar WAV",
+      "exportAudio": "Exportar {{format}}",
       "exportingAudio": "Exportando",
       "libraryCardBadge": "{{kind}} · tamano {{size}}",
       "sort": {
@@ -2643,7 +2605,8 @@
       "empty": "Ningún motor OCR coincide con los filtros actuales.",
       "download": {
         "preparing": "Preparando descarga…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "Importando archivos del modelo..."
       }
     },
     "tts": {
@@ -2675,7 +2638,8 @@
       "failed": "Error de descarga",
       "retry": "Intentar de nuevo",
       "dismiss": "Descartar",
-      "cancel": "Cancelar descarga"
+      "cancel": "Cancelar descarga",
+      "cancelling": "Cancelando la descarga..."
     },
     "creativeAudio": {
       "title": "Audio creativo",
@@ -3753,6 +3717,34 @@
       "cancelDownload": "No se pudo cancelar la descarga: {{detail}}",
       "deleteModel": "No se pudo eliminar el modelo: {{detail}}",
       "extractModel": "No se pudo extraer el modelo: {{detail}}"
+    }
+  },
+  "pinnedTarget": {
+    "settingsTitle": "Destino fijado",
+    "label": "Mantener el destino de una grabación",
+    "description": "Haz clic en un campo de texto y usa el atajo Fijar campo de texto. El próximo dictado o reunión se añadirá allí mientras trabajas en otro lugar. Se requiere permiso de accesibilidad. Nunca se envían mensajes automáticamente.",
+    "pinShortcut": "Fijar campo de texto",
+    "clearShortcut": "Quitar campo fijado",
+    "status": "Fijado: {{app}}",
+    "bound": "vinculado a la grabación",
+    "next": "próxima grabación",
+    "clear": "Quitar",
+    "copied": "Texto guardado copiado",
+    "copy": "Copiar texto guardado",
+    "working": "En curso…",
+    "retry": "Reintentar inserción en segundo plano",
+    "paste": "Traer la app al frente y pegar",
+    "dismiss": "Cerrar",
+    "inserted": "Insertado en {{app}}",
+    "loadError": "No se pudo cargar la entrega guardada.",
+    "delivery": {
+      "pending": "Guardado · esperando inserción",
+      "delivering": "Insertando en el campo fijado…",
+      "delivered": "Insertado en el campo fijado",
+      "deferred": "Guardado · sin insertar",
+      "partial": "Inserción parcial · revisa el campo",
+      "uncertain": "Inserción sin confirmar · revisa el campo",
+      "cancelled": "Guardado · entrega cancelada"
     }
   }
 }

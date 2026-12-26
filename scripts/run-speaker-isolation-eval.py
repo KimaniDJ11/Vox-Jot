@@ -7,13 +7,16 @@ import argparse
 import json
 import os
 import platform
-import subprocess
 import sys
 import time
+import wave
 from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+# Diagnostic imports must not add disposable bytecode to bundled resources.
+sys.dont_write_bytecode = True
 
 
 DEFAULT_MODELS = (
@@ -193,62 +196,115 @@ def score_turns(
     }
 
 
-def run_model(model_id: str, audio_path: Path, sidecar_path: Path, env: dict[str, str]) -> dict[str, Any]:
-    asr_model = "whisper-diarization" if model_id == "whisper-diarization" else "current_dictation_engine"
-    command = [
-        sys.executable,
-        str(sidecar_path),
-        "--audio",
-        str(audio_path),
-        "--asr-model",
-        asr_model,
-        "--diarization-model",
-        model_id,
-    ]
+def run_owned_speaker(
+    model_id: str, audio_path: Path, env: dict[str, str]
+) -> dict[str, Any]:
+    client = None
     started = time.monotonic()
-    result = subprocess.run(
-        command,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=900,
-        env=env,
-    )
-    elapsed_ms = round((time.monotonic() - started) * 1000)
-    base = {
-        "model_id": model_id,
-        "elapsed_ms": elapsed_ms,
-        "returncode": result.returncode,
-    }
-    if result.returncode != 0:
-        return {
-            **base,
-            "status": "blocked",
-            "error": (result.stderr or result.stdout).strip()[-4000:],
-        }
-
     try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        return {
-            **base,
-            "status": "blocked",
-            "error": f"sidecar returned invalid JSON: {exc}; stderr={result.stderr.strip()[-2000:]}",
-        }
+        repo = Path(__file__).resolve().parents[1]
+        resources = repo / "src-tauri/resources/python"
+        sys.path.insert(0, str(resources))
+        import importlib
+        pyannote = model_id in ("pyannote-community-1", "pyannote-3-1", "reverb-diarization-v2", "whisper-diarization")
+        module = "vox_jot_pyannote" if pyannote else "vox_jot_mlx_diarization"
+        DiarizationClient = importlib.import_module(module + ".client").DiarizationClient
+        from array import array
 
-    if not payload.get("ok"):
+        app_data = default_model_root().parent.parent
+        profile_adapter = "vox_jot_pyannote" if pyannote else "vox_jot_mlx"
+        stt_protocol = json.loads((resources / profile_adapter / "protocol.json").read_text())
+        python = (
+            app_data
+            / ("pyannote-runtime" if pyannote else "mlx-stt-runtime")
+            / stt_protocol["adapter_version"]
+            / "environment/bin/python"
+        )
+        expected_core = json.loads((repo / "speech-runtime/protocol.json").read_text())
+        parent = app_data / "models/tts/runtime/macos-aarch64"
+        roots = [parent, *parent.iterdir()] if parent.is_dir() else []
+        diagnostic_core = env.get("VOX_JOT_DIAGNOSTIC_CORE_ROOT")
+        if diagnostic_core:
+            roots.insert(0, Path(diagnostic_core))
+        core = next(
+            (
+                path
+                for path in roots
+                if (path / "protocol.json").is_file()
+                and json.loads((path / "protocol.json").read_text()) == expected_core
+            ),
+            None,
+        )
+        if core is None or not python.is_file():
+            return {
+                "model_id": model_id,
+                "status": "blocked",
+                "error": "Prepare the managed speaker runtime through Vox Jot Model Hub before this diagnostic.",
+            }
+        import hashlib
+        receipt = json.loads((python.parent.parent / "prepared.json").read_text())
+        if (Path(receipt["core_root"]).resolve() != core.resolve()
+            or receipt["adapter_version"] != stt_protocol["adapter_version"]
+            or receipt["core_version"] != expected_core["adapter_version"]
+            or receipt["requirements_sha256"] != hashlib.sha256((resources / profile_adapter / "requirements.txt").read_bytes()).hexdigest()):
+            raise ValueError("The prepared speaker environment receipt does not match.")
+        with wave.open(str(audio_path)) as audio:
+            if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (
+                1,
+                2,
+                16000,
+            ):
+                raise ValueError("The fixture requires mono 16 kHz PCM16 audio.")
+            integers = array("h", audio.readframes(audio.getnframes()))
+            if sys.byteorder != "little": integers.byteswap()
+            floats = array("f", (sample / 32768.0 for sample in integers))
+            if sys.byteorder != "little": floats.byteswap()
+            pcm = floats.tobytes()
+        client = DiarizationClient(
+            python, resources / module, core, expected_core
+        )
+        source = Path(env["VOX_JOT_SPEECH_ANALYSIS_MODEL_ROOT"]) / model_id
+        backend = model_id
+        if model_id == "whisper-diarization":
+            component = json.loads((resources/"vox_jot_whisperx/protocol.json").read_text())["models"][0]["speaker"]
+            backend = component["model_id"]
+            source = source / component["folder"]
+        client.prepare(source, backend)
+        result = client.diarize(pcm)
+        for turn in result["speaker_turns"]: turn["source_model_id"] = model_id
         return {
-            **base,
-            "status": "blocked",
-            "error": str(payload.get("error") or "sidecar returned ok=false"),
+            "model_id": model_id,
+            "status": "tested",
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "device": client.execution_device or "mlx",
+            "speaker_turns": result["speaker_turns"],
+            "returncode": 0,
         }
+    except Exception as exc:
+        return {"model_id": model_id, "status": "blocked", "error": str(exc)}
+    finally:
+        if client is not None:
+            client.close()
 
-    return {
-        **base,
-        "status": "tested",
-        "device": payload.get("device"),
-        "speaker_turns": payload.get("speaker_turns") or [],
-    }
+
+def run_model(model_id: str, audio_path: Path, env: dict[str, str]) -> dict[str, Any]:
+    if model_id not in DEFAULT_MODELS:
+        return {"model_id": model_id, "status": "blocked", "error": "Unknown canonical speaker model."}
+    if model_id != "onnx-polyvoice-diarization":
+        return run_owned_speaker(model_id, audio_path, env)
+    started = time.monotonic()
+    try:
+        from native_speaker_diagnostic import run_polyvoice
+        payload = run_polyvoice(audio_path)
+        return {
+            "model_id": model_id, "status": "tested", "device": payload["device"],
+            "elapsed_ms": payload["elapsed_ms"][0],
+            "launch_elapsed_ms": round((time.monotonic() - started) * 1000),
+            "owner": payload["adapter"], "adapter_version": payload["adapter_version"],
+            "source_diagnostic": True, "speaker_turns": payload["speaker_turns"], "returncode": 0,
+        }
+    except Exception as exc:
+        return {"model_id": model_id, "status": "blocked", "error": str(exc)}
 
 
 def parse_args() -> argparse.Namespace:
@@ -266,6 +322,7 @@ def parse_args() -> argparse.Namespace:
         default="output/speaker-isolation-eval/results-latest.json",
     )
     parser.add_argument("--model", action="append", dest="models")
+    parser.add_argument("--diagnostic-core-root", type=Path)
     return parser.parse_args()
 
 
@@ -274,18 +331,19 @@ def main() -> int:
     truth_path = Path(args.truth)
     audio_path = Path(args.audio)
     output_path = Path(args.output)
-    sidecar_path = Path("scripts/speech_analysis_sidecar.py")
 
     truth = json.loads(truth_path.read_text(encoding="utf-8"))
     truth_turns = truth["turns"]
 
     env = os.environ.copy()
+    if args.diagnostic_core_root:
+        env["VOX_JOT_DIAGNOSTIC_CORE_ROOT"] = str(args.diagnostic_core_root.resolve())
     env.setdefault("VOX_JOT_SPEECH_ANALYSIS_MODEL_ROOT", str(default_model_root()))
 
     results: list[dict[str, Any]] = []
     for model_id in args.models or DEFAULT_MODELS:
         print(f"Running {model_id}...", file=sys.stderr)
-        result = run_model(model_id, audio_path, sidecar_path, env)
+        result = run_model(model_id, audio_path, env)
         if result["status"] == "tested":
             speaker_turns = result.pop("speaker_turns")
             result.update(score_turns(speaker_turns, truth_turns))
@@ -296,6 +354,7 @@ def main() -> int:
         "methodology_version": "2.0.0",
         "evidence_tier": "diagnostic",
         "ranking_eligible": False,
+        "diagnostic_core_override": env.get("VOX_JOT_DIAGNOSTIC_CORE_ROOT"),
         "ranking_blocker": (
             "The current single four-speaker fixture lacks the required two-speaker, "
             "overlap, noise, and far-field v2 domains."
@@ -306,7 +365,7 @@ def main() -> int:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"Wrote speaker-isolation report to {output_path}")
-    return 0
+    return 0 if all(result["status"] == "tested" for result in results) else 1
 
 
 if __name__ == "__main__":

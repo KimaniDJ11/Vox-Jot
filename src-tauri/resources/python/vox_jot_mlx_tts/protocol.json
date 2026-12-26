@@ -1,0 +1,14 @@
+{
+  "adapter": "vox-jot-mlx-tts",
+  "adapter_version": "2026.10.23.1",
+  "protocol_version": 1,
+  "capabilities": [
+    "model-leases",
+    "voices",
+    "synthesize",
+    "cancel-drain",
+    "warm-idle",
+    "model-generations",
+    "atomic-model-mutations"
+  ]
+}

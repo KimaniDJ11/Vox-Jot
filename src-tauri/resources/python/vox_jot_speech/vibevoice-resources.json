@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "version": "2026.10.23.1",
+  "model_repo": "IrieDinamik/microsoft-VibeVoice-Realtime-0.5B",
+  "model_files": [
+    "config.json",
+    "model.safetensors",
+    "preprocessor_config.json"
+  ],
+  "tokenizer_repo": "Qwen/Qwen2.5-0.5B",
+  "tokenizer_files": [
+    "merges.txt",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "vocab.json",
+    "LICENSE"
+  ],
+  "default_voice": "en-Carter_man",
+  "source": {
+    "url": "https://codeload.github.com/microsoft/VibeVoice/zip/e73d1e17c3754f046352014856a922f8208fb5d3",
+    "revision": "e73d1e17c3754f046352014856a922f8208fb5d3",
+    "sha256": "99f20989e75b5de2e55f633161e362a679c2535a9673c5b88acbe90faf3ea0c6",
+    "bytes": 126571984
+  },
+  "requirements": [
+    "torch==2.11.0",
+    "transformers==4.51.3",
+    "accelerate==1.13.0",
+    "diffusers==0.37.1",
+    "librosa==0.11.0",
+    "numpy==2.4.4",
+    "scipy==1.17.1",
+    "soundfile==0.13.1",
+    "safetensors==0.7.0",
+    "huggingface-hub==0.36.2",
+    "ml-collections==1.1.0",
+    "absl-py==2.4.0"
+  ],
+  "voices": [
+    {
+      "id": "de-Spk0_man",
+      "label": "DE \u00b7 Spk0 man",
+      "locale": null,
+      "relative": "voices/de-Spk0_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/de-Spk0_man.pt",
+      "git_blob_sha1": "740731426768eb1902ede9276c9e1f33fb8bd37f",
+      "bytes": 7039666
+    },
+    {
+      "id": "de-Spk1_woman",
+      "label": "DE \u00b7 Spk1 woman",
+      "locale": null,
+      "relative": "voices/de-Spk1_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/de-Spk1_woman.pt",
+      "git_blob_sha1": "c67e669e718639e1d7e451330e3122eb8a0ac071",
+      "bytes": 5290778
+    },
+    {
+      "id": "en-Carter_man",
+      "label": "EN \u00b7 Carter man",
+      "locale": "en",
+      "relative": "voices/en-Carter_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Carter_man.pt",
+      "git_blob_sha1": "1d795ef667e6641eecb8b22452bb853b089bfdbe",
+      "bytes": 4256002
+    },
+    {
+      "id": "en-Davis_man",
+      "label": "EN \u00b7 Davis man",
+      "locale": "en",
+      "relative": "voices/en-Davis_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Davis_man.pt",
+      "git_blob_sha1": "a259516c4d777016dbdc6ed925389cb35f2a6e4b",
+      "bytes": 2471258
+    },
+    {
+      "id": "en-Emma_woman",
+      "label": "EN \u00b7 Emma woman",
+      "locale": "en",
+      "relative": "voices/en-Emma_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Emma_woman.pt",
+      "git_blob_sha1": "9876ca31f3fad23cea06ea4b73bfea799c3c747b",
+      "bytes": 3343090
+    },
+    {
+      "id": "en-Frank_man",
+      "label": "EN \u00b7 Frank man",
+      "locale": "en",
+      "relative": "voices/en-Frank_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Frank_man.pt",
+      "git_blob_sha1": "2c37e82fc01855700bcf1f9389cc6ac11f54d789",
+      "bytes": 3359578
+    },
+    {
+      "id": "en-Grace_woman",
+      "label": "EN \u00b7 Grace woman",
+      "locale": "en",
+      "relative": "voices/en-Grace_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Grace_woman.pt",
+      "git_blob_sha1": "366bda87ee88da801999dd649d95f1f685cd63b5",
+      "bytes": 2772466
+    },
+    {
+      "id": "en-Mike_man",
+      "label": "EN \u00b7 Mike man",
+      "locale": "en",
+      "relative": "voices/en-Mike_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/en-Mike_man.pt",
+      "git_blob_sha1": "f02ef03fb2c325c2be20c4c3e83b41e0a423b5a4",
+      "bytes": 2016234
+    },
+    {
+      "id": "fr-Spk0_man",
+      "label": "FR \u00b7 Spk0 man",
+      "locale": null,
+      "relative": "voices/fr-Spk0_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/fr-Spk0_man.pt",
+      "git_blob_sha1": "dcc72ffd49bf63b21ad49f895ea5fd8d46327b83",
+      "bytes": 4386482
+    },
+    {
+      "id": "fr-Spk1_woman",
+      "label": "FR \u00b7 Spk1 woman",
+      "locale": null,
+      "relative": "voices/fr-Spk1_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/fr-Spk1_woman.pt",
+      "git_blob_sha1": "48756ff630f80e29949489a46c8cb415249b24d8",
+      "bytes": 4272170
+    },
+    {
+      "id": "in-Samuel_man",
+      "label": "IN \u00b7 Samuel man",
+      "locale": null,
+      "relative": "voices/in-Samuel_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/in-Samuel_man.pt",
+      "git_blob_sha1": "9338cb669b22a80f0c0a7ba5f15e7713ce4cf9c9",
+      "bytes": 3782658
+    },
+    {
+      "id": "it-Spk0_woman",
+      "label": "IT \u00b7 Spk0 woman",
+      "locale": null,
+      "relative": "voices/it-Spk0_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/it-Spk0_woman.pt",
+      "git_blob_sha1": "c57fc61f6cec310ca4ad9bd303d8a50e1872d13f",
+      "bytes": 2552026
+    },
+    {
+      "id": "it-Spk1_man",
+      "label": "IT \u00b7 Spk1 man",
+      "locale": null,
+      "relative": "voices/it-Spk1_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/it-Spk1_man.pt",
+      "git_blob_sha1": "68b658e5a4f9b0010f9b634e041a97dc787e2577",
+      "bytes": 2854514
+    },
+    {
+      "id": "jp-Spk0_man",
+      "label": "JP \u00b7 Spk0 man",
+      "locale": null,
+      "relative": "voices/jp-Spk0_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/jp-Spk0_man.pt",
+      "git_blob_sha1": "bf710af211e9df24bb05f39ab96e7b21a8fc151c",
+      "bytes": 4668234
+    },
+    {
+      "id": "jp-Spk1_woman",
+      "label": "JP \u00b7 Spk1 woman",
+      "locale": null,
+      "relative": "voices/jp-Spk1_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/jp-Spk1_woman.pt",
+      "git_blob_sha1": "4ea2def0b30b5cc61f2179be7fd29cafe85485dd",
+      "bytes": 4637994
+    },
+    {
+      "id": "kr-Spk0_woman",
+      "label": "KR \u00b7 Spk0 woman",
+      "locale": null,
+      "relative": "voices/kr-Spk0_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/kr-Spk0_woman.pt",
+      "git_blob_sha1": "42646663e0d9df5cc0fea69d2fc1e2004b933d1b",
+      "bytes": 4154002
+    },
+    {
+      "id": "kr-Spk1_man",
+      "label": "KR \u00b7 Spk1 man",
+      "locale": null,
+      "relative": "voices/kr-Spk1_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/kr-Spk1_man.pt",
+      "git_blob_sha1": "c0eaafaeccac4d446a32dc2a12acf7bbb43c95d9",
+      "bytes": 5865138
+    },
+    {
+      "id": "nl-Spk0_man",
+      "label": "NL \u00b7 Spk0 man",
+      "locale": null,
+      "relative": "voices/nl-Spk0_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/nl-Spk0_man.pt",
+      "git_blob_sha1": "edeb893336d1dc23e94ce6143350d5f0d0fec951",
+      "bytes": 3704498
+    },
+    {
+      "id": "nl-Spk1_woman",
+      "label": "NL \u00b7 Spk1 woman",
+      "locale": null,
+      "relative": "voices/nl-Spk1_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/nl-Spk1_woman.pt",
+      "git_blob_sha1": "5014702b1a9c0a6c87060c66b160dacff65b69f4",
+      "bytes": 5095874
+    },
+    {
+      "id": "pl-Spk0_man",
+      "label": "PL \u00b7 Spk0 man",
+      "locale": null,
+      "relative": "voices/pl-Spk0_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pl-Spk0_man.pt",
+      "git_blob_sha1": "f81b24ddd8d4bb00d71615fda399a1e2cf9e6356",
+      "bytes": 3750522
+    },
+    {
+      "id": "pl-Spk1_woman",
+      "label": "PL \u00b7 Spk1 woman",
+      "locale": null,
+      "relative": "voices/pl-Spk1_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pl-Spk1_woman.pt",
+      "git_blob_sha1": "a55ed5a5bdcb1b05ca2bc13c35ae226430b1025c",
+      "bytes": 4978626
+    },
+    {
+      "id": "pt-Spk0_woman",
+      "label": "PT \u00b7 Spk0 woman",
+      "locale": null,
+      "relative": "voices/pt-Spk0_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pt-Spk0_woman.pt",
+      "git_blob_sha1": "0316c77f05f2bdadfb271acc4d8432f99e5b6eea",
+      "bytes": 2268290
+    },
+    {
+      "id": "pt-Spk1_man",
+      "label": "PT \u00b7 Spk1 man",
+      "locale": null,
+      "relative": "voices/pt-Spk1_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/pt-Spk1_man.pt",
+      "git_blob_sha1": "db7ca1b664a5fe8a24c500c5128627853339ac35",
+      "bytes": 3554890
+    },
+    {
+      "id": "sp-Spk0_woman",
+      "label": "SP \u00b7 Spk0 woman",
+      "locale": null,
+      "relative": "voices/sp-Spk0_woman.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/sp-Spk0_woman.pt",
+      "git_blob_sha1": "4b84fa25f8529a93b8486326413ec91e619ad651",
+      "bytes": 4243906
+    },
+    {
+      "id": "sp-Spk1_man",
+      "label": "SP \u00b7 Spk1 man",
+      "locale": null,
+      "relative": "voices/sp-Spk1_man.pt",
+      "url": "https://raw.githubusercontent.com/microsoft/VibeVoice/e73d1e17c3754f046352014856a922f8208fb5d3/demo/voices/streaming_model/sp-Spk1_man.pt",
+      "git_blob_sha1": "ec5698ae498246e1fdfc61d3b24bdecadbfb8149",
+      "bytes": 5130522
+    }
+  ],
+  "platforms": ["macos-aarch64", "linux-x64", "windows-x64"]
+}

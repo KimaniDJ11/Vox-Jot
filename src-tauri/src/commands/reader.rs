@@ -8,27 +8,27 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
+use std::process::Command;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+
+mod runtime;
+use runtime::Python;
+pub(crate) use runtime::{Profile as ReaderRuntimeProfile, ReaderRuntimes};
+mod repository;
+pub(crate) use repository::{DocumentUse, ReaderRepositories};
+use repository::{ReadTicket, Repository};
+mod page_render;
+mod transform;
+mod visits;
+pub(crate) use visits::{ReaderVisits, ReaderWorkIntent, ReaderWorkKind};
 use zip::ZipArchive;
 
 const MAX_SECTION_CHARS: usize = 1_800;
-const READER_DOCUMENTS_DIR: &str = "documents";
-const READER_AUDIO_CACHE_DIR: &str = "audio-cache";
-const READER_LIBRARY_FILE: &str = "library.json";
-const READER_RUNTIME_VERSION: &str =
-    "reader-runtime-v1|PyMuPDF==1.24.14|python-docx==1.1.2|ebooklib==0.18";
-const READER_RUNTIME_PACKAGES: &[&str] =
-    &["PyMuPDF==1.24.14", "python-docx==1.1.2", "ebooklib==0.18"];
-// Optional precise word-alignment dependency, installed on demand and kept
-// separate from the mandatory extraction packages so an install failure can
-// never break document import (playback falls back to proportional timings).
-// Pinned to an exact version for reproducible, auditable installs.
-const READER_ALIGN_VERSION: &str = "reader-align-v2|faster-whisper==1.0.3";
-const READER_ALIGN_PACKAGES: &[&str] = &["faster-whisper==1.0.3"];
-
 // Resource limits for document import / page render. These bound memory, disk,
 // and worker time so a huge or hostile document can't exhaust the host or stall
 // a blocking worker. Extraction/render run in untrusted-input territory (the
@@ -39,9 +39,10 @@ const MAX_READER_TEXT_CHARS: usize = 5_000_000;
 const MAX_READER_FALLBACK_XML_BYTES: u64 = 64 * 1024 * 1024;
 const READER_EXTRACT_TIMEOUT: Duration = Duration::from_secs(180);
 const READER_RENDER_TIMEOUT: Duration = Duration::from_secs(60);
+const READER_SETUP_TIMEOUT: Duration = Duration::from_secs(600);
+const READER_REMOVE_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_READER_EXTRACT_STDOUT_BYTES: usize = 96 * 1024 * 1024;
 const MAX_READER_RENDER_STDOUT_BYTES: usize = 48 * 1024 * 1024;
-const READER_SUBPROCESS_STDERR_CAP: usize = 64 * 1024;
 const NO_EXTRACTABLE_PDF_TEXT: &str =
     "This PDF opened, but Vox Jot could not find selectable text to read aloud.";
 
@@ -103,6 +104,26 @@ pub struct ReaderDocument {
     pub sections: Vec<ReaderDocumentSection>,
 }
 
+/// Opaque durable content generation. Per-unit IPC retains one string argument;
+/// its canonical book ID and cache namespace belong to the cached repository.
+pub type ReaderDocumentHandle = String;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ReaderOpenedDocument {
+    #[serde(flatten)]
+    pub document: ReaderDocument,
+    pub handle: ReaderDocumentHandle,
+}
+
+/// A webview visit is separate from the durable content generation. Closing it
+/// cancels that visit's background batches without retiring the stored book.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ReaderOpenedVisit {
+    #[serde(flatten)]
+    pub opened: ReaderOpenedDocument,
+    pub visit: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ReaderStoredDocument {
     pub id: String,
@@ -120,12 +141,6 @@ pub struct ReaderStoredDocument {
     pub updated_at_ms: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ReaderLibraryStore {
-    #[serde(default)]
-    documents: Vec<ReaderStoredDocument>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ReaderDocumentCacheEnvelope {
     source_path: String,
@@ -137,22 +152,74 @@ struct ReaderDocumentCacheEnvelope {
 
 #[tauri::command]
 #[specta::specta]
+pub fn reserve_reader_visit(app: AppHandle, window: tauri::Window) -> Result<String, String> {
+    ReaderVisits::get(&app).reserve(window.label())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn read_reader_document(
     app: AppHandle,
+    window: tauri::Window,
     source_path: String,
-) -> Result<ReaderDocument, String> {
+    visit: String,
+) -> Result<ReaderOpenedVisit, String> {
+    let visits = ReaderVisits::get(&app);
+    let opening = visits.admit_open(window.label(), &visit)?;
+    let opened =
+        open_reader_document_owned(app.clone(), source_path, opening.cancelled.clone()).await?;
+    opening.publish(opened.handle.clone())?;
+    Ok(ReaderOpenedVisit { opened, visit })
+}
+
+/// Authenticated transports own independent requests, not a webview visit.
+pub(crate) async fn open_reader_document(
+    app: AppHandle,
+    source_path: String,
+) -> Result<ReaderOpenedDocument, String> {
+    let cancellation = ReadCancellation(Arc::new(AtomicBool::new(false)));
+    open_reader_document_owned(app, source_path, cancellation.0.clone()).await
+}
+
+/// Read callers own the waiter; the blocking worker owns its document/runtime
+/// through actual setup/extraction/render drain. A dropped future cancels only
+/// its flag. Shared by source opening and visit-owned page rendering.
+struct ReadCancellation(Arc<AtomicBool>);
+impl Drop for ReadCancellation {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+async fn open_reader_document_owned(
+    app: AppHandle,
+    source_path: String,
+    cancelled: Arc<AtomicBool>,
+) -> Result<ReaderOpenedDocument, String> {
+    let repository = ReaderRepositories::get(&app)?;
+    let ticket = repository
+        .admit_read_with_flag(
+            &reader_document_id(Path::new(&source_path)),
+            cancelled.clone(),
+        )
+        .await?;
     tokio::task::spawn_blocking(move || {
+        ticket.check()?;
         let extractor_path = resolve_reader_extractor(&app).ok();
-        let python_path = ensure_reader_python(&app)
-            .ok()
-            .or_else(locate_reader_python);
-        let reader_data_dir = crate::storage_paths::reader_data_dir(&app).ok();
-        read_reader_document_blocking(
+        let document = read_reader_document_blocking(
             &source_path,
             extractor_path.as_deref(),
-            python_path.as_deref(),
-            reader_data_dir.as_deref(),
-        )
+            Some(Python::Managed {
+                app: &app,
+                flag: &cancelled,
+            }),
+            Some((&repository, &ticket)),
+        )?;
+        if let Err(err) = app.emit("reader-library-changed", ()) {
+            log::warn!("Reader library notification failed: {err}");
+        }
+        let handle = ticket.handle()?;
+        Ok(ReaderOpenedDocument { document, handle })
     })
     .await
     .map_err(|err| format!("Reader document task failed: {err}"))?
@@ -160,151 +227,98 @@ pub async fn read_reader_document(
 
 #[tauri::command]
 #[specta::specta]
+pub fn close_reader_visit(app: AppHandle, window: tauri::Window, visit: String) {
+    ReaderVisits::get(&app).close_visit(window.label(), &visit);
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn advance_reader_audio_context(
+    app: AppHandle,
+    window: tauri::Window,
+    visit: String,
+    revision: u64,
+) -> Result<(), String> {
+    ReaderVisits::get(&app).advance_audio(window.label(), &visit, revision)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_reader_work(
+    app: AppHandle,
+    window: tauri::Window,
+    work: ReaderWorkIntent,
+) -> Result<(), String> {
+    ReaderVisits::get(&app).cancel_work(window.label(), &work)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn list_reader_documents(app: AppHandle) -> Result<Vec<ReaderStoredDocument>, String> {
-    tokio::task::spawn_blocking(move || {
-        let reader_data_dir = crate::storage_paths::reader_data_dir(&app)
-            .map_err(|err| format!("Failed to resolve Reader library directory: {err}"))?;
-        Ok(read_reader_library_store(&reader_data_dir)
-            .unwrap_or_default()
-            .documents)
-    })
-    .await
-    .map_err(|err| format!("Reader library task failed: {err}"))?
+    tokio::task::spawn_blocking(move || ReaderRepositories::get(&app)?.list())
+        .await
+        .map_err(|err| format!("Reader library task failed: {err}"))?
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_reader_document(app: AppHandle, id: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        let reader_data_dir = crate::storage_paths::reader_data_dir(&app)
-            .map_err(|err| format!("Failed to resolve Reader library directory: {err}"))?;
-        remove_reader_document_from_store(&reader_data_dir, &id)
+    let repository = ReaderRepositories::get(&app)?;
+    let removal = repository.admit_removal(&id).await?;
+    // This owned control task survives a disconnected caller, including the
+    // asynchronous drain wait before filesystem/database work is submitted.
+    tokio::spawn(async move {
+        removal.complete(READER_REMOVE_DRAIN_TIMEOUT).await?;
+        if let Err(err) = app.emit("reader-library-changed", ()) {
+            log::warn!("Reader library notification failed: {err}");
+        }
+        Ok(())
     })
     .await
     .map_err(|err| format!("Reader remove task failed: {err}"))?
 }
 
-/// Max characters of document text sent to the AI for a transform. Keeps the
-/// request within typical context windows and bounds cost for large books.
-const READER_TRANSFORM_MAX_INPUT_CHARS: usize = 24_000;
-
-fn reader_transform_prompts(task: &str) -> Result<(&'static str, &'static str), String> {
-    Ok(match task {
-        "summarize" => (
-            "You are a precise summarizer. Produce a faithful, well-organized summary and return only the summary.",
-            "Summarize the following document into a clear overview of the key points, using short paragraphs or bullet points.",
-        ),
-        "cleanup" => (
-            "You tidy up extracted document text so it reads naturally aloud. Return only the cleaned text.",
-            "Clean up the following extracted text: repair broken line breaks, hyphenation, and spacing, and drop stray page numbers or artifacts. Preserve all wording and meaning.",
-        ),
-        "notes" => (
-            "You convert documents into structured study notes. Return only the notes.",
-            "Turn the following document into structured notes with clear headings and concise bullet points.",
-        ),
-        "action_items" => (
-            "You extract concrete action items from documents. Return only a bulleted list.",
-            "Extract the concrete action items, tasks, or follow-ups from the following document as a bulleted list. If there are none, say there are no action items.",
-        ),
-        other => return Err(format!("Unknown Reader transform task: {other}")),
-    })
-}
-
-/// Run an AI transform (summarize / clean up / notes / action items) over the
-/// document text using the user's configured post-processing provider — the
-/// same provider/model/key resolution as dictation post-processing, so it
-/// reuses Ollama, Apple Intelligence, OpenAI, ModelScope, etc.
 #[tauri::command]
 #[specta::specta]
 pub async fn reader_transform_text(
     app: AppHandle,
+    window: tauri::Window,
+    work: ReaderWorkIntent,
+    document: ReaderDocumentHandle,
     text: String,
     task: String,
 ) -> Result<String, String> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err("There is no document text to transform.".to_string());
-    }
-    let (system_prompt, instruction) = reader_transform_prompts(&task)?;
+    transform::for_visit(app, window.label(), work, document, text, task).await
+}
 
-    let mut input = trimmed.to_string();
-    if input.chars().count() > READER_TRANSFORM_MAX_INPUT_CHARS {
-        let truncated: String = input
-            .chars()
-            .take(READER_TRANSFORM_MAX_INPUT_CHARS)
-            .collect();
-        input = format!("{truncated}\n\n[Document truncated for length.]");
-    }
-    let user_prompt = format!("{instruction}\n\nDocument:\n{input}");
-
-    let settings = crate::settings::get_settings(&app);
-    let provider = settings.active_post_process_provider().cloned().ok_or_else(|| {
-        "No AI provider is configured. Choose a provider and model under Settings → Models & AI."
-            .to_string()
-    })?;
-
-    if settings.local_privacy_mode && !crate::settings::post_process_provider_is_local(&provider) {
-        return Err(
-            "Local privacy mode is on. Choose a local AI provider to transform documents."
-                .to_string(),
-        );
-    }
-
-    if provider.id == crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            return tokio::task::spawn_blocking(move || {
-                crate::apple_intelligence::process_text_with_system_prompt(
-                    system_prompt,
-                    &user_prompt,
-                    0,
-                )
-            })
-            .await
-            .map_err(|err| format!("Reader transform task failed: {err}"))?;
-        }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            let _ = system_prompt;
-            return Err("Apple Intelligence is only available on Apple silicon Macs.".to_string());
-        }
-    }
-
-    let model = settings
-        .post_process_models
-        .get(&provider.id)
-        .cloned()
-        .unwrap_or_default();
-    if model.trim().is_empty() {
-        return Err(format!(
-            "No model is selected for {}. Pick a model under Settings → Models & AI.",
-            provider.label
-        ));
-    }
-
-    let api_key = crate::secret_store::get_post_process_api_key(&provider.id)
-        .unwrap_or_default()
-        .unwrap_or_default();
-
-    let combined_prompt = format!("{system_prompt}\n\n{user_prompt}");
-    crate::llm_client::send_chat_completion(Some(&app), &provider, api_key, &model, combined_prompt)
-        .await
-        .map_err(|err| format!("AI request failed: {err}"))?
-        .ok_or_else(|| "The AI provider returned an empty response.".to_string())
+pub(crate) async fn transform_reader_request(
+    app: AppHandle,
+    text: String,
+    task: String,
+) -> Result<String, String> {
+    transform::for_request(app, text, task).await
 }
 
 fn read_reader_document_blocking(
     source_path: &str,
     extractor_path: Option<&Path>,
-    python_path: Option<&Path>,
-    reader_data_dir: Option<&Path>,
+    python_path: Option<Python<'_>>,
+    repository: Option<(&Repository, &ReadTicket)>,
 ) -> Result<ReaderDocument, String> {
+    let not_cancelled = AtomicBool::new(false);
+    let stop = repository
+        .map(|(_, ticket)| ticket.cancellation())
+        .unwrap_or(&not_cancelled);
+    if stop.load(Ordering::Acquire) {
+        return Err(ReaderHelperError::cancelled().to_string());
+    }
     let path = PathBuf::from(source_path);
     let id = reader_document_id(&path);
     if !path.is_file() {
-        if let Some(reader_data_dir) = reader_data_dir {
-            if let Some(document) = read_cached_reader_document_by_id(reader_data_dir, &id) {
-                return Ok(document);
+        if let Some((repository, ticket)) = repository {
+            if let Some(cached) = repository.cached(ticket)? {
+                repository.touch(ticket)?;
+                return Ok(cached.document);
             }
         }
         return Err(format!("'{}' is not a readable file.", source_path));
@@ -320,10 +334,11 @@ fn read_reader_document_blocking(
     let kind = kind_from_path(&path)?;
     let source_modified_ms = metadata.modified().ok().and_then(system_time_millis);
 
-    if let Some(reader_data_dir) = reader_data_dir {
-        if let Some(document) =
-            read_cached_reader_document(reader_data_dir, &id, metadata.len(), source_modified_ms)
-        {
+    if let Some((repository, ticket)) = repository {
+        if let Some(cached) = repository.cached(ticket)?.filter(|cached| {
+            cached.source_size == metadata.len() && cached.source_modified_ms == source_modified_ms
+        }) {
+            let document = cached.document;
             // Don't serve a degraded cache (Rust fallback / placeholder — no
             // thumbnail, no layout) when the Python extractor is now available.
             // Re-extract so the preview + layout upgrade takes effect without the
@@ -334,6 +349,7 @@ fn read_reader_document_blocking(
                 "rust-fallback" | "pdf-placeholder"
             );
             if !(degraded && python_available) {
+                repository.touch(ticket)?;
                 return Ok(document);
             }
         }
@@ -350,7 +366,7 @@ fn read_reader_document_blocking(
     }
 
     if let (Some(extractor_path), Some(python_path)) = (extractor_path, python_path) {
-        match extract_with_python(&path, extractor_path, python_path) {
+        match extract_with_python(&path, extractor_path, python_path, stop) {
             Ok(extracted) => {
                 let document = build_reader_document_from_extraction(
                     id,
@@ -361,16 +377,19 @@ fn read_reader_document_blocking(
                     kind,
                     extracted,
                 )?;
-                if let Some(reader_data_dir) = reader_data_dir {
-                    persist_reader_document(reader_data_dir, &document, metadata.len())?;
+                if let Some((repository, ticket)) = repository {
+                    repository.save(ticket, &document)?;
                 }
                 return Ok(document);
             }
-            Err(err) if err.is_resource_limit() => return Err(err.to_string()),
+            Err(err) if err.prevents_fallback() => return Err(err.to_string()),
             Err(_) => {}
         }
     }
 
+    if stop.load(Ordering::Acquire) {
+        return Err(ReaderHelperError::cancelled().to_string());
+    }
     let raw_text = match kind {
         ReaderDocumentKind::Pdf => match pdf_extract::extract_text(&path) {
             Ok(text) => text,
@@ -383,8 +402,8 @@ fn read_reader_document_blocking(
                     name,
                     "pdf-placeholder",
                 );
-                if let Some(reader_data_dir) = reader_data_dir {
-                    persist_reader_document(reader_data_dir, &document, metadata.len())?;
+                if let Some((repository, ticket)) = repository {
+                    repository.save(ticket, &document)?;
                 }
                 return Ok(document);
             }
@@ -404,8 +423,8 @@ fn read_reader_document_blocking(
                 name,
                 "pdf-placeholder",
             );
-            if let Some(reader_data_dir) = reader_data_dir {
-                persist_reader_document(reader_data_dir, &document, metadata.len())?;
+            if let Some((repository, ticket)) = repository {
+                repository.save(ticket, &document)?;
             }
             return Ok(document);
         }
@@ -429,8 +448,8 @@ fn read_reader_document_blocking(
         pages,
         sections,
     };
-    if let Some(reader_data_dir) = reader_data_dir {
-        persist_reader_document(reader_data_dir, &document, metadata.len())?;
+    if let Some((repository, ticket)) = repository {
+        repository.save(ticket, &document)?;
     }
     Ok(document)
 }
@@ -490,80 +509,6 @@ fn resolve_reader_extractor(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| format!("Failed to resolve Reader extractor: {err}"))
 }
 
-fn ensure_reader_python(app: &AppHandle) -> Result<PathBuf, String> {
-    if let Some(path) = reader_python_from_env("VOX_JOT_READER_PYTHON") {
-        return Ok(path);
-    }
-
-    let runtime_dir = crate::storage_paths::reader_runtime_dir(app)
-        .map_err(|err| format!("Failed to resolve Reader runtime directory: {err}"))?;
-    let venv_dir = runtime_dir.join(".venv");
-    let python = venv_python_path(&venv_dir);
-    let marker_path = runtime_dir.join("reader-runtime.version");
-
-    if python.is_file()
-        && fs::read_to_string(&marker_path)
-            .map(|value| value.trim() == READER_RUNTIME_VERSION)
-            .unwrap_or(false)
-    {
-        return Ok(python);
-    }
-
-    fs::create_dir_all(&runtime_dir).map_err(|err| {
-        format!(
-            "Failed to create Reader runtime directory '{}': {err}",
-            runtime_dir.display()
-        )
-    })?;
-
-    let bootstrap_python = locate_reader_python()
-        .ok_or_else(|| "Could not locate Python to create the Reader runtime.".to_string())?;
-    // Always (re)create with --clear. We only reach here when the version marker
-    // is missing or stale, so any existing venv is partial or broken (e.g. one
-    // created earlier from a relocatable uv-managed Python whose stdlib can't be
-    // resolved). --clear wipes it so we recover instead of pip-installing into a
-    // dead interpreter.
-    let output = Command::new(&bootstrap_python)
-        .arg("-m")
-        .arg("venv")
-        .arg("--clear")
-        .arg(&venv_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|err| {
-            format!(
-                "Failed to create Reader runtime with '{}': {err}",
-                bootstrap_python.display()
-            )
-        })?;
-    if !output.status.success() {
-        return Err(command_stderr_or_status(
-            "Reader Python runtime creation failed",
-            &output,
-        ));
-    }
-
-    run_python_module(
-        &python,
-        "pip",
-        &["install", "--disable-pip-version-check", "--upgrade", "pip"],
-    )?;
-    let mut install_args = vec!["install", "--disable-pip-version-check", "--no-input"];
-    install_args.extend(READER_RUNTIME_PACKAGES.iter().copied());
-    run_python_module(&python, "pip", &install_args)?;
-
-    fs::write(&marker_path, format!("{READER_RUNTIME_VERSION}\n")).map_err(|err| {
-        format!(
-            "Failed to write Reader runtime marker '{}': {err}",
-            marker_path.display()
-        )
-    })?;
-
-    Ok(python)
-}
-
 /// Resolve a bundled Reader Python helper script (e.g. `reader_align.py`,
 /// `reader_page.py`) by file name. A `VOX_JOT_<STEM>` env var (e.g.
 /// `VOX_JOT_READER_ALIGN`) overrides the bundled path for dev/tests.
@@ -583,63 +528,31 @@ pub(crate) fn resolve_reader_script(app: &AppHandle, file_name: &str) -> Result<
         .map_err(|err| format!("Failed to resolve Reader script '{file_name}': {err}"))
 }
 
-/// Ensure the optional Whisper alignment dependency (faster-whisper) is present
-/// in the Reader runtime. Best-effort and tracked by its own marker so it is
-/// only installed once; separate from the mandatory extraction packages.
-pub(crate) fn ensure_reader_alignment_runtime(app: &AppHandle) -> Result<PathBuf, String> {
-    let python = ensure_reader_python(app)?;
-    let runtime_dir = crate::storage_paths::reader_runtime_dir(app)
-        .map_err(|err| format!("Failed to resolve Reader runtime directory: {err}"))?;
-    let marker_path = runtime_dir.join("reader-align.version");
-    if fs::read_to_string(&marker_path)
-        .map(|value| value.trim() == READER_ALIGN_VERSION)
-        .unwrap_or(false)
-    {
-        return Ok(python);
-    }
-    let mut install_args = vec!["install", "--disable-pip-version-check", "--no-input"];
-    install_args.extend(READER_ALIGN_PACKAGES.iter().copied());
-    run_python_module(&python, "pip", &install_args)?;
-    fs::write(&marker_path, format!("{READER_ALIGN_VERSION}\n")).map_err(|err| {
-        format!(
-            "Failed to write Reader alignment marker '{}': {err}",
-            marker_path.display()
-        )
-    })?;
-    Ok(python)
-}
-
-fn reader_python_from_env(variable: &str) -> Option<PathBuf> {
-    let custom = std::env::var(variable).ok()?;
-    let path = PathBuf::from(custom);
-    path.is_file().then_some(path)
-}
-
-fn venv_python_path(venv_dir: &Path) -> PathBuf {
-    if cfg!(target_os = "windows") {
-        venv_dir.join("Scripts").join("python.exe")
+fn check_reader_setup(stop: &AtomicBool) -> Result<(), String> {
+    if stop.load(Ordering::Acquire) {
+        Err(ReaderHelperError::cancelled().to_string())
     } else {
-        venv_dir.join("bin").join("python")
+        Ok(())
     }
 }
 
-fn run_python_module(python: &Path, module: &str, args: &[&str]) -> Result<(), String> {
-    let output = Command::new(python)
-        .arg("-m")
-        .arg(module)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|err| format!("Failed to run '{} -m {module}': {err}", python.display()))?;
+fn run_reader_setup_command(
+    command: Command,
+    stop: &AtomicBool,
+    label: &str,
+) -> Result<(), String> {
+    let output = crate::owned_command::run(
+        command,
+        stop,
+        Some(READER_SETUP_TIMEOUT),
+        crate::owned_command::Stdout::Tail,
+    )
+    .map_err(|err| format!("{label}: {err}"))?;
+    check_reader_setup(stop)?;
     if output.status.success() {
         Ok(())
     } else {
-        Err(command_stderr_or_status(
-            &format!("Reader Python module '{module}' failed"),
-            &output,
-        ))
+        Err(command_stderr_or_status(label, &output))
     }
 }
 
@@ -652,52 +565,19 @@ fn command_stderr_or_status(label: &str, output: &std::process::Output) -> Strin
     }
 }
 
-fn locate_reader_python() -> Option<PathBuf> {
-    for variable in ["VOX_JOT_READER_PYTHON", "OCR_RUNTIME_PYTHON"] {
-        if let Some(path) = reader_python_from_env(variable) {
-            return Some(path);
-        }
-    }
-
-    // Prefer a Homebrew/framework Python 3.11. PATH can surface a uv-managed
-    // standalone python3.11 first, and `python -m venv` against those produces a
-    // broken venv: the stdlib path resolves to a build-time `/install` prefix, so
-    // the venv interpreter can't import `encodings` and every pip install fails
-    // (forcing the thumbnail-less Rust fallback). The Homebrew builds create
-    // working venvs, matching the other Vox Jot Python sidecars.
-    #[cfg(target_os = "macos")]
-    for candidate in [
-        "/opt/homebrew/bin/python3.11",
-        "/opt/homebrew/opt/python@3.11/bin/python3.11",
-        "/usr/local/bin/python3.11",
-    ] {
-        let path = PathBuf::from(candidate);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-
-    let candidates: &[&str] = if cfg!(target_os = "windows") {
-        &["python.exe", "python"]
-    } else {
-        &["python3.11", "python3", "python"]
-    };
+#[cfg(test)]
+fn fixture_reader_python() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        for candidate in candidates {
-            let path = dir.join(candidate);
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-    }
-    None
+    std::env::split_paths(&path)
+        .flat_map(|directory| ["python3", "python"].map(|name| directory.join(name)))
+        .find(|path| path.is_file())
 }
 
 #[derive(Debug)]
 struct ReaderHelperError {
     message: String,
     resource_limit: bool,
+    cancelled: bool,
 }
 
 impl ReaderHelperError {
@@ -705,6 +585,7 @@ impl ReaderHelperError {
         Self {
             message: message.into(),
             resource_limit: false,
+            cancelled: false,
         }
     }
 
@@ -712,9 +593,21 @@ impl ReaderHelperError {
         Self {
             message: message.into(),
             resource_limit: true,
+            cancelled: false,
         }
     }
 
+    fn cancelled() -> Self {
+        Self {
+            message: "This Reader request was cancelled or replaced.".into(),
+            resource_limit: false,
+            cancelled: true,
+        }
+    }
+    fn prevents_fallback(&self) -> bool {
+        self.cancelled || self.resource_limit
+    }
+    #[cfg(test)]
     fn is_resource_limit(&self) -> bool {
         self.resource_limit
     }
@@ -726,125 +619,55 @@ impl std::fmt::Display for ReaderHelperError {
     }
 }
 
-/// Read a child pipe into a buffer capped at `cap` bytes, but keep draining
-/// past the cap so the child never blocks on a full pipe. Returns the captured
-/// bytes and whether the stream was truncated (exceeded the cap).
-fn read_stream_capped<R: Read + Send + 'static>(
-    mut reader: R,
-    cap: usize,
-) -> thread::JoinHandle<(Vec<u8>, bool)> {
-    thread::spawn(move || {
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 16 * 1024];
-        let mut truncated = false;
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if buf.len() < cap {
-                        let take = n.min(cap - buf.len());
-                        buf.extend_from_slice(&chunk[..take]);
-                        if take < n {
-                            truncated = true;
-                        }
-                    } else {
-                        truncated = true;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-        (buf, truncated)
-    })
-}
-
-/// Run a Reader helper subprocess (extractor / page renderer) over untrusted
-/// document input with a hard time limit and a stdout byte cap. On timeout the
-/// child is killed; on oversized output an error is returned. stdout/stderr are
-/// drained on threads so a chatty child can't deadlock on a full pipe.
+/// The shared owned-command supervisor retains the exact process tree through
+/// cancellation/reap. Structured output is complete within the cap or fails.
 fn run_reader_subprocess_capped(
-    mut command: Command,
+    command: Command,
     timeout: Duration,
     max_stdout_bytes: usize,
+    stop: &AtomicBool,
 ) -> Result<Vec<u8>, ReaderHelperError> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| {
-            ReaderHelperError::recoverable(format!("Failed to start Reader helper: {err}"))
-        })?;
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(ReaderHelperError::recoverable(
-            "Failed to capture Reader helper output.",
-        ));
-    };
-    let Some(stderr) = child.stderr.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(ReaderHelperError::recoverable(
-            "Failed to capture Reader helper errors.",
-        ));
-    };
-    let stdout_handle = read_stream_capped(stdout, max_stdout_bytes);
-    let stderr_handle = read_stream_capped(stderr, READER_SUBPROCESS_STDERR_CAP);
-
-    let start = Instant::now();
-    let exit_status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                thread::sleep(Duration::from_millis(40));
-            }
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(ReaderHelperError::recoverable(format!(
-                    "Failed to wait for Reader helper: {err}"
-                )));
-            }
-        }
-    };
-
-    let (stdout_bytes, stdout_truncated) =
-        stdout_handle.join().unwrap_or_else(|_| (Vec::new(), false));
-    let (stderr_bytes, _) = stderr_handle.join().unwrap_or_else(|_| (Vec::new(), false));
-    let stderr_str = String::from_utf8_lossy(&stderr_bytes).trim().to_string();
-
-    let Some(status) = exit_status else {
-        return Err(ReaderHelperError::resource_limit(
+    use crate::owned_command::{Failure, Stdout};
+    let output = crate::owned_command::run(
+        command,
+        stop,
+        Some(timeout),
+        Stdout::Capped(max_stdout_bytes),
+    )
+    .map_err(|error| match error {
+        Failure::Cancelled => ReaderHelperError::cancelled(),
+        Failure::Timeout(_) => ReaderHelperError::resource_limit(
             "This document took too long to process and was stopped.",
-        ));
-    };
-    if stdout_truncated {
-        return Err(ReaderHelperError::resource_limit(
+        ),
+        Failure::OutputLimit(_) => ReaderHelperError::resource_limit(
             "This document produced too much data to open safely.",
-        ));
-    }
-    if !status.success() {
-        return Err(ReaderHelperError::recoverable(if stderr_str.is_empty() {
-            format!("Reader helper exited with status {status}")
+        ),
+        Failure::Process(error) => ReaderHelperError::recoverable(error),
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(ReaderHelperError::recoverable(if stderr.is_empty() {
+            format!("Reader helper exited with status {}", output.status)
         } else {
-            stderr_str
+            stderr
         }));
     }
-    Ok(stdout_bytes)
+    Ok(output.stdout)
 }
 
 fn extract_with_python(
     path: &Path,
     extractor_path: &Path,
-    python: &Path,
+    python: Python<'_>,
+    stop: &AtomicBool,
 ) -> Result<PythonReaderDocument, ReaderHelperError> {
-    let mut command = Command::new(python);
+    let (mut command, _runtime) = python.command().map_err(|error| {
+        if stop.load(Ordering::Acquire) {
+            ReaderHelperError::cancelled()
+        } else {
+            ReaderHelperError::recoverable(error)
+        }
+    })?;
     command
         .arg(extractor_path)
         .arg("--path")
@@ -854,6 +677,7 @@ fn extract_with_python(
         command,
         READER_EXTRACT_TIMEOUT,
         MAX_READER_EXTRACT_STDOUT_BYTES,
+        stop,
     )?;
     serde_json::from_slice(&stdout).map_err(|err| {
         ReaderHelperError::recoverable(format!("Reader extractor returned invalid JSON: {err}"))
@@ -996,163 +820,6 @@ fn thumbnail_data_url(thumbnail: Option<PythonReaderThumbnail>) -> Option<String
     })
 }
 
-fn read_cached_reader_document(
-    reader_data_dir: &Path,
-    id: &str,
-    source_size: u64,
-    source_modified_ms: Option<u64>,
-) -> Option<ReaderDocument> {
-    let envelope = read_cached_reader_envelope(reader_data_dir, id)?;
-    if envelope.source_size == source_size && envelope.source_modified_ms == source_modified_ms {
-        Some(envelope.document)
-    } else {
-        None
-    }
-}
-
-fn read_cached_reader_document_by_id(reader_data_dir: &Path, id: &str) -> Option<ReaderDocument> {
-    read_cached_reader_envelope(reader_data_dir, id).map(|envelope| envelope.document)
-}
-
-fn read_cached_reader_envelope(
-    reader_data_dir: &Path,
-    id: &str,
-) -> Option<ReaderDocumentCacheEnvelope> {
-    let cache_path = reader_cache_path(reader_data_dir, id);
-    let bytes = fs::read(cache_path).ok()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
-fn persist_reader_document(
-    reader_data_dir: &Path,
-    document: &ReaderDocument,
-    source_size: u64,
-) -> Result<(), String> {
-    fs::create_dir_all(reader_data_dir.join(READER_DOCUMENTS_DIR)).map_err(|err| {
-        format!(
-            "Failed to create Reader document cache '{}': {err}",
-            reader_data_dir.join(READER_DOCUMENTS_DIR).display()
-        )
-    })?;
-
-    let cached_at_ms = current_time_millis();
-    let envelope = ReaderDocumentCacheEnvelope {
-        source_path: document.path.clone(),
-        source_size,
-        source_modified_ms: document.source_modified_ms,
-        cached_at_ms,
-        document: document.clone(),
-    };
-    let cache_bytes = serde_json::to_vec_pretty(&envelope)
-        .map_err(|err| format!("Failed to encode Reader document cache: {err}"))?;
-    fs::write(
-        reader_cache_path(reader_data_dir, &document.id),
-        cache_bytes,
-    )
-    .map_err(|err| format!("Failed to write Reader document cache: {err}"))?;
-
-    let mut store = read_reader_library_store(reader_data_dir).unwrap_or_default();
-    let imported_at_ms = store
-        .documents
-        .iter()
-        .find(|item| item.id == document.id)
-        .map(|item| item.imported_at_ms)
-        .unwrap_or(cached_at_ms);
-    store.documents.retain(|item| item.id != document.id);
-    store.documents.insert(
-        0,
-        ReaderStoredDocument {
-            id: document.id.clone(),
-            path: document.path.clone(),
-            name: document.name.clone(),
-            kind: document.kind.clone(),
-            size_bytes: document.size_bytes,
-            source_modified_ms: document.source_modified_ms,
-            word_count: document.word_count,
-            page_count: document.page_count,
-            section_count: document.sections.len(),
-            extraction_engine: document.extraction_engine.clone(),
-            thumbnail_data_url: document.thumbnail_data_url.clone(),
-            imported_at_ms,
-            updated_at_ms: cached_at_ms,
-        },
-    );
-    store
-        .documents
-        .sort_by_key(|document| std::cmp::Reverse(document.updated_at_ms));
-    store.documents.truncate(200);
-    write_reader_library_store(reader_data_dir, &store)
-}
-
-fn read_reader_library_store(reader_data_dir: &Path) -> Result<ReaderLibraryStore, String> {
-    let path = reader_data_dir.join(READER_LIBRARY_FILE);
-    if !path.is_file() {
-        return Ok(ReaderLibraryStore::default());
-    }
-    let bytes = fs::read(&path)
-        .map_err(|err| format!("Failed to read Reader library '{}': {err}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|err| {
-        format!(
-            "Failed to decode Reader library '{}': {err}",
-            path.display()
-        )
-    })
-}
-
-fn write_reader_library_store(
-    reader_data_dir: &Path,
-    store: &ReaderLibraryStore,
-) -> Result<(), String> {
-    fs::create_dir_all(reader_data_dir).map_err(|err| {
-        format!(
-            "Failed to create Reader library directory '{}': {err}",
-            reader_data_dir.display()
-        )
-    })?;
-    let bytes = serde_json::to_vec_pretty(store)
-        .map_err(|err| format!("Failed to encode Reader library: {err}"))?;
-    fs::write(reader_data_dir.join(READER_LIBRARY_FILE), bytes)
-        .map_err(|err| format!("Failed to write Reader library: {err}"))
-}
-
-fn remove_reader_document_from_store(reader_data_dir: &Path, id: &str) -> Result<(), String> {
-    if !is_valid_reader_id(id) {
-        return Err("Invalid Reader document id.".to_string());
-    }
-    let mut store = read_reader_library_store(reader_data_dir).unwrap_or_default();
-    store.documents.retain(|item| item.id != id);
-    write_reader_library_store(reader_data_dir, &store)?;
-    let cache_path = reader_cache_path(reader_data_dir, id);
-    if cache_path.is_file() {
-        fs::remove_file(&cache_path).map_err(|err| {
-            format!(
-                "Failed to remove Reader document cache '{}': {err}",
-                cache_path.display()
-            )
-        })?;
-    }
-    let audio_cache_path = reader_audio_cache_path(reader_data_dir, id);
-    if audio_cache_path.is_dir() {
-        fs::remove_dir_all(&audio_cache_path).map_err(|err| {
-            format!(
-                "Failed to remove Reader audio cache '{}': {err}",
-                audio_cache_path.display()
-            )
-        })?;
-    }
-    Ok(())
-}
-
-fn reader_cache_path(reader_data_dir: &Path, id: &str) -> PathBuf {
-    reader_data_dir
-        .join(READER_DOCUMENTS_DIR)
-        .join(format!("{id}.json"))
-}
-
-fn reader_audio_cache_path(reader_data_dir: &Path, id: &str) -> PathBuf {
-    reader_data_dir.join(READER_AUDIO_CACHE_DIR).join(id)
-}
-
 fn reader_document_id(path: &Path) -> String {
     let mut hash = 0xcbf29ce484222325u64;
     for byte in path.to_string_lossy().as_bytes() {
@@ -1234,7 +901,10 @@ fn extract_epub_text(path: &Path) -> Result<String, String> {
         let Ok(file) = archive.by_index(index) else {
             continue;
         };
-        let name = file.name().to_string();
+        let Ok(name) = file.name() else {
+            continue;
+        };
+        let name = name.into_owned();
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm") {
             entries.push(name);
@@ -1574,59 +1244,24 @@ struct PythonRenderedPage {
 #[specta::specta]
 pub async fn render_reader_page(
     app: AppHandle,
-    document_id: String,
+    window: tauri::Window,
+    work: ReaderWorkIntent,
+    document: ReaderDocumentHandle,
     page_index: u32,
     scale: Option<f32>,
 ) -> Result<ReaderRenderedPage, String> {
-    tokio::task::spawn_blocking(move || {
-        if !is_valid_reader_id(&document_id) {
-            return Err("Invalid Reader document id.".to_string());
-        }
-        let reader_data_dir = crate::storage_paths::reader_data_dir(&app)
-            .map_err(|err| format!("Failed to resolve Reader library directory: {err}"))?;
-        let envelope = read_cached_reader_envelope(&reader_data_dir, &document_id)
-            .ok_or_else(|| "This document is no longer in the Reader library.".to_string())?;
-        if !matches!(envelope.document.kind, ReaderDocumentKind::Pdf) {
-            return Err("Page view is only available for PDF documents.".to_string());
-        }
-        let source_path = PathBuf::from(&envelope.source_path);
-        if !source_path.is_file() {
-            return Err(
-                "The original file is no longer available, so its pages can't be rendered."
-                    .to_string(),
-            );
-        }
-        let python = ensure_reader_python(&app)?;
-        let script = resolve_reader_script(&app, "reader_page.py")?;
-        let mut page = render_reader_page_blocking(
-            &python,
-            &script,
-            &source_path,
-            page_index,
-            scale.unwrap_or(2.0),
-        )?;
-        if page.words.is_empty() {
-            page.words = words_from_cached_layout_page(
-                &envelope.document,
-                page_index as usize,
-                page.width,
-                page.height,
-            );
-        }
-        Ok(page)
-    })
-    .await
-    .map_err(|err| format!("Reader page render task failed: {err}"))?
+    page_render::for_visit(app, window.label(), work, document, page_index, scale).await
 }
 
 fn render_reader_page_blocking(
-    python: &Path,
+    python: Python<'_>,
     script: &Path,
     pdf_path: &Path,
     page_index: u32,
     scale: f32,
+    stop: &AtomicBool,
 ) -> Result<ReaderRenderedPage, String> {
-    let mut command = Command::new(python);
+    let (mut command, _runtime) = python.command()?;
     command
         .arg(script)
         .arg("--path")
@@ -1640,10 +1275,14 @@ fn render_reader_page_blocking(
         command,
         READER_RENDER_TIMEOUT,
         MAX_READER_RENDER_STDOUT_BYTES,
+        stop,
     )
     .map_err(|err| err.to_string())?;
     let parsed: PythonRenderedPage = serde_json::from_slice(&stdout)
         .map_err(|err| format!("Reader page renderer returned invalid JSON: {err}"))?;
+    if parsed.index != page_index as usize {
+        return Err("Reader page renderer returned a different page. Retry rendering.".into());
+    }
     Ok(ReaderRenderedPage {
         index: parsed.index,
         width: parsed.width,
@@ -1862,7 +1501,7 @@ mod tests {
 
     #[test]
     fn python_reader_extractor_output_builds_layout_pages() {
-        let Some(_) = locate_reader_python() else {
+        let Some(_) = fixture_reader_python() else {
             return;
         };
         let dir = tempdir().unwrap();
@@ -1895,7 +1534,7 @@ print(json.dumps({
         let document = read_reader_document_blocking(
             document_path.to_str().unwrap(),
             Some(extractor_path.as_path()),
-            locate_reader_python().as_deref(),
+            fixture_reader_python().as_deref().map(Python::Fixture),
             None,
         )
         .unwrap();
@@ -1908,7 +1547,7 @@ print(json.dumps({
 
     #[test]
     fn python_reader_extractor_failure_falls_back_to_rust_text() {
-        let Some(_) = locate_reader_python() else {
+        let Some(_) = fixture_reader_python() else {
             return;
         };
         let dir = tempdir().unwrap();
@@ -1928,7 +1567,7 @@ raise SystemExit(2)
         let document = read_reader_document_blocking(
             document_path.to_str().unwrap(),
             Some(extractor_path.as_path()),
-            locate_reader_python().as_deref(),
+            fixture_reader_python().as_deref().map(Python::Fixture),
             None,
         )
         .unwrap();
@@ -1940,7 +1579,7 @@ raise SystemExit(2)
 
     #[test]
     fn reader_helper_timeout_is_fatal_resource_limit() {
-        let Some(python) = locate_reader_python() else {
+        let Some(python) = fixture_reader_python() else {
             return;
         };
         let dir = tempdir().unwrap();
@@ -1949,8 +1588,13 @@ raise SystemExit(2)
         let mut command = Command::new(python);
         command.arg(&script);
 
-        let err =
-            run_reader_subprocess_capped(command, Duration::from_millis(30), 1024).unwrap_err();
+        let err = run_reader_subprocess_capped(
+            command,
+            Duration::from_millis(30),
+            1024,
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
 
         assert!(err.is_resource_limit());
         assert!(err.to_string().contains("too long"));
@@ -1958,7 +1602,7 @@ raise SystemExit(2)
 
     #[test]
     fn reader_helper_stdout_cap_is_fatal_resource_limit() {
-        let Some(python) = locate_reader_python() else {
+        let Some(python) = fixture_reader_python() else {
             return;
         };
         let dir = tempdir().unwrap();
@@ -1967,7 +1611,13 @@ raise SystemExit(2)
         let mut command = Command::new(python);
         command.arg(&script);
 
-        let err = run_reader_subprocess_capped(command, Duration::from_secs(5), 64).unwrap_err();
+        let err = run_reader_subprocess_capped(
+            command,
+            Duration::from_secs(5),
+            64,
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
 
         assert!(err.is_resource_limit());
         assert!(err.to_string().contains("too much data"));
@@ -2032,33 +1682,26 @@ raise SystemExit(2)
         let dir = tempdir().unwrap();
         let path = dir.path().join("notes.txt");
         fs::write(&path, "Cached reader text.").unwrap();
-        let reader_data_dir = dir.path().join("reader-data");
-
+        let repository = std::sync::Arc::new(Repository::new(dir.path().join("reader-data")));
+        let ticket = repository.begin(&reader_document_id(&path)).unwrap();
         let document = read_reader_document_blocking(
             path.to_str().unwrap(),
             None,
             None,
-            Some(reader_data_dir.as_path()),
+            Some((&repository, &ticket)),
         )
         .unwrap();
-
-        let cached = read_cached_reader_document(
-            &reader_data_dir,
-            &document.id,
-            document.size_bytes,
-            document.source_modified_ms,
-        )
-        .unwrap();
-        assert_eq!(cached.text, "Cached reader text.");
-
-        let library = read_reader_library_store(&reader_data_dir).unwrap();
-        assert_eq!(library.documents.len(), 1);
-        assert_eq!(library.documents[0].id, document.id);
-
-        remove_reader_document_from_store(&reader_data_dir, &document.id).unwrap();
-        let library = read_reader_library_store(&reader_data_dir).unwrap();
-        assert!(library.documents.is_empty());
-        assert!(!reader_cache_path(&reader_data_dir, &document.id).exists());
+        assert_eq!(
+            repository.cached(&ticket).unwrap().unwrap().document.text,
+            "Cached reader text."
+        );
+        let library = repository.list().unwrap();
+        assert_eq!(library.len(), 1);
+        assert_eq!(library[0].id, document.id);
+        drop(ticket);
+        repository.remove(&document.id).unwrap();
+        assert!(repository.list().unwrap().is_empty());
+        assert!(repository.document(&document.id).unwrap().is_none());
     }
 
     #[test]
@@ -2066,13 +1709,14 @@ raise SystemExit(2)
         let dir = tempdir().unwrap();
         let path = dir.path().join("portable.md");
         fs::write(&path, "Cached after import.").unwrap();
-        let reader_data_dir = dir.path().join("reader-data");
+        let repository = std::sync::Arc::new(Repository::new(dir.path().join("reader-data")));
+        let ticket = repository.begin(&reader_document_id(&path)).unwrap();
 
         let document = read_reader_document_blocking(
             path.to_str().unwrap(),
             None,
             None,
-            Some(reader_data_dir.as_path()),
+            Some((&repository, &ticket)),
         )
         .unwrap();
         fs::remove_file(&path).unwrap();
@@ -2081,7 +1725,7 @@ raise SystemExit(2)
             path.to_str().unwrap(),
             None,
             None,
-            Some(reader_data_dir.as_path()),
+            Some((&repository, &ticket)),
         )
         .unwrap();
 
@@ -2089,3 +1733,9 @@ raise SystemExit(2)
         assert_eq!(cached.text, "Cached after import.");
     }
 }
+
+#[cfg(all(test, unix))]
+mod helper_tests;
+
+#[cfg(all(test, unix))]
+mod encoder_tests;

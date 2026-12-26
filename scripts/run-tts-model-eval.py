@@ -37,10 +37,14 @@ TTS_PACKS = TTS_ROOT / "packs"
 TTS_RUNTIME = TTS_ROOT / "runtime"
 SPEECH_RUNTIME_STATE = APP_SUPPORT / "speech-runtime"
 SPEECH_PROFILES = APP_SUPPORT / "tts/profiles"
-MLX_AUDIO_PYTHON = APP_SUPPORT / "mlx-audio-venv/bin/python"
-MLX_AUDIO_BRIDGE = PROJECT_ROOT / "src-tauri/resources/python/mlx_audio_generate.py"
+MLX_AUDIO_ADAPTER = PROJECT_ROOT / "src-tauri/resources/python/vox_jot_mlx_tts"
+MLX_AUDIO_PROTOCOL = json.loads((MLX_AUDIO_ADAPTER / "protocol.json").read_text())
+MLX_AUDIO_PYTHON = APP_SUPPORT / "mlx-tts-runtime" / MLX_AUDIO_PROTOCOL["adapter_version"] / "environment/bin/python"
+_MLX_CLIENT = None
+
 MANAGED_RUNTIME = PROJECT_ROOT / "speech-runtime"
-MANAGED_WORKER = MANAGED_RUNTIME / "runtime/engine_worker.py"
+MANAGED_ADAPTER = PROJECT_ROOT / "src-tauri/resources/python/vox_jot_speech"
+MANAGED_WORKER = MANAGED_ADAPTER / "engine_worker.py"
 LEGACY_QWEN_RUNTIME = APP_SUPPORT / "tts-runtime/qwen3-macos-aarch64/qwen3-tts-macos-aarch64"
 DEFAULT_ASR_JUDGE_MODEL = "Systran/faster-whisper-small"
 DEFAULT_CLONE_REFERENCE_AUDIO = PROJECT_ROOT / "src-tauri/resources/python/mlx_csm_default_prompt.wav"
@@ -430,7 +434,7 @@ MODELS: tuple[ModelSpec, ...] = (
     ModelSpec("tts-sherpa-zh-cn-melo", "Sherpa Melo Chinese/English", "sherpa", "sherpa", ("tts-sherpa-zh-cn-melo",)),
     ModelSpec("qwen3-0.6b-base", "Qwen3 Native 0.6B Base", "qwen3", "qwen3_native", ("qwen3/qwen3-0.6b-base", "qwen3-0.6b-base"), hf_repo="Qwen/Qwen3-TTS-12Hz-0.6B-Base", supports_voice_cloning=True),
     ModelSpec("lfm2-5-audio-1-5b-q4-0", "LFM2.5 Audio 1.5B GGUF Q4_0", "lfm_gguf", "lfm_audio_gguf", ("lfm-audio-gguf",)),
-    ModelSpec("vibevoice-realtime-0-5b", "VibeVoice Realtime 0.5B", "vibevoice", "vibevoice", ("vibevoice",)),
+    ModelSpec("vibevoice-realtime-0-5b", "VibeVoice Realtime 0.5B", "managed", "vibevoice", ("vibevoice",), voice="en-Carter_man"),
     ModelSpec("kokoro-82m", "MLX Kokoro 82M", "mlx", "mlx_kokoro", ("MLX/Kokoro-82M-bf16", "MLX/mlx-community/Kokoro-82M-bf16", "Kokoro-82M-bf16"), "mlx-community/Kokoro-82M-bf16"),
     ModelSpec("chatterbox-mlx", "MLX Chatterbox", "mlx", "mlx_chatterbox", ("MLX/Chatterbox-fp16", "MLX/mlx-community/chatterbox-fp16", "Chatterbox-fp16"), "mlx-community/chatterbox-fp16"),
     ModelSpec("qwen3-tts-0.6b-4bit", "MLX Qwen3 TTS 0.6B 4-bit", "mlx", "mlx_qwen3tts", ("MLX/Qwen3-TTS-12Hz-0.6B-Base-4bit", "MLX/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit"), "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit", supports_instruction_prompt=True, supports_voice_cloning=True),
@@ -754,8 +758,6 @@ def run_command(command: list[str], timeout: int, env: dict[str, str] | None = N
 
 def synthesize_managed(model: ModelSpec, model_root: Path, case: dict[str, Any], timeout: int) -> tuple[Path | None, str | None, float]:
     python = SPEECH_RUNTIME_STATE / f"envs/{model.provider}/bin/python"
-    if not python.exists():
-        python = MANAGED_RUNTIME / ".venv/bin/python"
     if not python.exists() or not MANAGED_WORKER.exists():
         return None, "managed speech runtime or provider environment is missing", 0.0
 
@@ -763,7 +765,7 @@ def synthesize_managed(model: ModelSpec, model_root: Path, case: dict[str, Any],
     proc = subprocess.Popen(
         [
             str(python),
-            str(MANAGED_WORKER),
+            "-m", "vox_jot_speech.engine_worker",
             "--provider-id",
             model.provider,
             "--model-id",
@@ -775,7 +777,7 @@ def synthesize_managed(model: ModelSpec, model_root: Path, case: dict[str, Any],
             "--profiles-dir",
             str(SPEECH_PROFILES),
         ],
-        cwd=MANAGED_RUNTIME,
+        cwd=MANAGED_ADAPTER.parent,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -809,54 +811,43 @@ def synthesize_managed(model: ModelSpec, model_root: Path, case: dict[str, Any],
 
 
 def synthesize_mlx(model: ModelSpec, model_root: Path, case: dict[str, Any], output_path: Path, timeout: int) -> tuple[Path | None, str | None, float]:
-    if not MLX_AUDIO_PYTHON.exists() or not MLX_AUDIO_BRIDGE.exists():
-        return None, "MLX audio Python environment or bridge script is missing", 0.0
-    command = [
-        str(MLX_AUDIO_PYTHON),
-        "-W",
-        "ignore",
-        str(MLX_AUDIO_BRIDGE),
-        "--model",
-        str(model_root),
-        "--text",
-        case["text"],
-        "--output",
-        str(output_path),
-        "--lang-code",
-        locale_to_lang(case["locale"]),
-        "--speed",
-        "1",
-        "--temperature",
-        str(case.get("controls", {}).get("temperature", 0.7)),
-        "--repetition-penalty",
-        str(case.get("controls", {}).get("repetition_penalty", 1.1)),
-    ]
-    if model.voice:
-        command.extend(["--voice", model.voice])
-    controls = case.get("controls", {})
-    if "top_p" in controls:
-        command.extend(["--top-p", str(controls["top_p"])])
-    if "top_k" in controls:
-        command.extend(["--top-k", str(int(controls["top_k"]))])
-    if "min_p" in controls:
-        command.extend(["--min-p", str(controls["min_p"])])
-    if "cfg_weight" in controls:
-        command.extend(["--cfg-weight", str(controls["cfg_weight"])])
-    if "exaggeration" in controls:
-        command.extend(["--exaggeration", str(controls["exaggeration"])])
-    reference_audio = case.get("clone_reference_audio")
-    instruction_prompt = case.get("instruction_prompt") if model.supports_instruction_prompt else None
-    if model.supports_instruction_prompt and (instruction_prompt or not reference_audio):
-        command.extend(["--instruct", instruction_prompt or "A clear natural voice with neutral pacing for practical app readback."])
-    if reference_audio:
-        command.extend(["--ref-audio", str(reference_audio)])
-        reference_text = case.get("clone_reference_text")
-        if reference_text:
-            command.extend(["--ref-text", str(reference_text)])
-    code, stdout, stderr, elapsed = run_command(command, timeout, env={**os.environ, "PYTHONUNBUFFERED": "1"})
-    if code != 0:
-        return None, (stderr.strip() or stdout.strip() or f"exit code {code}")[-1200:], elapsed
-    return output_path, None, elapsed
+    global _MLX_CLIENT
+    started = time.perf_counter()
+    if not MLX_AUDIO_PYTHON.exists():
+        return None, "Prepare the MLX TTS runtime through Vox Jot Model Hub first", 0.0
+    try:
+        if _MLX_CLIENT is None:
+            sys.path.insert(0, str(MLX_AUDIO_ADAPTER.parent))
+            from vox_jot_mlx_tts.client import Client
+            from vox_jot_owned_client import prepared_core
+            expected_core = json.loads((MANAGED_RUNTIME / "protocol.json").read_text())
+            core = prepared_core(MLX_AUDIO_PYTHON, MLX_AUDIO_ADAPTER, expected_core)
+            _MLX_CLIENT = Client(MLX_AUDIO_PYTHON, MLX_AUDIO_ADAPTER, core, expected_core)
+            import atexit
+            atexit.register(_MLX_CLIENT.close)
+        from vox_jot_mlx_tts.binding import diagnostic_binding
+        binding = diagnostic_binding(f"{app_provider_id(model)}:{app_model_id(model)}", model_root, TTS_STORE)
+        _MLX_CLIENT.prepare(binding["model_path"], TTS_STORE / "MLX", binding, timeout=timeout)
+        controls = case.get("controls", {})
+        options = {"text": case["text"], "voice": model.voice, "lang_code": locale_to_lang(case["locale"]),
+            "speed": 1.0, "temperature": controls.get("temperature", 0.7), "repetition_penalty": controls.get("repetition_penalty", 1.1)}
+        for key in ["top_p", "top_k", "min_p", "cfg_weight", "exaggeration"]:
+            if key in controls:
+                options[key] = int(controls[key]) if key == "top_k" else controls[key]
+        reference = case.get("clone_reference_audio")
+        if model.supports_instruction_prompt:
+            options["instruct"] = case.get("instruction_prompt") or "A clear natural voice with neutral pacing for practical app readback."
+        if reference:
+            options["ref_audio"] = str(reference)
+            if case.get("clone_reference_text"):
+                options["ref_text"] = case["clone_reference_text"]
+        output_path.write_bytes(_MLX_CLIENT.synthesize(options, timeout=timeout))
+        return output_path, None, time.perf_counter() - started
+    except Exception as exc:
+        if _MLX_CLIENT is not None:
+            _MLX_CLIENT.close()
+            _MLX_CLIENT = None
+        return None, str(exc)[-1200:], time.perf_counter() - started
 
 
 def synthesize_sherpa(model_root: Path, case: dict[str, Any], output_path: Path, timeout: int) -> tuple[Path | None, str | None, float]:
@@ -989,34 +980,6 @@ def synthesize_lfm(model_root: Path, case: dict[str, Any], output_path: Path, ti
     return output_path, None, elapsed
 
 
-def synthesize_vibevoice(model_root: Path, case: dict[str, Any], output_path: Path, timeout: int) -> tuple[Path | None, str | None, float]:
-    runtime_root = PROJECT_ROOT / "speech-runtime"
-    python = runtime_root / ".venv/bin/python"
-    bridge = runtime_root / "vibevoice_bridge.py"
-    voices_dir = runtime_root / "vendor/VibeVoice/demo/voices/streaming_model"
-    if not python.exists() or not bridge.exists() or not voices_dir.exists():
-        return None, "VibeVoice bridge, repo venv, or vendor voices are missing", 0.0
-    command = [
-        str(python),
-        str(bridge),
-        "--model-path",
-        str(model_root),
-        "--voices-dir",
-        str(voices_dir),
-        "--text",
-        case["text"],
-        "--output",
-        str(output_path),
-        "--speaker",
-        "en-Carter_man",
-    ]
-    env = {**os.environ, "PYTORCH_MPS_HIGH_WATERMARK_RATIO": "0.0", "PYTHONUNBUFFERED": "1"}
-    code, stdout, stderr, elapsed = run_command(command, timeout, env=env, cwd=runtime_root)
-    if code != 0:
-        return None, (stderr.strip() or stdout.strip() or f"exit code {code}")[-1200:], elapsed
-    return output_path, None, elapsed
-
-
 def synthesize(model: ModelSpec, model_root: Path, case: dict[str, Any], output_path: Path, timeout: int) -> tuple[Path | None, str | None, float]:
     if model.family == "managed":
         return synthesize_managed(model, model_root, case, timeout)
@@ -1028,8 +991,6 @@ def synthesize(model: ModelSpec, model_root: Path, case: dict[str, Any], output_
         return synthesize_qwen(model_root, case, output_path, timeout)
     if model.family == "lfm_gguf":
         return synthesize_lfm(model_root, case, output_path, timeout)
-    if model.family == "vibevoice":
-        return synthesize_vibevoice(model_root, case, output_path, timeout)
     return None, f"unsupported model family {model.family}", 0.0
 
 

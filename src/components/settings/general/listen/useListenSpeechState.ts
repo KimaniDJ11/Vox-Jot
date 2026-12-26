@@ -1,20 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  getActiveTtsPresetId,
+  getDefaultTtsVoice,
+  getTtsVoiceSnapshot,
+} from "@/lib/ttsVoiceSelection";
+import { useCallback, useMemo, useState } from "react";
+import { useSpeechResource, useTtsPresets } from "@/hooks/useSpeechResources";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { commands, type TtsPackInfo, type VoiceInfo } from "@/bindings";
+import { commands } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
-import { useTauriEvent } from "@/hooks/useTauriEvent";
+import { useVoiceInventory } from "@/hooks/useVoiceInventory";
 import {
-  getModelPlatformOverview,
   setTtsPlatformSelection,
   type CatalogModelDescriptor,
-  type ModelPlatformOverview,
 } from "@/lib/modelPlatform";
 import {
   createTtsVoicePreset,
   deleteTtsVoicePreset,
-  listTtsVoicePresets,
-  prepareSidecarEngine,
   previewTtsVoicePresetDraft,
   previewTtsVoicePreset,
   setActiveTtsVoicePreset,
@@ -22,10 +24,7 @@ import {
   type TtsVoicePreset,
   type TtsVoicePresetInput,
 } from "@/lib/ttsVoicePresets";
-import {
-  listTtsVoiceProfiles,
-  type TtsVoiceProfileDescriptor,
-} from "@/lib/ttsVoiceProfiles";
+import type { TtsVoiceProfileDescriptor } from "@/lib/ttsVoiceProfiles";
 import type { TtsVoicePresetPatch } from "./types";
 import {
   HIDDEN_TTS_PROVIDER_IDS,
@@ -34,14 +33,12 @@ import {
   defaultPresetInput,
   defaultVoiceTuning,
   formatSelectableLabel,
-  localeLabel,
   modelOptionContext,
   previewErrorMessage,
   previewPreparationMessage,
   profileSupportsModel,
   providerOptionContext,
   renderableTtsProviders,
-  verifiedTtsHuggingFaceRepoId,
 } from "./utils";
 
 type ModelInstallResult = "available" | "download-started";
@@ -50,18 +47,52 @@ export function useListenSpeechState() {
   const { t } = useTranslation();
   const { settings, updateSetting, isUpdating, refreshSettings } =
     useSettings();
-  const [platformOverview, setPlatformOverview] =
-    useState<ModelPlatformOverview | null>(null);
-  const [voices, setVoices] = useState<VoiceInfo[]>([]);
-  const [packs, setPacks] = useState<TtsPackInfo[]>([]);
-  const [profiles, setProfiles] = useState<TtsVoiceProfileDescriptor[]>([]);
-  const [presets, setPresets] = useState<TtsVoicePreset[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [loadingPlatform, setLoadingPlatform] = useState(false);
-  const [loadingVoices, setLoadingVoices] = useState(false);
-  const [loadingPacks, setLoadingPacks] = useState(false);
-  const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [loadingPresets, setLoadingPresets] = useState(false);
+  const catalogResource = useSpeechResource("catalog");
+  const profilesResource = useSpeechResource("profiles");
+  const packsResource = useSpeechResource("packs");
+  const presetsResource = useTtsPresets();
+  const ttsCatalog = catalogResource.data ?? null;
+  const packs = packsResource.data ?? [];
+  const profiles = profilesResource.data ?? [];
+  const presets = presetsResource.presets;
+  const loadingPlatform = catalogResource.isLoading;
+  const loadingPacks = packsResource.isLoading;
+  const loadingProfiles = profilesResource.isLoading;
+  const loadingPresets = presetsResource.isLoading;
+  const refreshPlatform = catalogResource.refresh;
+  const refreshProfiles = profilesResource.refresh;
+  const refreshPacks = packsResource.refresh;
+  const refreshPresets = presetsResource.refresh;
+  const resourceIssues = [
+    {
+      key: "catalog",
+      label: "Speech models",
+      error: catalogResource.error,
+      retry: refreshPlatform,
+    },
+    {
+      key: "profiles",
+      label: "Voice profiles",
+      error: profilesResource.error,
+      retry: refreshProfiles,
+    },
+    {
+      key: "presets",
+      label: "Saved voices",
+      error: presetsResource.error,
+      retry: refreshPresets,
+    },
+    {
+      key: "packs",
+      label: "Speech packs",
+      error: packsResource.error,
+      retry: refreshPacks,
+    },
+  ];
+  const [operationMessage, setOperationMessage] = useState<string | null>(null);
+  const setStatusMessage = useCallback((message: string | null) => {
+    setOperationMessage(message);
+  }, []);
   const [previewingPresetId, setPreviewingPresetId] = useState<string | null>(
     null,
   );
@@ -72,145 +103,44 @@ export function useListenSpeechState() {
 
   const ttsEnabled = settings?.tts_enabled ?? false;
 
-  const refreshPlatform = useCallback(async () => {
-    setLoadingPlatform(true);
-    try {
-      setPlatformOverview(await getModelPlatformOverview());
-      setStatusMessage(null);
-    } catch (error) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "Failed to load TTS models",
-      );
-    } finally {
-      setLoadingPlatform(false);
-    }
-  }, []);
-
-  const refreshVoices = useCallback(async () => {
-    setLoadingVoices(true);
-    const result = await commands.getAvailableTtsVoices();
-    if (result.status === "ok") {
-      setVoices(result.data);
-      setStatusMessage(null);
-    } else {
-      setVoices([]);
-      setStatusMessage(result.error);
-    }
-    setLoadingVoices(false);
-  }, []);
-
-  const refreshVoiceInventory = useCallback(async () => {
-    setLoadingVoices(true);
-    const result = await commands.refreshTtsVoices();
-    if (result.status === "ok") {
-      setVoices(result.data);
-      setStatusMessage(null);
-    } else {
-      setVoices([]);
-      setStatusMessage(result.error);
-    }
-    setLoadingVoices(false);
-  }, []);
-
-  const refreshPacks = useCallback(async () => {
-    setLoadingPacks(true);
-    const result = await commands.getAvailableTtsPacks();
-    if (result.status === "ok") {
-      setPacks(result.data);
-    }
-    setLoadingPacks(false);
-  }, []);
-
-  const refreshProfiles = useCallback(async () => {
-    setLoadingProfiles(true);
-    try {
-      setProfiles(await listTtsVoiceProfiles());
-      setStatusMessage(null);
-    } catch (error) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "Failed to load voice clones",
-      );
-    } finally {
-      setLoadingProfiles(false);
-    }
-  }, []);
-
-  const refreshPresets = useCallback(async () => {
-    setLoadingPresets(true);
-    try {
-      setPresets(await listTtsVoicePresets());
-      setStatusMessage(null);
-    } catch (error) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "Failed to load voice presets",
-      );
-    } finally {
-      setLoadingPresets(false);
-    }
-  }, []);
-
   const refreshAll = useCallback(async () => {
-    await refreshSettings();
     await Promise.all([
+      refreshSettings(),
       refreshPlatform(),
-      refreshVoices(),
       refreshPacks(),
       refreshProfiles(),
-      refreshPresets(),
     ]);
-  }, [
-    refreshPlatform,
-    refreshPacks,
-    refreshPresets,
-    refreshProfiles,
-    refreshSettings,
-    refreshVoices,
-  ]);
+  }, [refreshSettings, refreshPlatform, refreshPacks, refreshProfiles]);
 
-  useEffect(() => {
-    if (!settings) return;
-    void refreshAll();
-  }, [settings?.tts_enabled, refreshAll]);
-
-  useEffect(() => {
-    if (!settings) return;
-
-    const syncOnFocus = () => {
-      void refreshAll();
-    };
-    const syncOnVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void refreshAll();
-      }
-    };
-
-    window.addEventListener("focus", syncOnFocus);
-    document.addEventListener("visibilitychange", syncOnVisibility);
-
-    return () => {
-      window.removeEventListener("focus", syncOnFocus);
-      document.removeEventListener("visibilitychange", syncOnVisibility);
-    };
-  }, [settings, refreshAll]);
-
-  useTauriEvent("external-model-storage-changed", () => {
-    void refreshPlatform();
-  });
-
-  const activePresetId =
-    settings?.tts_active_preset_id ?? presets[0]?.id ?? null;
   const activePreset =
-    presets.find((preset) => preset.id === activePresetId) ??
-    presets[0] ??
-    null;
+    presets.find(
+      (preset) =>
+        preset.id === getActiveTtsPresetId(presetsResource.voiceSettings),
+    ) ?? null;
+
+  const currentVoice = getDefaultTtsVoice(
+    presetsResource.voiceSettings,
+  ) as TtsVoicePreset | null;
+  const defaultVoice = currentVoice;
+  const selectedVoiceModels = useMemo(() => {
+    if (!defaultVoice?.provider_id) return [];
+    return [
+      {
+        provider_id: defaultVoice.provider_id,
+        id: defaultVoice.model_id || null,
+      },
+    ];
+  }, [defaultVoice?.provider_id, defaultVoice?.model_id]);
+  const voiceInventory = useVoiceInventory(selectedVoiceModels);
+  const statusMessage = operationMessage;
 
   const allProviders = useMemo(
     () =>
       renderableTtsProviders(
-        platformOverview?.tts.providers ?? [],
-        platformOverview?.tts.models ?? [],
+        ttsCatalog?.providers ?? [],
+        ttsCatalog?.models ?? [],
       ),
-    [platformOverview],
+    [ttsCatalog],
   );
   const visibleProviders = useMemo(
     () =>
@@ -222,11 +152,11 @@ export function useListenSpeechState() {
   const allModels = useMemo(
     () =>
       dedupeCatalogModels(
-        (platformOverview?.tts.models ?? []).filter((model) =>
+        (ttsCatalog?.models ?? []).filter((model) =>
           allProviders.some((provider) => provider.id === model.provider_id),
         ),
       ),
-    [allProviders, platformOverview],
+    [allProviders, ttsCatalog],
   );
   const visibleModels = useMemo(
     () =>
@@ -239,16 +169,16 @@ export function useListenSpeechState() {
   const activeModel =
     allModels.find(
       (model) =>
-        model.provider_id === activePreset?.provider_id &&
-        model.id === activePreset?.model_id,
+        model.provider_id === currentVoice?.provider_id &&
+        model.id === currentVoice?.model_id,
     ) ?? null;
   const activeProvider =
     allProviders.find(
-      (provider) => provider.id === activePreset?.provider_id,
+      (provider) => provider.id === currentVoice?.provider_id,
     ) ?? null;
   const providerIdForControls =
     visibleProviders.find(
-      (provider) => provider.id === activePreset?.provider_id,
+      (provider) => provider.id === currentVoice?.provider_id,
     )?.id ??
     visibleProviders[0]?.id ??
     "";
@@ -266,7 +196,7 @@ export function useListenSpeechState() {
       label: `${formatSelectableLabel(model.label, modelOptionContext(model))}${model.installed ? "" : " (Download required)"}`,
     }));
   const modelIdForControls =
-    modelOptions.find((model) => model.value === activePreset?.model_id)
+    modelOptions.find((model) => model.value === currentVoice?.model_id)
       ?.value ??
     modelOptions[0]?.value ??
     "";
@@ -281,13 +211,6 @@ export function useListenSpeechState() {
     (model) => model.capabilities.supports_voice_cloning,
   );
 
-  const voiceOptions = [
-    { value: "__auto__", label: "Automatic voice" },
-    ...voices.map((voice) => ({
-      value: voice.id,
-      label: `${voice.label}${localeLabel(voice.locale)}`,
-    })),
-  ];
   const activeCloneModel = activeModel?.capabilities.supports_voice_cloning
     ? activeModel
     : null;
@@ -312,16 +235,27 @@ export function useListenSpeechState() {
 
   const setActivePreset = useCallback(
     async (presetId: string) => {
-      await setActiveTtsVoicePreset(presetId);
-      await refreshAll();
+      try {
+        await setActiveTtsVoicePreset(presetId);
+        await refreshAll();
+        setStatusMessage(null);
+      } catch (error) {
+        setStatusMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not select that voice. Try again.",
+        );
+      }
     },
-    [refreshAll],
+    [refreshAll, setStatusMessage],
   );
 
   const updateActivePreset = useCallback(
     async (patch: TtsVoicePresetPatch) => {
-      if (!activePreset) return;
-      const current = buildPresetInput(activePreset);
+      if (!currentVoice) return;
+      const expected = getTtsVoiceSnapshot(presetsResource.voiceSettings);
+      if (!expected) return;
+      const current = buildPresetInput(currentVoice);
       const nextInput: TtsVoicePresetInput = {
         ...current,
         ...patch,
@@ -334,15 +268,29 @@ export function useListenSpeechState() {
           },
         },
       };
-      await savePreset(activePreset, nextInput);
+      try {
+        const result = await commands.updateDefaultTtsVoice(
+          expected,
+          nextInput,
+        );
+        if (result.status === "error") throw new Error(result.error);
+        await refreshAll();
+        setStatusMessage(null);
+      } catch (error) {
+        setStatusMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not update that voice. Try again.",
+        );
+      }
     },
-    [activePreset, savePreset],
+    [currentVoice, presetsResource.voiceSettings, refreshAll, setStatusMessage],
   );
 
   const createFromActivePreset = useCallback(
     async (label?: string) => {
-      const source = activePreset
-        ? buildPresetInput(activePreset)
+      const source = currentVoice
+        ? buildPresetInput(currentVoice)
         : defaultPresetInput();
       await createTtsVoicePreset({
         ...source,
@@ -350,7 +298,7 @@ export function useListenSpeechState() {
       });
       await refreshAll();
     },
-    [activePreset, refreshAll],
+    [currentVoice, refreshAll],
   );
 
   const removePreset = useCallback(
@@ -375,15 +323,10 @@ export function useListenSpeechState() {
   const ensureModelInstalled = useCallback(
     async (model: CatalogModelDescriptor): Promise<ModelInstallResult> => {
       if (!model.downloadable || model.installed) return "available";
-      const hfRepoId = verifiedTtsHuggingFaceRepoId(model);
-      if (hfRepoId) {
-        const result = await commands.downloadTtsHfModel(hfRepoId);
-        if (result.status === "error") {
-          throw new Error(result.error);
-        }
-        return "download-started";
-      }
-      const result = await commands.downloadTtsPack(model.id);
+      const result = await commands.installTtsModel(
+        model.provider_id,
+        model.id,
+      );
       if (result.status === "error") {
         throw new Error(result.error);
       }
@@ -422,11 +365,9 @@ export function useListenSpeechState() {
           if (
             model &&
             model.source_kind === "runtime" &&
-            model.readiness_status === "downloaded"
+            model.readiness_status === "installed"
           ) {
             setStatusMessage(previewPreparationMessage(model));
-            await prepareSidecarEngine(preset.provider_id);
-            await refreshPlatform();
           }
         }
         await previewTtsVoicePreset(presetId, previewText ?? null);
@@ -447,7 +388,7 @@ export function useListenSpeechState() {
         setPreviewingPresetId(null);
       }
     },
-    [presets, allModels, ensureModelInstalled, refreshAll, refreshPlatform, t],
+    [presets, allModels, ensureModelInstalled, refreshAll, t],
   );
 
   const previewPresetDraft = useCallback(
@@ -475,11 +416,9 @@ export function useListenSpeechState() {
           }
           if (
             model.source_kind === "runtime" &&
-            model.readiness_status === "downloaded"
+            model.readiness_status === "installed"
           ) {
             setStatusMessage(previewPreparationMessage(model));
-            await prepareSidecarEngine(input.provider_id);
-            await refreshPlatform();
           }
         }
         await previewTtsVoicePresetDraft(input, previewText ?? null);
@@ -500,7 +439,7 @@ export function useListenSpeechState() {
         setPreviewingPresetId(null);
       }
     },
-    [allModels, ensureModelInstalled, refreshAll, refreshPlatform, t],
+    [allModels, ensureModelInstalled, refreshAll, t],
   );
 
   const selectProvider = useCallback(
@@ -571,10 +510,10 @@ export function useListenSpeechState() {
         void refreshAll();
         return;
       }
+      await setTtsPlatformSelection(providerId, modelId);
       if (!settings?.tts_enabled) {
         await updateSetting("tts_enabled", true);
       }
-      await setTtsPlatformSelection(providerId, modelId);
       await refreshAll();
     },
     [
@@ -606,13 +545,13 @@ export function useListenSpeechState() {
         voice_profile_id: profile.id,
         voice_label_snapshot: profile.label,
         locale_snapshot: null,
-        tuning: activePreset?.tuning
-          ? { ...activePreset.tuning }
+        tuning: currentVoice?.tuning
+          ? { ...currentVoice.tuning }
           : defaultVoiceTuning(),
       });
       await refreshAll();
     },
-    [activePreset, refreshAll],
+    [currentVoice, refreshAll],
   );
 
   return {
@@ -621,15 +560,24 @@ export function useListenSpeechState() {
     isUpdating,
     refreshAll,
     refreshPlatform,
-    refreshVoiceInventory,
+    voiceInventory,
+    voiceInventoryModels: selectedVoiceModels.map((selection) => ({
+      ...selection,
+      label: ttsCatalog?.models.find(
+        (model) =>
+          model.provider_id === selection.provider_id &&
+          model.id === selection.id,
+      )?.label,
+    })),
+    resourceIssues,
     refreshProfiles,
     refreshPresets,
     refreshPacks,
-    voices,
     packs,
     profiles,
     presets,
     activePreset,
+    currentVoice,
     activeModel,
     activeProvider,
     allProviders,
@@ -644,15 +592,14 @@ export function useListenSpeechState() {
     runtimeModels,
     speechRuntimeConnected,
     cloneCapableModels,
-    voiceOptions,
     profileOptions,
     compatibleProfiles,
     statusMessage,
     setStatusMessage,
     loadingPlatform,
-    loadingVoices,
     loadingPacks,
     loadingProfiles,
+    profileResourceStatus: profilesResource.status,
     loadingPresets,
     previewingPresetId,
     busyPackId,

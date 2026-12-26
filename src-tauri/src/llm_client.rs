@@ -1,3 +1,4 @@
+use crate::http_transport::{Access, Endpoint};
 use crate::settings::{PostProcessProvider, OLLAMA_PROVIDER_ID};
 use futures_util::StreamExt;
 use log::debug;
@@ -95,13 +96,6 @@ struct OllamaChatChunk {
     error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-struct OllamaWarmRequest {
-    model: String,
-    keep_alive: String,
-    stream: bool,
-}
-
 fn estimate_text_tokens(text: &str) -> usize {
     text.chars().count().div_ceil(4)
 }
@@ -131,44 +125,142 @@ fn build_headers(provider: &PostProcessProvider, api_key: &str) -> Result<Header
     // Provider-specific auth headers
     if !api_key.is_empty() {
         if provider.id == "anthropic" {
-            headers.insert(
-                "x-api-key",
-                HeaderValue::from_str(api_key)
-                    .map_err(|e| format!("Invalid API key header value: {}", e))?,
-            );
+            let mut value = HeaderValue::from_str(api_key)
+                .map_err(|e| format!("Invalid API key header value: {}", e))?;
+            value.set_sensitive(true);
+            headers.insert("x-api-key", value);
             headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
         } else {
-            headers.insert(
-                AUTHORIZATION,
-                HeaderValue::from_str(&format!("Bearer {}", api_key))
-                    .map_err(|e| format!("Invalid authorization header value: {}", e))?,
-            );
+            let mut value = HeaderValue::from_str(&format!("Bearer {}", api_key))
+                .map_err(|e| format!("Invalid authorization header value: {}", e))?;
+            value.set_sensitive(true);
+            headers.insert(AUTHORIZATION, value);
         }
     }
 
     Ok(headers)
 }
 
-/// Create an HTTP client with provider-specific headers
-fn create_client(provider: &PostProcessProvider, api_key: &str) -> Result<reqwest::Client, String> {
-    let headers = build_headers(provider, api_key)?;
-    let mut builder = reqwest::Client::builder().default_headers(headers);
-    if crate::settings::post_process_provider_is_local(provider) {
-        // Local-only selection rewrites and meeting summaries must not forward
-        // their bodies through an environment proxy or an HTTP redirect.
-        builder = builder
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none());
+pub(crate) fn provider_request(
+    provider: &PostProcessProvider,
+    api_key: &str,
+    access: Access,
+    method: reqwest::Method,
+    url: &str,
+) -> Result<reqwest::RequestBuilder, String> {
+    let access = if provider.id == crate::settings::VOX_JOT_LOCAL_PROVIDER_ID {
+        Access::LocalOnly
+    } else {
+        access
+    };
+    let endpoint = Endpoint::parse(&provider.base_url, access)?;
+    if crate::llm_provider_policy::requires_api_key_at_destination(
+        &provider.id,
+        endpoint.is_local(),
+    ) && api_key.trim().is_empty()
+    {
+        return Err(format!(
+            "Add an API key for {} before using this model.",
+            provider.label
+        ));
     }
-    builder
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {}", e))
+    let operation = endpoint.operation(url)?;
+    Ok(endpoint
+        .request(method, operation)?
+        .headers(build_headers(provider, api_key)?))
 }
 
 #[cfg(test)]
 mod privacy_tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn test_provider(id: &str, base_url: &str) -> PostProcessProvider {
+        PostProcessProvider {
+            id: id.into(),
+            label: "Test provider".into(),
+            base_url: base_url.into(),
+            allow_base_url_edit: true,
+            models_endpoint: None,
+            supports_structured_output: false,
+        }
+    }
+
+    #[test]
+    fn required_empty_credential_fails_before_request_construction() {
+        let provider = test_provider("openai", "https://example.invalid/v1");
+        for key in ["", " ", "\t\n"] {
+            let result = provider_request(
+                &provider,
+                key,
+                Access::SelectedProvider,
+                reqwest::Method::POST,
+                "https://example.invalid/v1/chat/completions",
+            );
+            assert!(result.unwrap_err().contains("API key"));
+        }
+    }
+
+    #[tokio::test]
+    async fn anonymous_custom_and_loopback_requests_remain_available() {
+        for (id, base_url, access) in [
+            (
+                "custom",
+                "https://example.invalid/v1",
+                Access::SelectedProvider,
+            ),
+            ("openai", "http://127.0.0.1:1234/v1", Access::LocalOnly),
+            ("ollama", "http://localhost:11434/v1", Access::LocalOnly),
+        ] {
+            let provider = test_provider(id, base_url);
+            let request = provider_request(&provider, "", access, reqwest::Method::GET, base_url)
+                .unwrap()
+                .build()
+                .unwrap();
+            assert!(!request.headers().contains_key(AUTHORIZATION));
+        }
+    }
+
+    #[tokio::test]
+    async fn supplied_credentials_stay_sensitive_and_bound_to_the_endpoint() {
+        for id in ["openai", "anthropic"] {
+            let provider = test_provider(id, "https://example.invalid/v1");
+            let request = provider_request(
+                &provider,
+                "NON_SENSITIVE_TEST_FIXTURE",
+                Access::SelectedProvider,
+                reqwest::Method::POST,
+                &provider.base_url,
+            )
+            .unwrap()
+            .build()
+            .unwrap();
+            let header = if id == "anthropic" {
+                "x-api-key"
+            } else {
+                "authorization"
+            };
+            assert!(request.headers()[header].is_sensitive());
+            assert!(provider_request(
+                &provider,
+                "NON_SENSITIVE_TEST_FIXTURE",
+                Access::SelectedProvider,
+                reqwest::Method::POST,
+                "https://other.invalid/v1",
+            )
+            .unwrap_err()
+            .contains("selected endpoint"));
+            assert!(provider_request(
+                &provider,
+                "NON_SENSITIVE_TEST_FIXTURE",
+                Access::LocalOnly,
+                reqwest::Method::POST,
+                &provider.base_url,
+            )
+            .unwrap_err()
+            .contains("privacy"));
+        }
+    }
 
     #[tokio::test]
     async fn local_model_client_never_follows_redirects() {
@@ -190,14 +282,19 @@ mod privacy_tests {
             models_endpoint: None,
             supports_structured_output: false,
         };
-        let response = create_client(&provider, "")
-            .unwrap()
-            .post(&provider.base_url)
-            .body("NON_SENSITIVE_TEST_FIXTURE")
-            .timeout(std::time::Duration::from_secs(3))
-            .send()
-            .await
-            .unwrap();
+        let response = provider_request(
+            &provider,
+            "",
+            Access::LocalOnly,
+            reqwest::Method::POST,
+            &provider.base_url,
+        )
+        .unwrap()
+        .body("NON_SENSITIVE_TEST_FIXTURE")
+        .timeout(std::time::Duration::from_secs(3))
+        .send()
+        .await
+        .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
         server.await.unwrap();
     }
@@ -209,11 +306,13 @@ mod privacy_tests {
 pub async fn send_chat_completion(
     app: Option<&AppHandle>,
     provider: &PostProcessProvider,
+    access: Access,
     api_key: String,
     model: &str,
     prompt: String,
 ) -> Result<Option<String>, String> {
-    send_chat_completion_with_schema(app, provider, api_key, model, prompt, None, None).await
+    send_chat_completion_with_schema(app, provider, access, api_key, model, prompt, None, None)
+        .await
 }
 
 /// Send a chat completion request with structured output support
@@ -222,6 +321,7 @@ pub async fn send_chat_completion(
 pub async fn send_chat_completion_with_schema(
     app: Option<&AppHandle>,
     provider: &PostProcessProvider,
+    access: Access,
     api_key: String,
     model: &str,
     user_content: String,
@@ -231,6 +331,7 @@ pub async fn send_chat_completion_with_schema(
     send_chat_completion_with_schema_streaming(
         app,
         provider,
+        access,
         api_key,
         model,
         user_content,
@@ -249,6 +350,7 @@ pub async fn send_chat_completion_with_schema(
 pub async fn send_chat_completion_with_schema_streaming(
     app: Option<&AppHandle>,
     provider: &PostProcessProvider,
+    access: Access,
     api_key: String,
     model: &str,
     user_content: String,
@@ -256,29 +358,87 @@ pub async fn send_chat_completion_with_schema_streaming(
     json_schema: Option<Value>,
     chunk_tx: Option<ChunkSink>,
 ) -> Result<Option<String>, String> {
+    send_owned_completion(
+        app,
+        provider,
+        access,
+        api_key,
+        model,
+        user_content,
+        system_prompt,
+        json_schema,
+        chunk_tx,
+        None,
+    )
+    .await
+}
+
+/// Retain the Reader document through actual managed-worker retirement when a
+/// caller cancels. Remote transports still use the same policy and request path.
+pub(crate) async fn send_chat_completion_retaining(
+    app: &AppHandle,
+    provider: &PostProcessProvider,
+    access: Access,
+    api_key: String,
+    model: &str,
+    prompt: String,
+    retained: Option<std::sync::Arc<dyn Send + Sync>>,
+) -> Result<Option<String>, String> {
+    send_owned_completion(
+        Some(app),
+        provider,
+        access,
+        api_key,
+        model,
+        prompt,
+        None,
+        None,
+        None,
+        retained,
+    )
+    .await
+}
+
+async fn send_owned_completion(
+    app: Option<&AppHandle>,
+    provider: &PostProcessProvider,
+    access: Access,
+    api_key: String,
+    model: &str,
+    user_content: String,
+    system_prompt: Option<String>,
+    json_schema: Option<Value>,
+    chunk_tx: Option<ChunkSink>,
+    retained: Option<std::sync::Arc<dyn Send + Sync>>,
+) -> Result<Option<String>, String> {
     if provider.id == crate::settings::VOX_JOT_LOCAL_PROVIDER_ID {
         let app = app.ok_or_else(|| {
             "Vox Jot Local requires the running app context to resolve its managed model store."
                 .to_string()
         })?;
-        let endpoint = crate::local_llm::ensure_server(app, model).await?;
+        let session = crate::local_llm::acquire(app, model).await?;
         let mut runtime_provider = provider.clone();
-        runtime_provider.base_url = endpoint.base_url;
-        return send_openai_compatible_chat_completion(
+        runtime_provider.base_url = session.base_url().to_string();
+        let work = send_openai_compatible_chat_completion(
             &runtime_provider,
-            api_key,
-            endpoint.model_alias,
+            Access::LocalOnly,
+            session.key().to_string(),
+            session.model_alias(),
             user_content,
             system_prompt,
             json_schema,
             chunk_tx,
-        )
-        .await;
+        );
+        return match retained {
+            Some(retained) => session.execute_retaining(work, retained).await,
+            None => session.execute(work).await,
+        };
     }
 
     if provider.id == OLLAMA_PROVIDER_ID && json_schema.is_none() {
         return send_ollama_chat_completion(
             provider,
+            access,
             api_key,
             model,
             user_content,
@@ -290,6 +450,7 @@ pub async fn send_chat_completion_with_schema_streaming(
 
     send_openai_compatible_chat_completion(
         provider,
+        access,
         api_key,
         model,
         user_content,
@@ -302,6 +463,7 @@ pub async fn send_chat_completion_with_schema_streaming(
 
 async fn send_openai_compatible_chat_completion(
     provider: &PostProcessProvider,
+    access: Access,
     api_key: String,
     model: &str,
     user_content: String,
@@ -324,8 +486,6 @@ async fn send_openai_compatible_chat_completion(
     let max_output_tokens = estimate_max_output_tokens(&user_content, system_prompt.as_deref());
 
     debug!("Sending chat completion request to: {}", url);
-
-    let client = create_client(provider, &api_key)?;
 
     // Build messages vector
     let mut messages = Vec::new();
@@ -362,8 +522,7 @@ async fn send_openai_compatible_chat_completion(
         temperature: Some(0.0),
     };
 
-    let response = client
-        .post(&url)
+    let response = provider_request(provider, &api_key, access, reqwest::Method::POST, &url)?
         .json(&request_body)
         .send()
         .await
@@ -409,57 +568,9 @@ async fn send_openai_compatible_chat_completion(
     Ok(content)
 }
 
-pub async fn warm_ollama_model(
-    provider: &PostProcessProvider,
-    api_key: String,
-    model: &str,
-) -> Result<(), String> {
-    let root_url = provider
-        .base_url
-        .trim_end_matches('/')
-        .trim_end_matches("/v1")
-        .to_string();
-    let url = format!("{}/api/generate", root_url);
-    let request_started_at = Instant::now();
-    let client = create_client(provider, &api_key)?;
-    let request_body = OllamaWarmRequest {
-        model: model.to_string(),
-        keep_alive: "30m".to_string(),
-        stream: false,
-    };
-
-    let response = client
-        .post(&url)
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("HTTP request failed: {}", e))?;
-
-    let status = response.status();
-    if !status.is_success() {
-        let error_text = response
-            .text()
-            .await
-            .unwrap_or_else(|_| "Failed to read error response".to_string());
-        return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
-        ));
-    }
-
-    let _ = response.bytes().await;
-    debug!(
-        "Ollama warm request completed in {:?} (provider='{}', model='{}')",
-        request_started_at.elapsed(),
-        provider.id,
-        model
-    );
-
-    Ok(())
-}
-
 async fn send_ollama_chat_completion(
     provider: &PostProcessProvider,
+    access: Access,
     api_key: String,
     model: &str,
     user_content: String,
@@ -482,7 +593,6 @@ async fn send_ollama_chat_completion(
 
     debug!("Sending Ollama chat request to: {}", url);
 
-    let client = create_client(provider, &api_key)?;
     let mut messages = Vec::new();
 
     if let Some(system) = system_prompt {
@@ -508,8 +618,7 @@ async fn send_ollama_chat_completion(
         },
     };
 
-    let response = client
-        .post(&url)
+    let response = provider_request(provider, &api_key, access, reqwest::Method::POST, &url)?
         .json(&request_body)
         .send()
         .await
@@ -618,6 +727,7 @@ async fn send_ollama_chat_completion(
 /// Returns a list of model IDs
 pub async fn fetch_models(
     provider: &PostProcessProvider,
+    access: Access,
     api_key: String,
 ) -> Result<Vec<String>, String> {
     let base_url = provider.base_url.trim_end_matches('/');
@@ -625,10 +735,7 @@ pub async fn fetch_models(
 
     debug!("Fetching models from: {}", url);
 
-    let client = create_client(provider, &api_key)?;
-
-    let response = client
-        .get(&url)
+    let response = provider_request(provider, &api_key, access, reqwest::Method::GET, &url)?
         .send()
         .await
         .map_err(|e| format!("Failed to fetch models: {}", e))?;

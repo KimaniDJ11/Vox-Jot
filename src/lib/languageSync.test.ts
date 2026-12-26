@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AppSettings as Settings, VoiceInfo } from "@/bindings";
+import type { VoiceInfo } from "@/bindings";
 import type {
   CatalogModelDescriptor,
   ModelPlatformOverview,
@@ -7,8 +7,6 @@ import type {
 import {
   appLanguageToSttLanguage,
   appLanguageToTtsTarget,
-  getActiveTtsPreset,
-  getCurrentTtsVoiceId,
   modelSupportsLanguage,
   pickTtsModelForLanguage,
   pickTtsVoiceForLanguage,
@@ -53,6 +51,7 @@ const createModel = (
   runnable: true,
   downloadable: true,
   source_label: "Built in",
+  source_url: null,
   runtime: baseRuntime,
   license_label: null,
   locale: null,
@@ -86,15 +85,6 @@ const createOverview = (
   },
 });
 
-const createSettings = (overrides: Partial<Settings> = {}): Settings =>
-  ({
-    tts_voice_presets: [],
-    tts_active_preset_id: null,
-    selected_tts_voice_id: null,
-    tts_default_voice_id: null,
-    ...overrides,
-  }) as Settings;
-
 const createVoice = (overrides: Partial<VoiceInfo> = {}): VoiceInfo =>
   ({
     id: "voice",
@@ -117,59 +107,6 @@ describe("languageSync", () => {
     expect(appLanguageToTtsTarget("zh")).toBe("zh");
     expect(appLanguageToTtsTarget("zh-TW")).toBe("zh");
     expect(appLanguageToTtsTarget("FR-ca")).toBe("fr");
-  });
-
-  it("selects the active preset and current voice id from settings", () => {
-    const settings = createSettings({
-      tts_active_preset_id: "preset-b",
-      selected_tts_voice_id: "selected-voice",
-      tts_default_voice_id: "default-voice",
-      tts_voice_presets: [
-        {
-          id: "preset-a",
-          label: "Preset A",
-          provider_id: "kokoro",
-          model_id: "model-a",
-          voice_id: "voice-a",
-          tuning: {
-            tempo_rate: 1,
-            expressiveness: 0.5,
-            exaggeration: 0,
-            randomness: 0,
-            guidance: 0,
-            stability: 0,
-            repetition_penalty: 0,
-          },
-        },
-        {
-          id: "preset-b",
-          label: "Preset B",
-          provider_id: "kokoro",
-          model_id: "model-b",
-          voice_id: "voice-b",
-          tuning: {
-            tempo_rate: 1,
-            expressiveness: 0.5,
-            exaggeration: 0,
-            randomness: 0,
-            guidance: 0,
-            stability: 0,
-            repetition_penalty: 0,
-          },
-        },
-      ],
-    });
-
-    expect(getActiveTtsPreset(settings)?.id).toBe("preset-b");
-    expect(getCurrentTtsVoiceId(settings)).toBe("voice-b");
-    expect(
-      getCurrentTtsVoiceId(
-        createSettings({ selected_tts_voice_id: "selected" }),
-      ),
-    ).toBe("selected");
-    expect(
-      getCurrentTtsVoiceId(createSettings({ tts_default_voice_id: "default" })),
-    ).toBe("default");
   });
 
   it("checks model language support from supported languages or locale", () => {
@@ -203,9 +140,7 @@ describe("languageSync", () => {
       "current-model",
     );
 
-    expect(
-      pickTtsModelForLanguage(overview, createSettings(), "fr", "auto"),
-    ).toBe(currentModel);
+    expect(pickTtsModelForLanguage(overview, "fr", "auto")).toBe(currentModel);
   });
 
   it("prefers higher-ranked runnable models and ignores excluded providers", () => {
@@ -238,9 +173,9 @@ describe("languageSync", () => {
       localeFallback,
     ]);
 
-    expect(
-      pickTtsModelForLanguage(overview, createSettings(), "fr", "manual"),
-    ).toBe(openvoiceModel);
+    expect(pickTtsModelForLanguage(overview, "fr", "manual")).toBe(
+      openvoiceModel,
+    );
   });
 
   it("matches voices by language and preserves a compatible current voice", () => {

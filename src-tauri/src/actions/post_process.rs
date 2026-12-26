@@ -6,6 +6,7 @@
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use crate::apple_intelligence;
+use crate::cancellation::Cancellation;
 use crate::post_processing::{
     apply_personal_dictionary, detect_post_process_edits, ActiveAppContext, PostProcessResult,
     ResolvedWriteRule,
@@ -16,15 +17,15 @@ use crate::settings::{
 };
 use ferrous_opencc::{config::BuiltinConfig, OpenCC};
 use log::{debug, error, warn};
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 use tauri::AppHandle;
 
 use super::active_app::preview_app_context_from_override;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-use super::prompt::build_apple_user_content;
+use super::prompt::{build_apple_system_prompt, build_apple_user_content};
 use super::prompt::{
-    build_apple_system_prompt, build_model_system_prompt, build_model_user_content,
-    build_system_prompt, looks_like_builtin_post_process_prompt, resolve_tone_context,
+    build_model_system_prompt, build_model_user_content, build_system_prompt,
+    looks_like_builtin_post_process_prompt, resolve_tone_context,
 };
 use super::route::{
     choose_post_process_pass, extract_route_features, should_force_conservative_rewrite,
@@ -39,6 +40,28 @@ use super::sanitize::{
 pub(crate) struct PostProcessExecution {
     pub(crate) result: PostProcessResult,
     pub(crate) prompt_used: Option<String>,
+}
+
+pub(crate) enum PostProcessOutcome {
+    Skipped,
+    Succeeded(PostProcessExecution),
+    Fallback(PostProcessExecution),
+    Blocked(&'static str),
+    Failed(&'static str),
+    Cancelled,
+}
+
+impl PostProcessOutcome {
+    /// Only an intentional skip authorizes continuing with the input. A
+    /// failure without an explicit fallback never means "use raw text".
+    pub(crate) fn into_execution(self) -> Result<Option<PostProcessExecution>, &'static str> {
+        match self {
+            Self::Skipped => Ok(None),
+            Self::Succeeded(execution) | Self::Fallback(execution) => Ok(Some(execution)),
+            Self::Blocked(reason) | Self::Failed(reason) => Err(reason),
+            Self::Cancelled => Err("Processing was cancelled."),
+        }
+    }
 }
 
 pub(super) fn build_post_process_result(
@@ -83,6 +106,7 @@ pub(super) fn build_post_process_result(
     }
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub(super) fn build_apple_result(
     settings: &AppSettings,
     raw_text: &str,
@@ -109,35 +133,33 @@ pub(super) fn build_apple_result(
     }
 }
 
-pub(super) fn apple_fallback_result(
+pub(super) fn post_process_failure(
     settings: &AppSettings,
     raw_text: &str,
     normalized_text: String,
     dictionary_hits: Vec<String>,
     context_impact: Option<ContextImpactMetadata>,
     active_app_context: Option<ActiveAppContext>,
-) -> Option<PostProcessExecution> {
-    if settings.fallback_to_raw_on_failure {
-        Some(build_apple_result(
-            settings,
-            raw_text,
-            normalized_text.clone(),
-            normalized_text,
-            dictionary_hits,
-            context_impact,
-            build_apple_system_prompt(
+    reason: &'static str,
+) -> PostProcessOutcome {
+    if settings.post_process_provider_id != APPLE_INTELLIGENCE_PROVIDER_ID
+        || settings.fallback_to_raw_on_failure
+    {
+        PostProcessOutcome::Fallback(PostProcessExecution {
+            result: build_post_process_result(
                 settings,
+                raw_text,
+                normalized_text.clone(),
+                normalized_text,
+                dictionary_hits,
+                context_impact,
+                active_app_context,
                 None,
-                false,
-                PostProcessPass::Pass1,
-                settings.max_rewrite_strength,
-                false,
             ),
-            active_app_context,
-            None,
-        ))
+            prompt_used: None,
+        })
     } else {
-        None
+        PostProcessOutcome::Failed(reason)
     }
 }
 
@@ -168,11 +190,18 @@ pub(crate) async fn post_process_transcription(
     context_impact: Option<ContextImpactMetadata>,
     active_app_context: Option<ActiveAppContext>,
     app_handle: Option<&AppHandle>,
-) -> Option<PostProcessExecution> {
+    cancellation: Option<Arc<Cancellation>>,
+) -> PostProcessOutcome {
+    if cancellation
+        .as_ref()
+        .is_some_and(|token| token.is_cancelled())
+    {
+        return PostProcessOutcome::Cancelled;
+    }
     let mut context_impact = context_impact.unwrap_or_default();
     if !settings.post_process_cleanup_level.should_run() {
         debug!("Skipping post-process because cleanup level is raw");
-        return None;
+        return PostProcessOutcome::Skipped;
     }
     let route_features = extract_route_features(transcription);
     let selected_pass = choose_post_process_pass(transcription);
@@ -182,7 +211,7 @@ pub(crate) async fn post_process_transcription(
             "Skipping post-process for short clean utterance ({} words)",
             route_features.word_count
         );
-        return None;
+        return PostProcessOutcome::Skipped;
     }
 
     let force_conservative_rewrite = should_force_conservative_rewrite(transcription);
@@ -216,7 +245,9 @@ pub(crate) async fn post_process_transcription(
         Some(provider) => provider,
         None => {
             debug!("Post-processing enabled but no provider is selected");
-            return None;
+            return PostProcessOutcome::Blocked(
+                "No cleanup provider is selected. Nothing was pasted.",
+            );
         }
     };
 
@@ -225,7 +256,9 @@ pub(crate) async fn post_process_transcription(
             "Local privacy mode blocked non-local provider '{}'; skipping post-processing",
             provider.id
         );
-        return None;
+        return PostProcessOutcome::Blocked(
+            "Local Privacy blocked the cleanup provider. Nothing was pasted.",
+        );
     }
 
     context_impact.context_sent_externally =
@@ -261,13 +294,14 @@ pub(crate) async fn post_process_transcription(
         {
             if !apple_intelligence::check_apple_intelligence_availability() {
                 debug!("Apple Intelligence selected but not currently available on this device");
-                return apple_fallback_result(
+                return post_process_failure(
                     settings,
                     transcription,
                     dictionary_result.text,
                     dictionary_result.hits,
                     Some(context_impact.clone()),
                     active_app_context,
+                    "Apple Intelligence did not produce usable text. Nothing was pasted.",
                 );
             }
 
@@ -283,6 +317,12 @@ pub(crate) async fn post_process_transcription(
                 0,
             );
 
+            if cancellation
+                .as_ref()
+                .is_some_and(|token| token.is_cancelled())
+            {
+                return PostProcessOutcome::Cancelled;
+            }
             if let Some(app) = app_handle {
                 if let Ok(text) = ai_result.as_ref() {
                     let preview = strip_invisible_chars(text);
@@ -298,20 +338,21 @@ pub(crate) async fn post_process_transcription(
                     let final_text = strip_invisible_chars(&result);
                     if final_text.trim().is_empty() {
                         debug!("Apple Intelligence returned an empty response");
-                        apple_fallback_result(
+                        post_process_failure(
                             settings,
                             transcription,
                             dictionary_result.text,
                             dictionary_result.hits,
                             Some(context_impact.clone()),
                             active_app_context,
+                            "Apple Intelligence did not produce usable text. Nothing was pasted.",
                         )
                     } else {
                         debug!(
                             "Apple Intelligence post-processing succeeded. Output length: {} chars",
                             final_text.len()
                         );
-                        Some(build_apple_result(
+                        PostProcessOutcome::Succeeded(build_apple_result(
                             settings,
                             transcription,
                             dictionary_result.text,
@@ -326,13 +367,14 @@ pub(crate) async fn post_process_transcription(
                 }
                 Err(err) => {
                     error!("Apple Intelligence post-processing failed: {}", err);
-                    apple_fallback_result(
+                    post_process_failure(
                         settings,
                         transcription,
                         dictionary_result.text,
                         dictionary_result.hits,
                         Some(context_impact.clone()),
                         active_app_context,
+                        "Apple Intelligence did not produce usable text. Nothing was pasted.",
                     )
                 }
             };
@@ -341,13 +383,14 @@ pub(crate) async fn post_process_transcription(
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         {
             debug!("Apple Intelligence provider selected on unsupported platform");
-            return apple_fallback_result(
+            return post_process_failure(
                 settings,
                 transcription,
                 dictionary_result.text,
                 dictionary_result.hits,
                 Some(context_impact),
                 active_app_context,
+                "Apple Intelligence did not produce usable text. Nothing was pasted.",
             );
         }
     }
@@ -363,14 +406,16 @@ pub(crate) async fn post_process_transcription(
             "Post-processing skipped because provider '{}' has no model configured",
             provider.id
         );
-        return None;
+        return PostProcessOutcome::Blocked("No cleanup model is configured. Nothing was pasted.");
     }
 
     let selected_prompt_id = match &settings.post_process_selected_prompt_id {
         Some(id) => id.clone(),
         None => {
             debug!("Post-processing skipped because no prompt is selected");
-            return None;
+            return PostProcessOutcome::Blocked(
+                "No cleanup prompt is selected. Nothing was pasted.",
+            );
         }
     };
 
@@ -385,13 +430,17 @@ pub(crate) async fn post_process_transcription(
                 "Post-processing skipped because prompt '{}' was not found",
                 selected_prompt_id
             );
-            return None;
+            return PostProcessOutcome::Blocked(
+                "The selected cleanup prompt is missing. Nothing was pasted.",
+            );
         }
     };
 
     if prompt.trim().is_empty() {
         debug!("Post-processing skipped because the selected prompt is empty");
-        return None;
+        return PostProcessOutcome::Blocked(
+            "The selected cleanup prompt is empty. Nothing was pasted.",
+        );
     }
 
     debug!(
@@ -491,6 +540,7 @@ pub(crate) async fn post_process_transcription(
         let structured_result = crate::llm_client::send_chat_completion_with_schema_streaming(
             app_handle,
             &provider,
+            crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
             api_key.clone(),
             &model,
             user_content,
@@ -504,6 +554,12 @@ pub(crate) async fn post_process_transcription(
             let _ = handle.await;
         }
 
+        if cancellation
+            .as_ref()
+            .is_some_and(|token| token.is_cancelled())
+        {
+            return PostProcessOutcome::Cancelled;
+        }
         match structured_result {
             Ok(Some(content)) => {
                 debug!(
@@ -519,7 +575,7 @@ pub(crate) async fn post_process_transcription(
                         provider.id,
                         result.len()
                     );
-                    return Some(PostProcessExecution {
+                    return PostProcessOutcome::Succeeded(PostProcessExecution {
                         result: build_post_process_result(
                             settings,
                             transcription,
@@ -549,7 +605,15 @@ pub(crate) async fn post_process_transcription(
                     estimated_prompt_tokens
                 );
                 error!("LLM API response has no content");
-                return None;
+                return post_process_failure(
+                    settings,
+                    transcription,
+                    dict_text.clone(),
+                    dict_hits.clone(),
+                    Some(context_impact.clone()),
+                    active_app_context.clone(),
+                    "Cleanup failed to produce usable text. Nothing was pasted.",
+                );
             }
             Err(e) => {
                 debug!(
@@ -601,6 +665,7 @@ pub(crate) async fn post_process_transcription(
     let plain_result = crate::llm_client::send_chat_completion_with_schema_streaming(
         app_handle,
         &provider,
+        crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
         api_key,
         &model,
         user_content,
@@ -614,6 +679,12 @@ pub(crate) async fn post_process_transcription(
         let _ = handle.await;
     }
 
+    if cancellation
+        .as_ref()
+        .is_some_and(|token| token.is_cancelled())
+    {
+        return PostProcessOutcome::Cancelled;
+    }
     match plain_result {
         Ok(Some(content)) => {
             debug!(
@@ -628,7 +699,15 @@ pub(crate) async fn post_process_transcription(
                     "LLM post-processing for provider '{}' returned non-transcript output; falling back to non-LLM result",
                     provider.id
                 );
-                return None;
+                return post_process_failure(
+                    settings,
+                    transcription,
+                    dict_text.clone(),
+                    dict_hits.clone(),
+                    Some(context_impact.clone()),
+                    active_app_context.clone(),
+                    "Cleanup failed to produce usable text. Nothing was pasted.",
+                );
             };
 
             debug!(
@@ -636,7 +715,7 @@ pub(crate) async fn post_process_transcription(
                 provider.id,
                 content.len()
             );
-            Some(PostProcessExecution {
+            PostProcessOutcome::Succeeded(PostProcessExecution {
                 result: build_post_process_result(
                     settings,
                     transcription,
@@ -659,7 +738,15 @@ pub(crate) async fn post_process_transcription(
                 estimated_prompt_tokens
             );
             error!("LLM API response has no content");
-            None
+            post_process_failure(
+                settings,
+                transcription,
+                dict_text.clone(),
+                dict_hits.clone(),
+                Some(context_impact.clone()),
+                active_app_context.clone(),
+                "Cleanup failed to produce usable text. Nothing was pasted.",
+            )
         }
         Err(e) => {
             debug!(
@@ -674,7 +761,15 @@ pub(crate) async fn post_process_transcription(
                 provider.id,
                 e
             );
-            None
+            post_process_failure(
+                settings,
+                transcription,
+                dict_text.clone(),
+                dict_hits.clone(),
+                Some(context_impact.clone()),
+                active_app_context.clone(),
+                "Cleanup failed to produce usable text. Nothing was pasted.",
+            )
         }
     }
 }
@@ -697,8 +792,11 @@ pub(crate) async fn preview_post_process(
         None,
         active_app_context,
         Some(app),
+        None,
     )
     .await
+    .into_execution()
+    .map_err(str::to_string)?
     .map(|execution| execution.result)
     .ok_or_else(|| "Post-processing did not produce a result".to_string())
 }
@@ -761,8 +859,11 @@ pub(crate) async fn preview_write_rule(
         None,
         Some(active_app_context.clone()),
         Some(app),
+        None,
     )
     .await
+    .into_execution()
+    .map_err(str::to_string)?
     {
         return Ok(execution.result);
     }

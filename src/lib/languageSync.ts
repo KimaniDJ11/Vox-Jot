@@ -1,4 +1,5 @@
-import type { AppSettings as Settings, VoiceInfo } from "@/bindings";
+import { canPrepareTtsModel } from "@/lib/modelPlatform";
+import type { VoiceInfo } from "@/bindings";
 import type {
   CatalogModelDescriptor,
   ModelPlatformOverview,
@@ -44,29 +45,6 @@ export function appLanguageToTtsTarget(appLanguage: string | null | undefined) {
     return "zh";
   }
   return normalized.toLowerCase().split("-")[0] || "en";
-}
-
-export function getActiveTtsPreset(settings: Settings | null | undefined) {
-  if (!settings?.tts_voice_presets?.length) {
-    return null;
-  }
-  if (settings.tts_active_preset_id) {
-    return (
-      settings.tts_voice_presets.find(
-        (preset) => preset.id === settings.tts_active_preset_id,
-      ) ?? settings.tts_voice_presets[0]
-    );
-  }
-  return settings.tts_voice_presets[0];
-}
-
-export function getCurrentTtsVoiceId(settings: Settings | null | undefined) {
-  return (
-    getActiveTtsPreset(settings)?.voice_id ??
-    settings?.selected_tts_voice_id ??
-    settings?.tts_default_voice_id ??
-    null
-  );
 }
 
 function normalizeLanguageTag(value: string | null | undefined) {
@@ -155,7 +133,6 @@ function providerPreference(providerId: string) {
 
 export function pickTtsModelForLanguage(
   overview: ModelPlatformOverview,
-  settings: Settings | null | undefined,
   targetLanguage: string,
   trigger: LanguageSyncTrigger,
 ) {
@@ -170,7 +147,7 @@ export function pickTtsModelForLanguage(
   if (
     trigger === "auto" &&
     currentModel &&
-    currentModel.runnable &&
+    canPrepareTtsModel(currentModel) &&
     modelSupportsLanguage(currentModel, targetLanguage)
   ) {
     return currentModel;
@@ -179,7 +156,7 @@ export function pickTtsModelForLanguage(
   const candidates = overview.tts.models
     .filter(
       (model) =>
-        model.runnable &&
+        canPrepareTtsModel(model) &&
         !EXCLUDED_AUTO_TTS_PROVIDER_IDS.has(model.provider_id) &&
         providerPreference(model.provider_id) > 0,
     )

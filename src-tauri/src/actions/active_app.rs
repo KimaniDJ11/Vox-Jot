@@ -14,9 +14,6 @@ use crate::write_rules::{needs_url_capture, RuleResolver};
     target_os = "windows"
 ))]
 use log::debug;
-use once_cell::sync::Lazy;
-use std::collections::HashMap;
-use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Clone, Default)]
@@ -25,38 +22,9 @@ pub(super) struct PreparedActiveAppContext {
     pub(super) active_url: Option<String>,
 }
 
-pub(super) static PREPARED_ACTIVE_APP_CONTEXTS: Lazy<
-    Mutex<HashMap<String, PreparedActiveAppContext>>,
-> = Lazy::new(|| Mutex::new(HashMap::new()));
-
 pub(super) const VOX_JOT_BUNDLE_ID: &str = "com.iriedinamik.voxjot";
 pub(super) const VOX_JOT_APP_NAME: &str = "Vox Jot";
 pub(super) const RECORDING_OVERLAY_WINDOW_LABEL: &str = "recording_overlay";
-
-pub(super) fn remember_prepared_active_app_context(
-    binding_id: &str,
-    prepared_context: PreparedActiveAppContext,
-) {
-    let mut prepared = PREPARED_ACTIVE_APP_CONTEXTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    prepared.insert(binding_id.to_string(), prepared_context);
-}
-
-pub(super) fn take_prepared_active_app_context(binding_id: &str) -> PreparedActiveAppContext {
-    PREPARED_ACTIVE_APP_CONTEXTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(binding_id)
-        .unwrap_or_default()
-}
-
-pub(super) fn clear_prepared_active_app_context(binding_id: &str) {
-    PREPARED_ACTIVE_APP_CONTEXTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(binding_id);
-}
 
 pub(super) fn vox_jot_app_context() -> ActiveAppContext {
     ActiveAppContext {

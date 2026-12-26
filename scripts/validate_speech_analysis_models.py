@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
 """Validate Vox Jot speech-analysis model adapters.
 
-This script owns the model bring-up loop policy: each model gets at most
-11 full attempts before the runner records that it still needs a fix and
-moves on.
-
-The runner validates concrete adapter readiness and writes a stable report
-schema for local and CI checks.
+Reads app-managed profile receipts and local canonical model contracts. Native
+Polyvoice also executes its real owner. No developer environment, PATH model
+CLI, implicit model download, or repeated no-op repair attempt is used.
+Prepared files are not inference or installed-app acceptance evidence.
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import platform
-import shutil
 import subprocess
 import sys
 import time
@@ -24,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-MAX_ATTEMPTS = 11
+MAX_ATTEMPTS = 1
 
 
 @dataclass(frozen=True)
@@ -32,9 +28,6 @@ class ModelCheck:
     model_id: str
     task: str
     engine: str
-    required_modules: tuple[str, ...]
-    requires_hf_token: bool = False
-    cloud_gpu_preferred: bool = False
 
 
 @dataclass
@@ -55,77 +48,42 @@ class ModelReport:
 
 
 MODEL_CHECKS: tuple[ModelCheck, ...] = (
-    ModelCheck("granite-speech-4-1-2b", "asr", "transformers", ("torch", "transformers", "librosa"), cloud_gpu_preferred=True),
-    ModelCheck("cohere-transcribe-03-2026", "asr", "transformers", ("torch", "transformers", "librosa"), requires_hf_token=True, cloud_gpu_preferred=True),
-    ModelCheck("higgs-audio-v3-stt", "asr", "transformers", ("torch", "transformers", "accelerate", "numpy", "soundfile"), cloud_gpu_preferred=True),
-    ModelCheck("mlx-qwen3-asr-0.6b", "asr", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("mlx-qwen3-asr", "asr", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("mlx-fireredasr2-aed", "asr", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("mlx-vibevoice-asr-bf16", "asr", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("mlx-nemotron-asr-streaming-0.6b", "asr", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("mlx-mega-asr", "asr", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("pyannote-community-1", "diarization", "pyannote", ("torch", "pyannote.audio"), requires_hf_token=True, cloud_gpu_preferred=True),
-    ModelCheck("pyannote-3-1", "diarization", "pyannote", ("torch", "pyannote.audio"), requires_hf_token=True, cloud_gpu_preferred=True),
-    ModelCheck("mlx-sortformer-4spk-v1", "diarization", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("mlx-sortformer-4spk-v2-1", "diarization", "mlx_audio", ("mlx_audio",)),
-    ModelCheck("reverb-diarization-v2", "diarization", "reverb", ("torch", "pyannote.audio"), requires_hf_token=True, cloud_gpu_preferred=True),
-    ModelCheck("whisper-diarization", "asr_diarization", "whisper_diarization", ("torch", "whisperx"), cloud_gpu_preferred=True),
-    ModelCheck("onnx-polyvoice-diarization", "diarization", "onnx_runtime", ()),
+    ModelCheck('granite-speech-4-1-2b', 'asr', 'owned_transformers'),
+    ModelCheck('cohere-transcribe-03-2026', 'asr', 'owned_transformers'),
+    ModelCheck('higgs-audio-v3-stt', 'asr', 'transformers'),
+    ModelCheck('mlx-qwen3-asr-0.6b', 'asr', 'mlx_audio'),
+    ModelCheck('mlx-qwen3-asr', 'asr', 'mlx_audio'),
+    ModelCheck('mlx-fireredasr2-aed', 'asr', 'mlx_audio'),
+    ModelCheck('mlx-vibevoice-asr-bf16', 'asr', 'mlx_audio'),
+    ModelCheck('mlx-nemotron-asr-streaming-0.6b', 'asr', 'mlx_audio'),
+    ModelCheck('mlx-mega-asr', 'asr', 'mlx_audio'),
+    ModelCheck('pyannote-community-1', 'diarization', 'pyannote'),
+    ModelCheck('pyannote-3-1', 'diarization', 'pyannote'),
+    ModelCheck('mlx-sortformer-4spk-v1', 'diarization', 'mlx_audio'),
+    ModelCheck('mlx-sortformer-4spk-v2-1', 'diarization', 'mlx_audio'),
+    ModelCheck('reverb-diarization-v2', 'diarization', 'reverb'),
+    ModelCheck('whisper-diarization', 'asr_diarization', 'whisper_diarization'),
+    ModelCheck('onnx-polyvoice-diarization', 'diarization', 'onnx_runtime'),
 )
 
 
-def module_exists(module_name: str) -> bool:
-    try:
-        return importlib.util.find_spec(module_name) is not None
-    except ModuleNotFoundError:
-        return False
-
-
-def torch_device_summary() -> str:
-    if module_exists("torch"):
-        import torch
-
-        if torch.cuda.is_available():
-            return f"cuda:{torch.cuda.get_device_name(0)}"
-        if platform.system() == "Darwin" and torch.backends.mps.is_available():
-            return "mps"
-    if module_exists("mlx_audio"):
-        return "mlx"
-    return "cpu"
-
-
-def hf_authenticated() -> bool:
-    try:
-        result = subprocess.run(
-            ["hf", "auth", "whoami", "--format", "json"],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-        )
-        return result.returncode == 0
-    except (FileNotFoundError, subprocess.SubprocessError):
-        return False
-
-
 def polyvoice_ready() -> tuple[bool, str]:
-    binary = (
-        Path.home() / ".cargo" / "bin" / "polyvoice"
-        if (Path.home() / ".cargo" / "bin" / "polyvoice").exists()
-        else shutil.which("polyvoice")
-    )
-    if not binary:
-        return False, "polyvoice CLI is required for ONNX diarization"
-
-    model_dir = Path.cwd() / "src-tauri" / "resources" / "models" / "polyvoice"
-    missing = [
-        name
-        for name in ("wespeaker_resnet34.onnx", "silero_vad.onnx")
-        if not (model_dir / name).exists()
-    ]
-    if missing:
-        return False, f"missing polyvoice model files: {', '.join(missing)}"
-    return True, f"polyvoice ready at {binary}"
+    # This diagnostic invokes the actual compiled native owner, not an installed
+    # CLI/PATH probe or a Python dependency heuristic. Silence proves load/execute
+    # and honest zero turns; speech quality is a separate full-suite gate.
+    import tempfile
+    import wave
+    from native_speaker_diagnostic import run_polyvoice
+    try:
+        with tempfile.TemporaryDirectory(prefix="vox-jot-native-speaker-") as temp:
+            audio = Path(temp) / "silence.wav"
+            with wave.open(str(audio), "wb") as writer:
+                writer.setnchannels(1); writer.setsampwidth(2); writer.setframerate(16000)
+                writer.writeframes(bytes(512 * 2))
+            payload = run_polyvoice(audio)
+        return True, f"Native Polyvoice {payload['adapter_version']} executed on {payload['device']} (source diagnostic)."
+    except Exception as exc:
+        return False, str(exc)
 
 
 def speech_analysis_model_root() -> Path:
@@ -145,6 +103,7 @@ def stt_model_root() -> Path:
 
 
 SHARED_STT_MODEL_PATHS = {
+    "higgs-audio-v3-stt": "Higgs/bosonai/higgs-audio-v3-stt",
     "mlx-qwen3-asr-0.6b": Path("MLX/mlx-community/Qwen3-ASR-0.6B-8bit"),
     "mlx-qwen3-asr": Path("MLX/mlx-community/Qwen3-ASR-1.7B-8bit"),
     "mlx-fireredasr2-aed": Path("MLX/mlx-community/FireRedASR2-AED-mlx"),
@@ -167,18 +126,14 @@ def downloaded_model_ready(model_id: str) -> tuple[bool, str]:
     if model_id in SHARED_STT_MODEL_PATHS:
         model_dir = stt_model_root() / SHARED_STT_MODEL_PATHS[model_id]
     required_files = {
-        "granite-speech-4-1-2b": ("config.json", "model.safetensors.index.json"),
-        "cohere-transcribe-03-2026": ("config.json", "model.safetensors"),
         "higgs-audio-v3-stt": (
             "config.json",
             "generation_config.json",
-            "higgs_audio_collator.py",
             "model-00001-of-00002.safetensors",
             "model-00002-of-00002.safetensors",
             "model.safetensors.index.json",
             "tokenizer.json",
             "tokenizer_config.json",
-            "transcribe.py",
         ),
         "mlx-qwen3-asr-0.6b": ("config.json",),
         "mlx-qwen3-asr": ("config.json",),
@@ -192,24 +147,8 @@ def downloaded_model_ready(model_id: str) -> tuple[bool, str]:
         "mlx-vibevoice-asr-bf16": ("config.json",),
         "mlx-nemotron-asr-streaming-0.6b": ("config.json",),
         "mlx-mega-asr": ("config.json",),
-        "pyannote-community-1": (
-            "config.yaml",
-            "segmentation/pytorch_model.bin",
-            "embedding/pytorch_model.bin",
-            "plda/plda.npz",
-            "plda/xvec_transform.npz",
-        ),
-        "pyannote-3-1": (
-            "config.yaml",
-            "segmentation/config.yaml",
-            "segmentation/pytorch_model.bin",
-            "embedding/config.yaml",
-            "embedding/pytorch_model.bin",
-        ),
         "mlx-sortformer-4spk-v1": ("config.json", "model.safetensors"),
         "mlx-sortformer-4spk-v2-1": ("config.json", "model.safetensors"),
-        "reverb-diarization-v2": ("config.yaml", "pytorch_model.bin"),
-        "whisper-diarization": ("model.bin", "config.json"),
     }
     required = required_files.get(model_id)
     if (
@@ -232,22 +171,74 @@ def downloaded_model_ready(model_id: str) -> tuple[bool, str]:
     return False, f"download_required: runtime ready, but model weights are not downloaded at {model_dir}"
 
 
-def readiness_check(check: ModelCheck) -> tuple[bool, str]:
-    missing = [module for module in check.required_modules if not module_exists(module)]
-    if missing:
-        return False, f"missing Python modules: {', '.join(missing)}"
+# Diagnostic routing describes prepared owners; it never decides product
+# availability or infers capability from labels. Native catalog/installer
+# consolidation remains the staged model-manifest boundary.
+PREPARED_PROFILES = {
+    "owned_transformers": ("vox_jot_transformers_asr", "transformers-asr-runtime", "validate_source"),
+    "transformers": ("vox_jot_higgs", "higgs-audio-runtime", None),
+    "mlx_audio": ("vox_jot_mlx", "mlx-stt-runtime", None),
+    "pyannote": ("vox_jot_pyannote", "pyannote-runtime", "prepare_config"),
+    "reverb": ("vox_jot_pyannote", "pyannote-runtime", "prepare_config"),
+    "whisper_diarization": ("vox_jot_whisperx", "whisperx-runtime", "validate_source"),
+}
 
-    if check.requires_hf_token and not hf_authenticated():
-        return False, "Hugging Face authentication is required"
 
+def owned_pcm_readiness(check: ModelCheck, diagnostic_core_root: Path | None = None) -> tuple[bool, str]:
+    """Validate product receipts/files, never import a developer model runtime."""
+    import hashlib
+    root = Path(__file__).resolve().parents[1]
+    module, profile, validate_function = PREPARED_PROFILES[check.engine]
+    adapter = root / "src-tauri/resources/python" / module
+    protocol = json.loads((adapter / "protocol.json").read_text())
+    if platform.system() == "Darwin":
+        data = Path.home() / "Library/Application Support/com.iriedinamik.voxjot"
+    elif platform.system() == "Windows":
+        data = Path(os.environ.get("APPDATA", str(Path.home()))) / "com.iriedinamik.voxjot"
+    else:
+        data = Path.home() / ".local/share/com.iriedinamik.voxjot"
+    environment = data / profile / protocol["adapter_version"] / "environment"
+    executable = "Scripts/python.exe" if platform.system() == "Windows" else "bin/python"
+    python = environment / executable
+    try:
+        receipt = json.loads((environment / "prepared.json").read_text())
+        expected_core = json.loads((root / "speech-runtime/protocol.json").read_text())
+        core = Path(receipt["core_root"]).resolve()
+        managed_runtime_root = (data / "models/tts/runtime").resolve()
+        if diagnostic_core_root is not None:
+            if core != diagnostic_core_root.resolve():
+                raise ValueError("diagnostic core does not match the receipt")
+        elif not core.is_relative_to(managed_runtime_root):
+            return False, "The prepared profile uses a non-default core; normal managed readiness is unverified. Supply --diagnostic-core-root only for explicit source diagnostics."
+        expected_requirements = hashlib.sha256((adapter / "requirements.txt").read_bytes()).hexdigest()
+        if (not python.is_file()
+            or receipt["adapter_version"] != protocol["adapter_version"]
+            or receipt["core_version"] != expected_core["adapter_version"]
+            or receipt["requirements_sha256"] != expected_requirements
+            or json.loads((core / "protocol.json").read_text()) != expected_core):
+            raise ValueError("prepared runtime receipt mismatch")
+    except (OSError, ValueError, KeyError):
+        return False, "Prepare the owned model environment through Model Hub."
+    if validate_function is None:
+        return downloaded_model_ready(check.model_id)
+    script = (f"from {module}.models import {validate_function} as validate; "
+              "import sys; validate(sys.argv[1],sys.argv[2])")
+    result = subprocess.run(
+        [str(python), "-c", script, check.model_id,
+         str(speech_analysis_model_root() / check.model_id)],
+        cwd=adapter.parent,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, timeout=30,
+    )
+    if result.returncode:
+        return False, "download_required: canonical model files are incomplete; install through Model Hub."
+    return True, "Product environment prepared and native model files verified; inference is a separate gate."
+
+
+def readiness_check(check: ModelCheck, diagnostic_core_root: Path | None = None) -> tuple[bool, str]:
     if check.model_id == "onnx-polyvoice-diarization":
         return polyvoice_ready()
-
-    downloaded, message = downloaded_model_ready(check.model_id)
-    if not downloaded:
-        return False, message
-
-    return True, f"environment ready on {torch_device_summary()}"
+    return owned_pcm_readiness(check, diagnostic_core_root)
 
 
 AdapterCheck = Callable[[ModelCheck], tuple[bool, str]]
@@ -255,20 +246,20 @@ AdapterCheck = Callable[[ModelCheck], tuple[bool, str]]
 
 def validate_model(check: ModelCheck, adapter_check: AdapterCheck) -> ModelReport:
     attempts: list[AttemptResult] = []
-    status = "needs_fix_after_11_attempts"
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        started = time.monotonic()
+    started = time.monotonic()
+    try:
         ok, message = adapter_check(check)
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        attempts.append(AttemptResult(attempt, ok, message, elapsed_ms))
-
-        if ok:
-            status = "ready"
-            break
-        if message.startswith("download_required:"):
-            status = "download_required"
-            break
+    except Exception as error:
+        ok, message = False, str(error)
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    attempts.append(AttemptResult(1, ok, message, elapsed_ms))
+    if ok:
+        status = "ready" if check.model_id == "onnx-polyvoice-diarization" else "prepared"
+    elif message.startswith("download_required:"):
+        status = "download_required"
+    else:
+        status = "blocked"
 
     return ModelReport(
         model_id=check.model_id,
@@ -279,13 +270,17 @@ def validate_model(check: ModelCheck, adapter_check: AdapterCheck) -> ModelRepor
     )
 
 
-def encode_report(reports: list[ModelReport]) -> dict:
+def encode_report(reports: list[ModelReport], diagnostic_core_root: Path | None = None) -> dict:
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "max_attempts": MAX_ATTEMPTS,
         "python": sys.version,
         "platform": platform.platform(),
-        "device": torch_device_summary(),
+        "device": None,
+        "evidence_tier": "readiness",
+        "ranking_eligible": False,
+        "diagnostic_core_override": str(diagnostic_core_root) if diagnostic_core_root else None,
+        "inference_required_for_device_and_quality": True,
         "models": [
             {
                 "model_id": report.model_id,
@@ -320,6 +315,7 @@ def parse_args() -> argparse.Namespace:
         default="reports/speech-analysis-validation.json",
         help="Path for the JSON validation report.",
     )
+    parser.add_argument("--diagnostic-core-root", type=Path)
     return parser.parse_args()
 
 
@@ -332,20 +328,19 @@ def main() -> int:
         print(f"Unknown model id(s): {', '.join(sorted(missing_requested))}", file=sys.stderr)
         return 2
 
-    reports = [validate_model(check, readiness_check) for check in checks]
+    reports = [validate_model(check, lambda check: readiness_check(check, args.diagnostic_core_root)) for check in checks]
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(encode_report(reports), indent=2), encoding="utf-8")
+    output.write_text(json.dumps(encode_report(reports, args.diagnostic_core_root), indent=2), encoding="utf-8")
 
-    needs_fix = [report.model_id for report in reports if report.status not in {"ready", "download_required"}]
+    blocked = [report.model_id for report in reports if report.status == "blocked"]
     pending_download = [report.model_id for report in reports if report.status == "download_required"]
     print(f"Wrote validation report to {output}")
     if pending_download:
         print(f"Download required: {', '.join(pending_download)}")
-    if needs_fix:
-        print(f"Needs fix: {', '.join(needs_fix)}")
-        return 1
-    return 0
+    if blocked:
+        print(f"Blocked: {', '.join(blocked)}")
+    return 1 if blocked or pending_download else 0
 
 
 if __name__ == "__main__":

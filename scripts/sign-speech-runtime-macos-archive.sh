@@ -35,16 +35,6 @@ resolve_identity() {
     /usr/bin/awk -F'"' '/Developer ID Application:/ { print $2; exit }'
 }
 
-SIGNING_IDENTITY="$(resolve_identity)"
-if [[ -z "${SIGNING_IDENTITY}" ]]; then
-  cat >&2 <<'EOF'
-No "Developer ID Application" signing identity found.
-Set APPLE_SIGNING_IDENTITY or install a Developer ID Application certificate.
-EOF
-  exit 1
-fi
-echo "Using signing identity: ${SIGNING_IDENTITY}"
-
 sign_archive() {
   local archive="$1"
 
@@ -52,6 +42,37 @@ sign_archive() {
     echo "Archive not found: ${archive}" >&2
     exit 1
   fi
+
+  # A published core is independently versioned from the bundled adapter.
+  # Verify its existing signature; never repack/re-sign an immutable revision.
+  if "${SPEECH_RUNTIME_PYTHON:-python3}" - "${REPO_ROOT}" "${archive}" <<'PY_CORE'
+import importlib.util, sys
+from pathlib import Path
+root, archive = Path(sys.argv[1]), Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("core_verifier", root / "scripts/verify-speech-runtime-artifacts.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+if not any(record["archive_name"] == archive.name for record in module.PUBLISHED.values()):
+    raise SystemExit(42)
+module.validate(archive, True)
+print("Verified immutable published Python core; retaining its original signed bytes.")
+PY_CORE
+  then
+    return
+  else
+    local result=$?
+    if [[ "${result}" != 42 ]]; then return "${result}"; fi
+  fi
+
+  SIGNING_IDENTITY="$(resolve_identity)"
+  if [[ -z "${SIGNING_IDENTITY}" ]]; then
+    cat >&2 <<'EOF'
+  No "Developer ID Application" signing identity found.
+  Set APPLE_SIGNING_IDENTITY or install a Developer ID Application certificate.
+EOF
+    exit 1
+  fi
+  echo "Using signing identity: ${SIGNING_IDENTITY}"
 
   local work
   work="$(/usr/bin/mktemp -d "/tmp/voxjot-sign-runtime.XXXXXX")"

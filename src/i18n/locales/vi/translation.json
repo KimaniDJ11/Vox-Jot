@@ -570,6 +570,14 @@
           "toggle_command_menu": {
             "name": "Menu lệnh",
             "description": "Mở bảng lệnh từ bất cứ đâu."
+          },
+          "pin_field": {
+            "name": "Ghim ô văn bản",
+            "description": "Nhấp vào ô văn bản rồi dùng phím tắt Ghim ô văn bản. Nội dung đọc chính tả hoặc cuộc họp tiếp theo sẽ được nối vào đó khi bạn làm việc ở nơi khác. Cần quyền Trợ năng. Tin nhắn không bao giờ được gửi tự động."
+          },
+          "clear_pin": {
+            "name": "Bỏ ghim ô văn bản",
+            "description": "Bỏ ghim ô văn bản"
           }
         },
         "errors": {
@@ -1637,6 +1645,10 @@
       "sidecarIdle": "Trình hỗ trợ đang chờ",
       "app": "Ứng dụng {{count}} MB",
       "sidecar": "Trình hỗ trợ {{count}} MB"
+    },
+    "errors": {
+      "saveFailed": "Không thể lưu thay đổi của bạn: {{error}}",
+      "modelListFailed": "Không thể tải các mô hình: {{error}}"
     }
   },
   "footer": {
@@ -1773,69 +1785,14 @@
     "speed": "Tốc độ"
   },
   "convo": {
-    "title": "đoàn xe",
-    "selection": {
-      "label": "Lựa chọn",
-      "title": "Lựa chọn",
-      "emptyState": "Đánh dấu văn bản trong bất kỳ ứng dụng nào, sau đó bắt đầu cuộc trò chuyện về nó.",
-      "pastePrompt": "Hoặc dán văn bản bên dưới để thảo luận:",
-      "refreshSelection": "Làm mới lựa chọn",
-      "copyLastReply": "Sao chép câu trả lời cuối cùng",
-      "refreshFailed": "Hiện không thể ghi lại đoạn lựa chọn hoặc đoạn trích bảng nhớ tạm.",
-      "copiedReply": "Đã sao chép câu trả lời cuối cùng.",
-      "starterPrompts": [
-        "Tóm tắt văn bản đã chọn",
-        "Viết lại rõ ràng hơn",
-        "Kéo ra các mục hành động"
-      ]
-    },
     "settingsCoach": {
-      "label": "Huấn luyện viên cài đặt",
       "title": "Huấn luyện viên cài đặt",
-      "emptyState": "Hỏi tôi bất cứ điều gì về các tính năng và cài đặt của Vox Jot.",
-      "openFailed": "Không thể mở phần cài đặt đó.",
-      "starterPrompts": [
-        "Giúp tôi giảm độ trễ khi đọc chính tả",
-        "Giải thích thiết lập xử lý hậu kỳ",
-        "Hiển thị cài đặt liên quan đến quyền riêng tư"
-      ],
       "description": "Hỏi xem một cài đặt của Vox Jot nằm ở đâu, rồi chuyển thẳng đến bảng được đề xuất.",
       "placeholder": "Làm cách nào để bật nhấn để nói?",
       "inputAriaLabel": "Hỏi Huấn luyện viên cài đặt",
       "ask": "Hỏi",
       "asking": "Đang hỏi...",
       "failed": "Huấn luyện viên cài đặt đã thất bại."
-    },
-    "filesContext": {
-      "label": "Tệp & Ngữ cảnh",
-      "title": "Tệp & Ngữ cảnh",
-      "emptyState": "Dán văn bản, đính kèm tệp hoặc chọn thư mục để thảo luận.",
-      "attachFiles": "Đính kèm tập tin",
-      "attachFolder": "Đính kèm thư mục",
-      "pasteText": "Dán văn bản",
-      "cancel": "Hủy bỏ",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "Tóm tắt bối cảnh đính kèm",
-        "So sánh các chi tiết chính",
-        "Soạn thảo câu trả lời từ bối cảnh này"
-      ]
-    },
-    "common": {
-      "speakReplies": "Nói câu trả lời",
-      "resetConversation": "Đặt lại cuộc trò chuyện",
-      "typeMessage": "Nhập tin nhắn...",
-      "send": "Gửi",
-      "holdToSpeak": "Giữ để nói",
-      "recording": "Đang ghi...",
-      "thinking": "Đang suy nghĩ...",
-      "unavailable": "Cuộc trò chuyện PersonaPlex yêu cầu Apple Silicon (M1 trở lên).",
-      "helperNotRunning": "Trình trợ giúp PersonaPlex không chạy. Khởi động máy chủ âm thanh trên cổng 8765.",
-      "helperStarting": "Đang khởi động trình trợ giúp PersonaPlex...",
-      "helperStartFailed": "Không thể khởi động trình trợ giúp âm thanh PersonaPlex.",
-      "sendFailed": "Trợ lý không thể trả lời tin nhắn đó.",
-      "audioCaptureFailed": "Không thể bắt đầu thu âm. Kiểm tra quyền micrô.",
-      "audioTurnFailed": "Việc chuyển đổi âm thanh không thành công. Hãy thử lại hoặc gõ thay vào đó."
     }
   },
   "listen": {
@@ -1905,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "Đang khởi động micrô…",
       "cloneProfiles": "Hồ sơ nhân bản",
       "cloneProfilesDescription": "Tạo các cấu hình nguồn sao chép giọng nói có thể tái sử dụng, sau đó biến bất kỳ cấu hình sẵn sàng nào thành cài đặt trước giọng nói đã lưu.",
       "refresh": "Làm mới",
@@ -1946,6 +1904,7 @@
       "profiles": "Hồ sơ"
     },
     "voiceChanger": {
+      "startingRecording": "Đang khởi động micrô…",
       "title": "Thay đổi giọng nói",
       "downloadingOpenVoice": "Đang chuẩn bị OpenVoice để thay đổi giọng nói ngoại tuyến.",
       "preparing": "Đang chuẩn bị thay đổi giọng nói ngoại tuyến.",
@@ -2048,6 +2007,8 @@
       "tunedVoice": "Đã tinh chỉnh",
       "unavailableVoiceModel": "Mô hình không khả dụng",
       "loadingVoices": "Đang tải các giọng có sẵn...",
+      "voiceLoadFailed": "Không tải được một số giọng.",
+      "retryVoiceLoad": "Thử lại",
       "noVoiceSearchResults": "Không có preset giọng đã cài đặt nào khớp với các bộ lọc đó.",
       "tuning": "Tinh chỉnh",
       "saveTunedVoice": "Lưu giọng đã tinh chỉnh",
@@ -2440,7 +2401,8 @@
         "playbackFailed": "Phát trình đọc không thành công.",
         "copyFailed": "Không sao chép được văn bản tài liệu.",
         "audioPrepareFailed": "Khong the chuan bi am thanh trinh doc.",
-        "audioExportFailed": "Khong the xuat am thanh trinh doc."
+        "audioExportFailed": "Khong the xuat am thanh trinh doc.",
+        "removeFailed": "Khong the xoa tai lieu."
       },
       "title": "Trinh doc",
       "description": "Nhap tai lieu, nghe doc thanh tieng va luu thu vien doc cuc bo.",
@@ -2451,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT hoac Markdown",
       "viewerEmptyTitle": "Chua mo tai lieu nao",
       "viewerEmptyHint": "Chon tai lieu tu thu vien cua ban",
-      "exportAudio": "Xuat WAV",
+      "exportAudio": "Xuat {{format}}",
       "exportingAudio": "Dang xuat",
       "libraryCardBadge": "{{kind}} · dung luong {{size}}",
       "sort": {
@@ -2643,7 +2605,8 @@
       "empty": "Không có động cơ OCR nào phù hợp với bộ lọc hiện tại.",
       "download": {
         "preparing": "Đang chuẩn bị tải xuống…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "Đang nhập tệp mô hình..."
       }
     },
     "tts": {
@@ -2675,7 +2638,8 @@
       "failed": "Tải xuống thất bại",
       "retry": "Thử lại",
       "dismiss": "Đóng",
-      "cancel": "Hủy tải xuống"
+      "cancel": "Hủy tải xuống",
+      "cancelling": "Đang hủy tải xuống..."
     },
     "creativeAudio": {
       "title": "Âm thanh sáng tạo",
@@ -3753,6 +3717,34 @@
       "cancelDownload": "Không huỷ được tải xuống: {{detail}}",
       "deleteModel": "Không xoá được mô hình: {{detail}}",
       "extractModel": "Không giải nén được mô hình: {{detail}}"
+    }
+  },
+  "pinnedTarget": {
+    "settingsTitle": "Đích đã ghim",
+    "label": "Giữ đích của bản ghi âm",
+    "description": "Nhấp vào ô văn bản rồi dùng phím tắt Ghim ô văn bản. Nội dung đọc chính tả hoặc cuộc họp tiếp theo sẽ được nối vào đó khi bạn làm việc ở nơi khác. Cần quyền Trợ năng. Tin nhắn không bao giờ được gửi tự động.",
+    "pinShortcut": "Ghim ô văn bản",
+    "clearShortcut": "Bỏ ghim ô văn bản",
+    "status": "Đã ghim: {{app}}",
+    "bound": "đã gắn với bản ghi",
+    "next": "bản ghi tiếp theo",
+    "clear": "Bỏ ghim",
+    "copied": "Đã sao chép văn bản đã lưu",
+    "copy": "Sao chép văn bản đã lưu",
+    "working": "Đang xử lý…",
+    "retry": "Thử chèn lại trong nền",
+    "paste": "Đưa ứng dụng ra trước và dán",
+    "dismiss": "Đóng",
+    "inserted": "Đã chèn vào {{app}}",
+    "loadError": "Không thể tải bản ghi chuyển văn bản đã lưu.",
+    "delivery": {
+      "pending": "Đã lưu · đang chờ chèn",
+      "delivering": "Đang chèn vào ô đã ghim…",
+      "delivered": "Đã chèn vào ô đã ghim",
+      "deferred": "Đã lưu · chưa chèn",
+      "partial": "Đã chèn một phần · hãy kiểm tra ô",
+      "uncertain": "Chưa xác nhận việc chèn · hãy kiểm tra ô",
+      "cancelled": "Đã lưu · đã hủy chuyển văn bản"
     }
   }
 }

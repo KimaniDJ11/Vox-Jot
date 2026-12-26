@@ -1,0 +1,14 @@
+{
+  "adapter": "vox-jot-higgs-audio",
+  "adapter_version": "2026.10.13.1",
+  "protocol_version": 1,
+  "max_pcm_samples": 30720000,
+  "capabilities": [
+    "model-leases",
+    "pcm-transcription",
+    "cancel-drain",
+    "warm-idle",
+    "text-policy"
+  ],
+  "min_pcm_samples": 201
+}

@@ -1,5 +1,4 @@
 use crate::managers::audio::AudioRecordingManager;
-use crate::managers::transcription::TranscriptionManager;
 use crate::shortcut;
 use crate::tts::TtsManager;
 use crate::TranscriptionCoordinator;
@@ -28,16 +27,56 @@ const CHILD_STDERR_TAIL_LINES: usize = 80;
 /// in the returned tail buffer for error reporting. The thread exits when the
 /// child closes stderr (i.e. on child exit).
 pub fn drain_child_stderr(label: &str, stderr: std::process::ChildStderr) -> ChildStderrTail {
+    match supervise_child_stderr(label, stderr) {
+        Ok((tail, _reader)) => tail,
+        Err(error) => {
+            log::warn!("Failed to supervise stderr for {label}: {error}");
+            Arc::default()
+        }
+    }
+}
+
+/// Runtime owners retain this reader through teardown. EOF covers inherited
+/// setup keepalives as well as the main child's stderr; a tail alone is not a
+/// process-tree drain acknowledgment. Both APIs use this one drain algorithm.
+pub(crate) fn supervise_child_stderr(
+    label: &str,
+    stderr: std::process::ChildStderr,
+) -> std::io::Result<(ChildStderrTail, std::thread::JoinHandle<()>)> {
+    supervise_child_stderr_observed(label, stderr, |_| {})
+}
+
+pub(crate) fn supervise_child_stderr_observed(
+    label: &str,
+    stderr: std::process::ChildStderr,
+    mut observed: impl FnMut(&str) + Send + 'static,
+) -> std::io::Result<(ChildStderrTail, std::thread::JoinHandle<()>)> {
     let tail: ChildStderrTail = Arc::default();
     let thread_tail = Arc::clone(&tail);
     let thread_label = label.to_string();
-    let spawn_result = std::thread::Builder::new()
+    let reader = std::thread::Builder::new()
         .name(format!("stderr-drain-{label}"))
         .spawn(move || {
-            use std::io::BufRead;
-            let reader = std::io::BufReader::new(stderr);
-            for line in reader.lines() {
-                let Ok(line) = line else { break };
+            use std::io::{BufRead, Read};
+            let mut reader = std::io::BufReader::new(stderr);
+            let mut bytes = Vec::with_capacity(8192);
+            loop {
+                bytes.clear();
+                match reader.by_ref().take(8192).read_until(b'\n', &mut bytes) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(error) => {
+                        log::warn!("Could not drain {thread_label} stderr: {error}");
+                        break;
+                    }
+                }
+                // A binary/oversized provider log line cannot end the reader
+                // before EOF or allocate an unbounded tail entry.
+                let line = String::from_utf8_lossy(&bytes)
+                    .trim_end_matches(['\r', '\n'])
+                    .to_string();
+                observed(&line);
                 log::debug!("{thread_label}: {}", line.trim_end());
                 let mut tail = thread_tail.lock().unwrap_or_else(|e| e.into_inner());
                 if tail.len() >= CHILD_STDERR_TAIL_LINES {
@@ -45,11 +84,8 @@ pub fn drain_child_stderr(label: &str, stderr: std::process::ChildStderr) -> Chi
                 }
                 tail.push_back(line);
             }
-        });
-    if let Err(err) = spawn_result {
-        log::warn!("Failed to spawn stderr drain thread for {label}: {err}");
-    }
-    tail
+        })?;
+    Ok((tail, reader))
 }
 
 /// Render the most recent stderr lines (up to `max_chars`, keeping the end,
@@ -72,9 +108,11 @@ pub fn child_stderr_tail_snapshot(tail: &ChildStderrTail, max_chars: usize) -> S
 /// Handles cancelling both recording and transcription operations and updates UI state.
 pub fn cancel_current_operation(app: &AppHandle) {
     info!("Initiating operation cancellation...");
-
-    // Unregister the cancel shortcut asynchronously
-    shortcut::unregister_cancel_shortcut(app);
+    if let Some(manager) = app.try_state::<Arc<crate::pinned_target::PinManager>>() {
+        if manager.snapshot().bound {
+            manager.clear(app);
+        }
+    }
 
     // Cancel any ongoing recording
     let recording_was_active =
@@ -85,7 +123,15 @@ pub fn cancel_current_operation(app: &AppHandle) {
         } else {
             false
         };
-    crate::actions::clear_all_active_dictation_intents();
+    if let Some(sessions) = app.try_state::<crate::actions::session::DictationSessions>() {
+        sessions.cancel_current();
+    }
+    if let Some(output) = app.try_state::<crate::text_output::OutputService>() {
+        output.cancel_outputs();
+    }
+    if let Some(previews) = app.try_state::<crate::post_processing::PreviewManager>() {
+        previews.cancel_current();
+    }
 
     if let Some(tts_manager) = app.try_state::<Arc<TtsManager>>() {
         tts_manager.stop();
@@ -100,18 +146,17 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Clear OCR overlay ownership if Escape interrupted recognition.
     crate::overlay::hide_ocr_overlay(app, crate::overlay::current_active_ocr_overlay_request());
 
-    // Unload model if immediate unload is enabled
-    if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
-        tm.cancel_active_processing();
-        tm.maybe_unload_immediately("cancellation");
-    }
+    // The cancelled session releases its exact resource reservation and queues
+    // owned idle cleanup; never evict a different newly selected runtime here.
 
     // Notify coordinator so it can keep lifecycle state coherent.
     if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
         coordinator.notify_cancel(recording_was_active);
     }
 
-    info!("Operation cancellation completed - returned to idle state");
+    shortcut::refresh_cancel_shortcut(app);
+
+    info!("Cancellation requested; in-flight inference drains before the next dictation");
 }
 
 #[cfg(all(test, unix))]

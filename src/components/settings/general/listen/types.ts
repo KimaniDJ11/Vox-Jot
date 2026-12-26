@@ -11,7 +11,7 @@ export type TtsVoicePresetPatch = Omit<
 };
 
 export type VoiceArchitectDraftState = {
-  presetId: string | null;
+  sourceKey: string | null;
   providerId: string;
   modelId: string;
   voiceId: string;
@@ -21,7 +21,6 @@ export type VoiceArchitectDraftState = {
 
 export type VoiceArchitectUiDraftState = {
   saveProfileNameDraft: string;
-  previewTextDraft: string;
   modelSearchQuery: string;
   createVoiceTool: "my-voices" | "tuning";
 };

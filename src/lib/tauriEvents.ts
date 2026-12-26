@@ -34,15 +34,21 @@ export async function listen<T>(
   handler: EventCallback<T>,
   options?: Options,
 ): Promise<UnlistenFn> {
-  let rawUnlisten: UnlistenFn;
-
   try {
-    rawUnlisten = await tauriListen<T>(eventName, handler, options);
+    return await listenRequired(eventName, handler, options);
   } catch (error) {
     reportLifecycleFailure("listen", eventName, error);
     return () => {};
   }
+}
 
+/** Required subscriptions fail closed while sharing the same safe teardown. */
+export async function listenRequired<T>(
+  eventName: EventName,
+  handler: EventCallback<T>,
+  options?: Options,
+): Promise<UnlistenFn> {
+  const rawUnlisten = await tauriListen<T>(eventName, handler, options);
   let disposed = false;
 
   return () => {

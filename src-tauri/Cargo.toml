@@ -1,6 +1,6 @@
 [package]
 name = "vox_jot"
-version = "1.0.22"
+version = "1.0.24"
 description = "Vox Jot"
 authors = ["Irie Dinamik", "cjpais"]
 edition = "2021"
@@ -29,10 +29,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2.6.0", features = [] }
+sha2 = "0.11"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 
 [dependencies]
+arc-swap = "1.9.2"
 once_cell = "1"
 tauri = { version = "2.11.1", features = [
   "macos-private-api",
@@ -43,7 +45,6 @@ tauri-plugin-log = "2.8.0"
 tauri-plugin-opener = "2.5.3"
 tauri-plugin-store = "2.4.3"
 tauri-plugin-os = "2.3.2"
-tauri-plugin-clipboard-manager = "2.3.2"
 tauri-plugin-macos-permissions = "2.3.0"
 tauri-plugin-process = "2.3.1"
 rusqlite_migration = "=2.5.0"
@@ -52,14 +53,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 plist = "1.10"
 sha2 = "0.11"
+sha1 = "0.11"
 rdev = { git = "https://github.com/rustdesk-org/rdev" }
 cpal = "0.16.0"
 anyhow = "1.0.95"
-rubato = "4.0.0"
+rubato = "5.0.1"
 hound = "3.5.1"
 log = "0.4.25"
 env_filter = "2.0.0"
-tokio = { version = "1.43.0", features = ["process"] }
+tokio = { version = "1.43.0", features = ["process", "signal", "rt-multi-thread", "time", "macros", "sync"] }
 vad-rs = { git = "https://github.com/cjpais/vad-rs", default-features = false }
 enigo = "0.6.1"
 rodio = { git = "https://github.com/cjpais/rodio.git" }
@@ -71,6 +73,7 @@ tempfile = "3"
 futures-util = "0.3"
 rustfft = "6.4.0"
 nnnoiseless = { version = "0.5.2", default-features = false }
+polyvoice = { version = "=0.5.2", default-features = false, features = ["onnx"] }
 similar = "3"
 strsim = "0.11.0"
 uuid = { version = "1", features = ["v4"] }
@@ -83,7 +86,8 @@ quick-xml = "0.42.0"
 tar = "0.4.46"
 flate2 = "1.0"
 bzip2 = "0.6"
-zip = "8.6"
+zstd = "=0.14.3"
+zip = "9.0.4"
 handy-keys = "0.3.1"
 ferrous-opencc = "0.4.0"
 hex = "0.4"
@@ -100,7 +104,11 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 sentry = { version = "0.49.1", default-features = false, features = ["backtrace", "contexts", "native-tls", "panic", "reqwest"] }
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 signal-hook = "0.4"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri-plugin-clipboard-manager = "2.3.2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-autostart = "2.5.1"
@@ -113,6 +121,7 @@ windows-native-keyring-store = "1"
 windows = { version = "0.62.2", features = [
   "Win32_Media_Audio_Endpoints",
   "Win32_System_Com",
+  "Win32_System_DataExchange",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
   "Win32_Foundation",
@@ -121,6 +130,8 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_HiDpi",
   "Win32_System_Threading",
   "Win32_System_ProcessStatus",
+  "Win32_System_JobObjects",
+  "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_Graphics_Gdi",
   "Foundation",
@@ -151,6 +162,10 @@ tiny_http = "0.12"
 dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 transcribe-rs = { version = "0.3.11", default-features = false, features = ["onnx", "whisper-cpp"], optional = true }
 png = "0.18"
+x11rb = { version = "0.13.2", features = ["xfixes"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 # atspi is excluded until the Linux field monitor is implemented
 
 [target.'cfg(not(any(target_os = "macos", target_os = "linux")))'.dependencies]
@@ -159,6 +174,15 @@ transcribe-rs = { version = "0.3.11", default-features = false, features = ["onn
 [dev-dependencies]
 tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread", "time"] }
 tauri = { version = "2.11.1", features = ["test"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# Exercise the actual X11 protocol against an isolated X server on Unix hosts.
+x11rb = { version = "0.13.2", features = ["xfixes"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "server", "staging"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client", "server"] }
+wayland-server = "0.31"
+wl-clipboard-rs = "0.9.4"
 
 # crates.io 0.31.10 still pins vulnerable quick-xml 0.39.4. This public fork
 # starts from the exact 0.31.10 release and applies only upstream's official

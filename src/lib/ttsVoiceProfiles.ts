@@ -1,21 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export interface TtsVoiceProfileDescriptor {
-  id: string;
-  label: string;
-  description?: string | null;
-  transcript?: string | null;
-  compatible_provider_ids: string[];
-  compatible_model_ids: string[];
-  has_reference_audio: boolean;
-  reference_audio_path?: string | null;
-  sample_rate_hz?: number | null;
-  ready: boolean;
-  continuous_improvement_enabled: boolean;
+import type { TtsVoiceProfileDescriptor as NativeProfile } from "@/bindings";
+
+// Native profile metadata is the wire authority. Stored finite durations are
+// exposed to UI progress controls using the same finite projection as presets.
+export type TtsVoiceProfileDescriptor = Omit<
+  NativeProfile,
+  "collected_audio_duration_secs" | "satisfactory_threshold_secs"
+> & {
   collected_audio_duration_secs: number;
   satisfactory_threshold_secs: number;
-  fully_optimized: boolean;
-}
+};
 
 export async function listTtsVoiceProfiles(): Promise<
   TtsVoiceProfileDescriptor[]

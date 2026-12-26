@@ -4,11 +4,10 @@
 Produces precise per-word timings ("Whisper alignment") for synthesized reading
 units so the reader can highlight each word as it is spoken.
 
-Input: --manifest /abs/manifest.json
+Input: --manifest /abs/manifest.json --model-dir /abs/prepared/model
 
   {
     "language": "en" | null,
-    "model": "base" | null,
     "items": [
       {"wav": "/abs/unit.wav", "text": "The spoken text.", "out": "/abs/unit.words.json"}
     ]
@@ -19,8 +18,8 @@ token of `text` (index-aligned with the on-screen word spans):
 
   [{"text": "The", "start_ms": 0, "end_ms": 180}, ...]
 
-The model is loaded once for the whole batch. If faster-whisper or the model is
-unavailable, the process exits non-zero and the caller falls back to
+The app prepares the pinned model before launching this offline helper. The
+model is loaded once for the whole batch. If the runtime/model is unavailable, the process exits non-zero and the caller falls back to
 deterministic proportional timings — word highlighting still works.
 """
 
@@ -165,15 +164,26 @@ def align_item(
     return out
 
 
-def load_model(model_size: str) -> Any:
+def load_model(model_dir: str) -> Any:
+    root = Path(model_dir)
+    required = ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")
+    if not root.is_absolute() or not root.is_dir() or any(
+        not (root / name).is_file() for name in required
+    ):
+        raise ValueError("Prepare the complete Reader alignment model through Vox Jot.")
+    # No model aliases, environment-selected model, implicit tokenizer download
+    # or network discovery can enter an alignment request.
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
     from faster_whisper import WhisperModel  # type: ignore
 
-    return WhisperModel(model_size, device="cpu", compute_type="int8")
+    return WhisperModel(str(root), device="cpu", compute_type="int8", local_files_only=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Align Reader unit audio to text.")
     parser.add_argument("--manifest", required=True, help="Alignment manifest JSON path")
+    parser.add_argument("--model-dir", required=True, help="App-prepared absolute local model directory")
     args = parser.parse_args()
 
     try:
@@ -186,16 +196,10 @@ def main() -> int:
     if not items:
         return 0
     language = manifest.get("language") or None
-    model_size = (
-        manifest.get("model")
-        or os.environ.get("VOX_JOT_READER_ALIGN_MODEL")
-        or "base"
-    )
-
     try:
-        model = load_model(model_size)
+        model = load_model(args.model_dir)
     except Exception as exc:
-        print(f"Reader aligner could not load model '{model_size}': {exc}", file=sys.stderr)
+        print(f"Reader aligner could not load its prepared model: {exc}", file=sys.stderr)
         return 3
 
     written = 0

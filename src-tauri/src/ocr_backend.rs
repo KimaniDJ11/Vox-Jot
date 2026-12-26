@@ -27,6 +27,7 @@ pub struct NeuralRoute {
     pub backend: OcrBackendKind,
     pub install_dir: PathBuf,
     pub catalog_id: String,
+    pub(crate) lease: crate::ocr_models::ReadLease,
 }
 
 #[derive(Debug)]
@@ -54,6 +55,11 @@ pub struct NeuralOcrRequest<'a> {
 /// the rest of the screen-context pipeline already understands so callers
 /// drop straight into `clip_snippets_by_word_budget`.
 pub fn run(req: NeuralOcrRequest) -> Result<Vec<NativeScreenContextSnippet>, OcrError> {
+    if !req.route.lease.valid() {
+        return Err(OcrError::Backend(
+            "The OCR model selection was replaced or is being changed.".into(),
+        ));
+    }
     match req.route.backend {
         OcrBackendKind::TessdataPack => run_tesseract_ocr_with_tessdata(
             req.frame,
@@ -66,14 +72,7 @@ pub fn run(req: NeuralOcrRequest) -> Result<Vec<NativeScreenContextSnippet>, Ocr
         | OcrBackendKind::MlxVl
         | OcrBackendKind::PaddleDetRec
         | OcrBackendKind::PaddleVl => crate::ocr_runtime::shared()
-            .run_ocr(
-                &req.route.catalog_id,
-                req.route.backend,
-                &req.route.install_dir,
-                req.frame,
-                0,
-                req.timeout,
-            )
+            .run_ocr(req.route, req.frame, 0, req.timeout)
             .map_err(OcrError::Backend),
     }
 }

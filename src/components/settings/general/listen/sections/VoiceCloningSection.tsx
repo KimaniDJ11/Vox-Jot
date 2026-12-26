@@ -1,10 +1,5 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { ArtifactProgress } from "@/bindings";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -24,6 +19,7 @@ import {
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { commands } from "@/bindings";
+import { useVoiceSampleRecording } from "@/hooks/useVoiceSampleRecording";
 import ModelListControls from "@/components/model-hub/ModelListControls";
 import { downloadingModelFilesLabel } from "@/components/model-hub/downloadStatusLabels";
 import {
@@ -67,32 +63,17 @@ import {
   whiteWorkflowCardClassName,
 } from "../styles";
 import {
+  ttsModelKey,
   basename,
   cloneModelSelectionValue,
   getModelLanguageItems,
-  huggingFaceRepoIdFromSourceUrl,
   isDraftVoiceModelAvailable,
   profileSupportsModel,
   ttsModelSupportsLanguage,
 } from "../utils";
 import { voiceAvatarGradient } from "../createVoiceVoiceHub";
 import { readVoiceCloningDraft, writeVoiceCloningDraft } from "../draftStorage";
-import {
-  DraftVoiceModelLibraryCard,
-  SelectField,
-  WorkflowField,
-} from "../sharedComponents";
-
-interface TtsHfDownloadProgress {
-  repo_id: string;
-  stage: string;
-  file?: string | null;
-  file_index?: number | null;
-  file_count?: number | null;
-  downloaded_bytes?: number | null;
-  total_bytes?: number | null;
-  error?: string | null;
-}
+import { DraftVoiceModelLibraryCard, WorkflowField } from "../sharedComponents";
 
 function errorToMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
@@ -115,8 +96,13 @@ export const VoiceCloningSection: React.FC<{
   const [modelWindowOpen, setModelWindowOpen] = useState(false);
   const [profileDetailsWindowOpen, setProfileDetailsWindowOpen] =
     useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const isRecordingRef = useRef(false);
+  const {
+    phase: recordingPhase,
+    isActive: isRecording,
+    start: startRecording,
+    stop: stopRecording,
+    cancel: cancelRecording,
+  } = useVoiceSampleRecording();
   const [modelSearchQuery, setModelSearchQuery] = useState(
     initialDraft.modelSearchQuery,
   );
@@ -176,7 +162,7 @@ export const VoiceCloningSection: React.FC<{
     initialDraft.profileDescriptionDraft,
   );
   const [ttsDownloadProgress, setTtsDownloadProgress] = useState<
-    Record<string, TtsHfDownloadProgress>
+    Record<string, ArtifactProgress>
   >({});
   const [locallyDownloadingModelIds, setLocallyDownloadingModelIds] = useState<
     Record<string, true>
@@ -233,31 +219,28 @@ export const VoiceCloningSection: React.FC<{
     });
   }, [availableCloneModels, speech.activeModel]);
 
-  useTauriEvent<TtsHfDownloadProgress>("tts-hf-download-progress", (event) => {
+  useTauriEvent<ArtifactProgress>("artifact-download-progress", (event) => {
     const progress = event.payload;
-    if (!progress.repo_id) return;
+    if (progress.domain !== "tts") return;
     const matchingModel = speech.cloneCapableModels.find(
-      (model) =>
-        model.id === progress.repo_id ||
-        huggingFaceRepoIdFromSourceUrl(model.source_url) === progress.repo_id,
+      (model) => ttsModelKey(model) === progress.artifact_id,
     );
     if (!matchingModel) return;
 
-    if (progress.stage === "complete") {
+    if (progress.phase === "complete") {
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[progress.repo_id];
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       setLocallyDownloadingModelIds((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       setLocalDownloadErrors((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       void speech.refreshAll?.();
@@ -266,25 +249,25 @@ export const VoiceCloningSection: React.FC<{
 
     setTtsDownloadProgress((current) => ({
       ...current,
-      [progress.repo_id]: progress,
-      [matchingModel.id]: progress,
+      [ttsModelKey(matchingModel)]: progress,
     }));
-    if (progress.stage === "failed") {
+    if (progress.phase === "failed") {
       setLocallyDownloadingModelIds((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       if (progress.error) {
         setLocalDownloadErrors((current) => ({
           ...current,
-          [matchingModel.id]: progress.error ?? "",
+          [ttsModelKey(matchingModel)]: progress.error ?? "",
         }));
       }
     }
   });
 
   useEffect(() => {
+    if (speech.profileResourceStatus !== "ready") return;
     setSelectedProfileId((current) => {
       if (current === "__none__") {
         return "__none__";
@@ -295,9 +278,9 @@ export const VoiceCloningSection: React.FC<{
       ) {
         return current;
       }
-      return visibleProfiles[0]?.id ?? "__none__";
+      return "__none__";
     });
-  }, [visibleProfiles]);
+  }, [visibleProfiles, speech.profileResourceStatus]);
 
   const acceptReferenceAudioPath = useCallback(
     (path: string) => {
@@ -363,32 +346,18 @@ export const VoiceCloningSection: React.FC<{
     };
   }, [acceptReferenceAudioPath, modelWindowOpen]);
 
-  useEffect(() => {
-    isRecordingRef.current = isRecording;
-  }, [isRecording]);
-
-  useEffect(() => {
-    return () => {
-      if (isRecordingRef.current) {
-        void commands.convoStopAudioCapture();
-      }
-    };
-  }, []);
-
   const startMicCapture = useCallback(async () => {
     if (isRecording) return;
     try {
       setReferenceAudioPathDraft("");
-      speech.setStatusMessage(
-        t("listen.voiceCloning.listening", {
-          defaultValue: "Listening… tap stop when you are done speaking.",
-        }),
-      );
-      const result = await commands.convoStartAudioCapture();
-      if (result.status === "error") {
-        throw new Error(result.error);
+      speech.setStatusMessage(t("listen.voiceCloning.startingRecording"));
+      if (await startRecording()) {
+        speech.setStatusMessage(
+          t("listen.voiceCloning.listening", {
+            defaultValue: "Listening… tap stop when you are done speaking.",
+          }),
+        );
       }
-      setIsRecording(true);
     } catch (error) {
       speech.setStatusMessage(
         error instanceof Error
@@ -396,22 +365,20 @@ export const VoiceCloningSection: React.FC<{
           : "Could not start microphone recording.",
       );
     }
-  }, [isRecording, speech, t]);
+  }, [isRecording, speech, startRecording, t]);
 
   const stopMicCapture = useCallback(async () => {
-    if (!isRecording) return;
-    setIsRecording(false);
+    if (!isRecording || recordingPhase === "stopping") return;
     speech.setStatusMessage(
       t("listen.voiceCloning.savingRecording", {
         defaultValue: "Saving recording…",
       }),
     );
+    let sample: Awaited<ReturnType<typeof stopRecording>> = null;
     try {
-      const captureResult = await commands.convoStopAudioCapture();
-      if (captureResult.status === "error") {
-        throw new Error(captureResult.error);
-      }
-      if (captureResult.data.length === 0) {
+      sample = await stopRecording();
+      if (!sample) return;
+      if (sample.wavBytes.length === 0) {
         speech.setStatusMessage("No microphone audio was captured.");
         return;
       }
@@ -419,21 +386,19 @@ export const VoiceCloningSection: React.FC<{
         defaultPath: "voice-clone-reference.wav",
         filters: [{ name: "WAV audio", extensions: ["wav"] }],
       });
+      if (!sample.isCurrent()) return;
       if (!filePath) {
         speech.setStatusMessage(null);
         return;
       }
       // macOS save dialog doesn't always append the extension.
-      if (!filePath.toLowerCase().endsWith(".wav")) {
-        filePath += ".wav";
-      }
-      const saveResult = await commands.convoSaveAudioCapture(
+      if (!filePath.toLowerCase().endsWith(".wav")) filePath += ".wav";
+      const saveResult = await commands.voiceSampleSave(
         filePath,
-        captureResult.data,
+        sample.wavBytes,
       );
-      if (saveResult.status === "error") {
-        throw new Error(saveResult.error);
-      }
+      if (!sample.isCurrent()) return;
+      if (saveResult.status === "error") throw new Error(saveResult.error);
       setReferenceAudioPathDraft(saveResult.data);
       setProfileDetailsWindowOpen(true);
       speech.setStatusMessage(
@@ -442,21 +407,32 @@ export const VoiceCloningSection: React.FC<{
         }),
       );
     } catch (error) {
+      if (sample && !sample.isCurrent()) return;
       speech.setStatusMessage(
         error instanceof Error
           ? error.message
           : "Failed to save microphone recording.",
       );
     }
-  }, [isRecording, speech, t]);
+  }, [isRecording, recordingPhase, speech, stopRecording, t]);
 
   const toggleMicCapture = useCallback(async () => {
-    if (isRecording) {
+    if (recordingPhase === "starting") {
+      cancelRecording();
+      speech.setStatusMessage(null);
+    } else if (isRecording) {
       await stopMicCapture();
     } else {
       await startMicCapture();
     }
-  }, [isRecording, startMicCapture, stopMicCapture]);
+  }, [
+    cancelRecording,
+    isRecording,
+    recordingPhase,
+    speech,
+    startMicCapture,
+    stopMicCapture,
+  ]);
 
   const createPresetDisabled =
     !speech.ttsEnabled ||
@@ -533,17 +509,14 @@ export const VoiceCloningSection: React.FC<{
   );
   const clearTtsDownloadProgress = useCallback(
     (model: CatalogModelDescriptor) => {
-      const repoId =
-        huggingFaceRepoIdFromSourceUrl(model.source_url) ?? model.id;
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[model.id];
-        delete next[repoId];
+        delete next[ttsModelKey(model)];
         return next;
       });
       setLocalDownloadErrors((current) => {
         const next = { ...current };
-        delete next[model.id];
+        delete next[ttsModelKey(model)];
         return next;
       });
     },
@@ -559,15 +532,20 @@ export const VoiceCloningSection: React.FC<{
         return;
       }
       if (!model.downloadable || model.installed) return;
-      const progress = ttsDownloadProgress[model.id];
-      if (isDownloadActive(progress, locallyDownloadingModelIds[model.id])) {
+      const progress = ttsDownloadProgress[ttsModelKey(model)];
+      if (
+        isDownloadActive(
+          progress,
+          locallyDownloadingModelIds[ttsModelKey(model)],
+        )
+      ) {
         return;
       }
 
       clearTtsDownloadProgress(model);
       setLocallyDownloadingModelIds((current) => ({
         ...current,
-        [model.id]: true,
+        [ttsModelKey(model)]: true,
       }));
       speech.setStatusMessage(
         t("listen.voiceCloning.modelDownloadStarting", {
@@ -578,7 +556,10 @@ export const VoiceCloningSection: React.FC<{
 
       let downloadStarted = false;
       try {
-        const result = await commands.downloadTtsPack(model.id);
+        const result = await commands.installTtsModel(
+          model.provider_id,
+          model.id,
+        );
         if (result.status === "error") {
           throw new Error(result.error);
         }
@@ -592,14 +573,14 @@ export const VoiceCloningSection: React.FC<{
         );
         setLocalDownloadErrors((current) => ({
           ...current,
-          [model.id]: message,
+          [ttsModelKey(model)]: message,
         }));
         speech.setStatusMessage(message);
       } finally {
         if (!downloadStarted) {
           setLocallyDownloadingModelIds((current) => {
             const next = { ...current };
-            delete next[model.id];
+            delete next[ttsModelKey(model)];
             return next;
           });
         }
@@ -618,17 +599,20 @@ export const VoiceCloningSection: React.FC<{
     async (model: CatalogModelDescriptor) => {
       setCancellingDownloadModelIds((current) => ({
         ...current,
-        [model.id]: true,
+        [ttsModelKey(model)]: true,
       }));
       try {
-        const result = await commands.cancelArtifactDownload("tts", model.id);
+        const result = await commands.cancelArtifactDownload(
+          "tts",
+          ttsModelKey(model),
+        );
         if (result.status === "error") {
           speech.setStatusMessage(result.error);
         }
       } finally {
         setCancellingDownloadModelIds((current) => {
           const next = { ...current };
-          delete next[model.id];
+          delete next[ttsModelKey(model)];
           return next;
         });
       }
@@ -680,8 +664,8 @@ export const VoiceCloningSection: React.FC<{
       runnable: (model: CatalogModelDescriptor) => model.runnable,
       inProgress: (model: CatalogModelDescriptor) =>
         isDownloadActive(
-          ttsDownloadProgress[model.id],
-          locallyDownloadingModelIds[model.id],
+          ttsDownloadProgress[ttsModelKey(model)],
+          locallyDownloadingModelIds[ttsModelKey(model)],
         ),
       recommended: (model: CatalogModelDescriptor) =>
         model.capabilities.supports_voice_cloning,
@@ -706,8 +690,8 @@ export const VoiceCloningSection: React.FC<{
       runnable: (model: CatalogModelDescriptor) => model.runnable,
       inProgress: (model: CatalogModelDescriptor) =>
         isDownloadActive(
-          ttsDownloadProgress[model.id],
-          locallyDownloadingModelIds[model.id],
+          ttsDownloadProgress[ttsModelKey(model)],
+          locallyDownloadingModelIds[ttsModelKey(model)],
         ),
       recommended: (model: CatalogModelDescriptor) =>
         model.capabilities.supports_voice_cloning,
@@ -732,9 +716,11 @@ export const VoiceCloningSection: React.FC<{
   };
   const renderModelCard = (model: CatalogModelDescriptor) => {
     const modelReady = isDraftVoiceModelAvailable(model);
-    const downloadProgress = ttsDownloadProgress[model.id];
-    const localDownloadError = localDownloadErrors[model.id] ?? null;
-    const locallyDownloading = Boolean(locallyDownloadingModelIds[model.id]);
+    const downloadProgress = ttsDownloadProgress[ttsModelKey(model)];
+    const localDownloadError = localDownloadErrors[ttsModelKey(model)] ?? null;
+    const locallyDownloading = Boolean(
+      locallyDownloadingModelIds[ttsModelKey(model)],
+    );
     const downloadActive = isDownloadActive(
       downloadProgress,
       locallyDownloading,
@@ -782,7 +768,7 @@ export const VoiceCloningSection: React.FC<{
       progressPct: byteProgress ?? fileProgress,
       indeterminate:
         !localDownloadError && byteProgress === null && fileProgress === null,
-      cancelling: Boolean(cancellingDownloadModelIds[model.id]),
+      cancelling: Boolean(cancellingDownloadModelIds[ttsModelKey(model)]),
       onCancel: downloadActive
         ? () => void cancelTtsModelDownload(model)
         : undefined,
@@ -1381,8 +1367,8 @@ export const VoiceCloningSection: React.FC<{
             </div>
 
             <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-              {/* Animated waveform during recording */}
-              {isRecording ? (
+              {/* Only show a waveform once the native microphone is ready. */}
+              {recordingPhase === "recording" ? (
                 <div
                   className="flex h-12 items-end gap-[3px]"
                   aria-label={t("listen.voiceCloning.recordingAudio")}
@@ -1428,10 +1414,14 @@ export const VoiceCloningSection: React.FC<{
                 {isRecording ? (
                   <>
                     <p className="text-sm font-semibold text-[var(--danger)]">
-                      {t("listen.voiceCloning.recordingActive", {
-                        defaultValue:
-                          "Recording… tap Stop when you are done speaking",
-                      })}
+                      {recordingPhase === "starting"
+                        ? t("listen.voiceCloning.startingRecording")
+                        : recordingPhase === "stopping"
+                          ? t("listen.voiceCloning.savingRecording")
+                          : t("listen.voiceCloning.recordingActive", {
+                              defaultValue:
+                                "Recording… tap Stop when you are done speaking",
+                            })}
                     </p>
                     <p className="text-xs leading-5 text-[var(--muted)]">
                       {t("listen.voiceCloning.recordingHint", {
@@ -1555,13 +1545,23 @@ export const VoiceCloningSection: React.FC<{
                     variant="danger"
                     size="icon"
                     onClick={() => void toggleMicCapture()}
-                    disabled={!speech.ttsEnabled}
-                    aria-label={t("listen.voiceCloning.stopRecording", {
-                      defaultValue: "Stop recording",
-                    })}
-                    title={t("listen.voiceCloning.stopRecording", {
-                      defaultValue: "Stop recording",
-                    })}
+                    disabled={recordingPhase === "stopping"}
+                    aria-label={t(
+                      recordingPhase === "starting"
+                        ? "common.cancel"
+                        : "listen.voiceCloning.stopRecording",
+                      {
+                        defaultValue: "Stop recording",
+                      },
+                    )}
+                    title={t(
+                      recordingPhase === "starting"
+                        ? "common.cancel"
+                        : "listen.voiceCloning.stopRecording",
+                      {
+                        defaultValue: "Stop recording",
+                      },
+                    )}
                   >
                     <Square className="h-3.5 w-3.5" aria-hidden />
                   </Button>

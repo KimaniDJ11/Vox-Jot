@@ -17,7 +17,6 @@ import {
   FlaskConical,
   HardDrive,
   Headphones,
-  Info,
   Keyboard,
   Languages,
   Layers,
@@ -39,8 +38,10 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { commands, type ConvoActionSuggestion } from "@/bindings";
+import { commands } from "@/bindings";
+import { useSettingsCoach } from "@/hooks/useSettingsCoach";
 import { useDictationReadiness } from "@/hooks/useDictationReadiness";
+import { useProviderConfiguration } from "@/hooks/useProviderConfiguration";
 import { useSettings, useSettingsSlice } from "@/hooks/useSettings";
 import { isMacAppStoreBuild } from "@/lib/distribution";
 import { openModelHub } from "@/components/model-hub/modelHubTabs";
@@ -84,6 +85,7 @@ import { MuteWhileRecording } from "@/components/settings/MuteWhileRecording";
 import { OutputDeviceSelector } from "@/components/settings/OutputDeviceSelector";
 import { MarkdownExportSettings } from "@/components/settings/MarkdownExportSettings";
 import { PasteMethodSetting } from "@/components/settings/PasteMethod";
+import { PinnedPasteSettings } from "@/components/settings/PinnedPasteSettings";
 import { PhraseKeysEnabledToggle } from "@/components/settings/PhraseKeysEnabledToggle";
 import { PostProcessingSettings } from "@/components/settings/post-processing/PostProcessingSettings";
 import { PushToTalk } from "@/components/settings/PushToTalk";
@@ -247,12 +249,10 @@ const GeneralHeroVisual: React.FC = () => {
 
 const SettingsCoachPanel: React.FC = () => {
   const { t } = useTranslation();
-  const [sessionId, setSessionId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [actions, setActions] = useState<ConvoActionSuggestion[]>([]);
-  const [error, setError] = useState("");
-  const [isSending, setIsSending] = useState(false);
+  const { ask, answer, actions, error, isSending } = useSettingsCoach(
+    t("convo.settingsCoach.failed"),
+  );
 
   const openSettingAction = useCallback((sectionId: string) => {
     const listenSections = new Set([
@@ -280,44 +280,8 @@ const SettingsCoachPanel: React.FC = () => {
   }, []);
 
   const askCoach = useCallback(async () => {
-    const text = question.trim();
-    if (!text || isSending) return;
-    setIsSending(true);
-    setError("");
-    try {
-      let activeSessionId = sessionId;
-      if (!activeSessionId) {
-        const prepared = await commands.convoPrepareSession(
-          "settings_coach",
-          null,
-          null,
-        );
-        if (prepared.status === "error") {
-          throw new Error(prepared.error);
-        }
-        activeSessionId = prepared.data.session_id;
-        setSessionId(activeSessionId);
-      }
-
-      const response = await commands.convoSendTextTurn(
-        activeSessionId,
-        text,
-        null,
-      );
-      if (response.status === "error") {
-        throw new Error(response.error);
-      }
-      setAnswer(response.data.assistant_text);
-      setActions(response.data.suggested_actions);
-      setQuestion("");
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("convo.settingsCoach.failed"),
-      );
-    } finally {
-      setIsSending(false);
-    }
-  }, [isSending, question, sessionId, t]);
+    if (await ask(question)) setQuestion("");
+  }, [ask, question]);
 
   return (
     <SettingsGroup
@@ -370,19 +334,17 @@ const SettingsCoachPanel: React.FC = () => {
             <p className="leading-6">{answer}</p>
             {actions.length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {actions
-                  .filter((action) => action.action_type === "open_setting")
-                  .map((action) => (
-                    <Button
-                      key={`${action.action_type}:${action.payload}`}
-                      type="button"
-                      variant="primary-soft"
-                      size="sm"
-                      onClick={() => openSettingAction(action.payload)}
-                    >
-                      {action.label}
-                    </Button>
-                  ))}
+                {actions.map((action) => (
+                  <Button
+                    key={action.section_id}
+                    type="button"
+                    variant="primary-soft"
+                    size="sm"
+                    onClick={() => openSettingAction(action.section_id)}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
               </div>
             ) : null}
           </div>
@@ -987,6 +949,18 @@ const DictationReadinessChecklist: React.FC = () => {
                 <p className="mt-0.5 text-[11px] leading-4 text-[var(--muted)]">
                   {gate.detail}
                 </p>
+                {gate.id === "post_processing" &&
+                readiness.providerStatusError ? (
+                  <button
+                    type="button"
+                    className="mt-1 min-h-8 text-xs text-[var(--text)] underline focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    onClick={() => void readiness.retryProviderStatus()}
+                  >
+                    {t("settings.postProcessing.status.retryProvider", {
+                      defaultValue: "Retry provider status",
+                    })}
+                  </button>
+                ) : null}
               </div>
             </div>
           );
@@ -1023,6 +997,7 @@ export const OutputPasteSettingsSection: React.FC = () => {
         <AutoSubmit descriptionMode="inline" grouped={true} />
         <AppendTrailingSpace descriptionMode="inline" grouped={true} />
       </SettingsGroup>
+      <PinnedPasteSettings />
     </div>
   );
 };
@@ -1148,19 +1123,19 @@ export const CorrectionsSettingsSection: React.FC = () => {
 const ModelsHero: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting } = useSettings();
-  const localPrivacyMode = getSetting("local_privacy_mode") ?? false;
+  const status = useProviderConfiguration();
   const providers = getSetting("post_process_providers") ?? [];
   const providerId = getSetting("post_process_provider_id") ?? "";
   const selectedProvider = providers.find(
     (provider) => provider.id === providerId,
   );
-  const baseUrl = selectedProvider?.base_url?.toLowerCase() ?? "";
-  const localProvider =
-    localPrivacyMode ||
-    providerId === "apple_intelligence" ||
-    providerId === "ollama" ||
-    baseUrl.includes("localhost") ||
-    baseUrl.includes("127.0.0.1");
+  const configuration = status.configurations?.find(
+    (row) => row.provider_id === providerId,
+  );
+  const localProvider = configuration?.can_list_models
+    ? configuration.local_only
+    : undefined;
+  const remoteProvider = localProvider === false;
 
   return (
     <SectionHero
@@ -1176,9 +1151,14 @@ const ModelsHero: React.FC = () => {
         },
         {
           label: t("appSections.models.routeLabel"),
-          value: localProvider
-            ? t("appSections.models.routeLocal")
-            : t("appSections.models.routeCloud"),
+          value:
+            localProvider === undefined
+              ? status.loading
+                ? "Checking route…"
+                : "Route unavailable"
+              : localProvider
+                ? t("appSections.models.routeLocal")
+                : t("appSections.models.routeCloud"),
         },
       ]}
       visual={
@@ -1213,7 +1193,7 @@ const ModelsHero: React.FC = () => {
               </div>
               <div
                 className={`rounded-md border px-2.5 py-2 ${
-                  !localProvider
+                  remoteProvider
                     ? "border-[color-mix(in_srgb,var(--info)_45%,var(--border))] bg-[var(--info-soft)]"
                     : "border-[var(--border)] bg-[var(--card)]"
                 }`}
@@ -1221,7 +1201,7 @@ const ModelsHero: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Cloud
                     className={`h-3.5 w-3.5 ${
-                      !localProvider
+                      remoteProvider
                         ? "text-[var(--info)]"
                         : "text-[var(--muted)]"
                     }`}
@@ -1229,7 +1209,7 @@ const ModelsHero: React.FC = () => {
                   <span className="text-[11px] font-semibold text-[var(--text)]">
                     {t("appSections.models.cloudRouteHeading")}
                   </span>
-                  {!localProvider ? (
+                  {remoteProvider ? (
                     <CheckCircle2 className="ml-auto h-3.5 w-3.5 text-[var(--info)]" />
                   ) : null}
                 </div>
@@ -1247,15 +1227,19 @@ const TranslationProviderSettingsCard: React.FC = () => {
   const {
     getSetting,
     updateSetting,
+    updateTranslationModel,
     fetchPostProcessModels,
     postProcessModelOptions,
   } = useSettings();
+  const status = useProviderConfiguration();
   const [modelDraft, setModelDraft] = useState("");
 
   const providers = getSetting("post_process_providers") || [];
   const providerId = getSetting("translation_provider_id") || "";
-  const translationModelIds = getSetting("translation_model_ids") || {};
-  const selectedModel = translationModelIds[providerId] || "";
+  const selectedModel = getSetting("translation_model_ids")?.[providerId] || "";
+  const configuration = status.configurations?.find(
+    (row) => row.provider_id === providerId,
+  );
   const cachedOptions = postProcessModelOptions[providerId] || [];
   const modelOptions = selectedModel
     ? Array.from(new Set([...cachedOptions, selectedModel]))
@@ -1271,11 +1255,7 @@ const TranslationProviderSettingsCard: React.FC = () => {
   }));
 
   const saveModel = async () => {
-    const trimmed = modelDraft.trim();
-    await updateSetting("translation_model_ids", {
-      ...translationModelIds,
-      [providerId]: trimmed,
-    });
+    await updateTranslationModel(providerId, modelDraft.trim());
   };
 
   return (
@@ -1290,12 +1270,22 @@ const TranslationProviderSettingsCard: React.FC = () => {
           selectedValue={providerId}
           onSelect={(value) => {
             void updateSetting("translation_provider_id", value);
-            void fetchPostProcessModels(value);
+            if (
+              status.configurations?.find((row) => row.provider_id === value)
+                ?.can_list_models
+            )
+              void fetchPostProcessModels(value);
           }}
           options={providerOptions}
           placeholder={t("settings.translation.providerPlaceholder")}
         />
       </SettingContainer>
+
+      {configuration?.listing_issues.length ? (
+        <Alert variant="warning">
+          {configuration.listing_issues.join(" ")}
+        </Alert>
+      ) : null}
 
       <SettingContainer
         title={t("appSections.translationProvider.modelTitle")}
@@ -1303,9 +1293,9 @@ const TranslationProviderSettingsCard: React.FC = () => {
         descriptionMode="tooltip"
         grouped={true}
         layout="stacked"
-        disabled={!providerId || providerId === "apple_intelligence"}
+        disabled={!providerId || configuration?.builtin_system}
       >
-        {providerId === "apple_intelligence" ? (
+        {configuration?.builtin_system ? (
           <p className="text-sm text-[var(--muted)]">
             {t("appSections.translationProvider.appleNotice")}
           </p>
@@ -1320,7 +1310,8 @@ const TranslationProviderSettingsCard: React.FC = () => {
                   label: option,
                 }))}
                 onRefresh={() => {
-                  void fetchPostProcessModels(providerId);
+                  if (configuration?.can_list_models)
+                    void fetchPostProcessModels(providerId);
                 }}
                 placeholder={t("settings.translation.modelPlaceholder")}
               />

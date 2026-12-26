@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import type { CatalogModelDescriptor } from "@/lib/modelPlatform";
+import type { ReaderRequestScope } from "./ReaderDocumentSession";
 import type { TtsVoicePreset } from "@/lib/ttsVoicePresets";
 import {
   voiceAvatarGradient,
@@ -40,6 +41,8 @@ function presetLabel(preset: TtsVoicePreset): string {
 }
 
 export type ReaderVoicePickerProps = {
+  /** Reader supplies its visit scope. Other workspaces still own their own selection. */
+  scope?: ReaderRequestScope | null;
   /** Selected preset id, or null = the reader's default voice. */
   value: string | null;
   presets: TtsVoicePreset[];
@@ -74,6 +77,7 @@ const Dot: React.FC<{ gradient: string; className?: string }> = ({
 );
 
 export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
+  scope,
   value,
   presets,
   presetVoices,
@@ -95,6 +99,26 @@ export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
   const [query, setQuery] = useState("");
   const [busyVoiceId, setBusyVoiceId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const lifecycleRef = useRef(0);
+  useEffect(
+    () => () => {
+      lifecycleRef.current += 1;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    lifecycleRef.current += 1;
+    setBusyVoiceId(null);
+    setError("");
+    return () => {
+      lifecycleRef.current += 1;
+    };
+  }, [open, value, defaultPresetId, scope?.visit]);
+  const closePicker = useCallback(() => {
+    lifecycleRef.current += 1;
+    setOpen(false);
+    setBusyVoiceId(null);
+  }, []);
   const [position, setPosition] = useState<{
     top: number;
     left: number;
@@ -136,7 +160,11 @@ export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
     });
   const currentLabel = selectedPreset
     ? presetLabel(selectedPreset)
-    : defaultVoiceLabel;
+    : value !== null
+      ? t("listen.createVoices.voiceUnavailable", {
+          defaultValue: "Voice unavailable",
+        })
+      : defaultVoiceLabel;
 
   const voiceName = useMemo(
     () => (dotPreset ? presetLabel(dotPreset) : ""),
@@ -223,21 +251,23 @@ export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
       ) {
         return;
       }
-      setOpen(false);
+      closePicker();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpen(false);
+        event.preventDefault();
+        event.stopPropagation();
+        closePicker();
         buttonRef.current?.focus();
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [open]);
+  }, [open, closePicker]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredPresets = presets.filter(
@@ -259,28 +289,34 @@ export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
 
   const choose = (action: () => void) => {
     action();
-    setOpen(false);
+    closePicker();
     setQuery("");
   };
 
   const chooseVoice = async (voice: CreateVoiceHubVoiceRow) => {
     if (busyVoiceId) return;
+    const lifecycle = lifecycleRef.current;
+    const current = () =>
+      lifecycleRef.current === lifecycle &&
+      (scope === undefined || !!scope?.isCurrent());
+    if (!current()) return;
     setBusyVoiceId(voice.id);
     setError("");
     try {
       const presetId = await onCreatePresetFromVoice(voice);
+      if (!current()) return;
       onSelectPreset(presetId);
-      setOpen(false);
+      closePicker();
       buttonRef.current?.focus();
-    } catch (err) {
-      console.error("Failed to create Reader voice preset:", err);
+    } catch {
+      if (!current()) return;
       setError(
         t("dictate.reader.sections.createVoicePresetFailed", {
           defaultValue: "Could not save that voice. Try again.",
         }),
       );
     } finally {
-      setBusyVoiceId(null);
+      if (current()) setBusyVoiceId(null);
     }
   };
 
@@ -289,8 +325,8 @@ export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
       <button
         ref={buttonRef}
         type="button"
-        disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
+        disabled={disabled || scope === null || scope?.isCurrent() === false}
+        onClick={() => (open ? closePicker() : setOpen(true))}
         onKeyDown={(event) => {
           if (
             event.key === "ArrowDown" ||
@@ -376,7 +412,7 @@ export const ReaderVoicePicker: React.FC<ReaderVoicePickerProps> = ({
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       event.preventDefault();
-                      setOpen(false);
+                      closePicker();
                       buttonRef.current?.focus();
                     }
                   }}

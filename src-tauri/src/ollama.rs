@@ -1,16 +1,15 @@
-use log::{debug, info};
+use crate::background::run_background;
+use log::info;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::future::Future;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
-use std::thread;
+use std::sync::{atomic::AtomicBool, Arc};
 use tauri::{AppHandle, Emitter};
 
-pub const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
+mod pull;
+pub(crate) mod runtime;
+pub(crate) mod server;
+pub(crate) use pull::Completion as PullCompletion;
 
 /// The recommended tiny LLM models to surface in the UI
 pub const RECOMMENDED_OLLAMA_MODELS: &[(&str, &str, &str)] = &[
@@ -103,40 +102,15 @@ const SOFT_MAX_SIZE_BYTES: u64 = 11_000_000_000;
 const HARD_MAX_PARAMS_B: f64 = 11.0;
 const HARD_MAX_SIZE_BYTES: u64 = 11_000_000_000;
 // Ollama management commands are launched from WebKit IPC callbacks in the
-// model hub. Run them on a larger stack to avoid aborting the app.
-const OLLAMA_COMMAND_STACK_BYTES: usize = 64 * 1024 * 1024;
+// model hub. Control work uses the shared standard blocking workers.
 
-async fn run_ollama_command_on_stack<T, F, Fut>(
-    thread_name: &'static str,
-    task: F,
-) -> Result<T, String>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, String>> + 'static,
-{
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    thread::Builder::new()
-        .name(thread_name.to_string())
-        .stack_size(OLLAMA_COMMAND_STACK_BYTES)
-        .spawn(move || {
-            let result = (|| {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|err| format!("Failed to start Ollama command runtime: {err}"))?;
-                runtime.block_on(task())
-            })();
-            let _ = tx.send(result);
-        })
-        .map_err(|err| format!("Failed to start Ollama command thread: {err}"))?;
-
-    rx.await
-        .map_err(|_| "Ollama command thread stopped before returning data.".to_string())?
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, Type)]
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Type)]
 pub struct OllamaStatus {
+    pub setup_download_bytes: u64,
+    pub can_install: bool,
+    pub can_start: bool,
+    pub local_only: bool,
+    pub issue: Option<String>,
     pub installed: bool,
     pub running: bool,
     pub models: Vec<String>,
@@ -148,16 +122,6 @@ pub struct OllamaModelInfo {
     pub label: String,
     pub description: String,
     pub is_pulled: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct OllamaTagsResponse {
-    models: Vec<OllamaModelEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OllamaModelEntry {
-    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -302,316 +266,182 @@ fn fallback_tiny_models() -> Vec<OllamaModelInfo> {
         .collect()
 }
 
-/// Check if Ollama is installed and running, and list available models
-pub async fn get_ollama_status() -> OllamaStatus {
-    // First check if the binary exists
-    let installed = is_ollama_installed();
-
-    if !installed {
-        return OllamaStatus {
-            installed: false,
-            running: false,
-            models: vec![],
-        };
+/// Inventory and setup actions for the captured configured server. A reachable
+/// server does not require a CLI on this host; malformed/auth failures stay visible.
+pub async fn get_ollama_status(
+    app: &AppHandle,
+    settings: &crate::settings::AppSettings,
+) -> OllamaStatus {
+    let server = match server::Server::from_settings(settings) {
+        Ok(server) => server,
+        Err(issue) => {
+            if let Some(provider) =
+                settings.post_process_provider(crate::settings::OLLAMA_PROVIDER_ID)
+            {
+                crate::external_llm::PREPARATIONS.invalidate(provider, None);
+            }
+            return OllamaStatus {
+                issue: Some(issue),
+                ..Default::default()
+            };
+        }
+    };
+    let default_local = server::default_local(&server.provider);
+    let local_installed =
+        default_local && runtime::Paths::for_app(app).is_ok_and(|paths| runtime::installed(&paths));
+    let probe = server
+        .while_current(async { Ok(server.inventory().await) })
+        .await
+        .unwrap_or_else(|issue| Err(server::InventoryError::Failed(issue)));
+    if probe.is_err() {
+        crate::external_llm::PREPARATIONS.invalidate(&server.provider, None);
     }
+    let mut status = status_from_probe(
+        default_local,
+        local_installed,
+        crate::http_transport::is_local_url(&server.provider.base_url),
+        probe,
+    );
+    status.setup_download_bytes = if status.can_install {
+        runtime::download_bytes()
+    } else {
+        0
+    };
+    if status.can_install && status.setup_download_bytes == 0 {
+        status.can_install = false;
+        status.issue = Some("App-managed Ollama setup is unavailable for this platform. Configure an external server.".into());
+    }
+    status
+}
 
-    // Try to ping the API
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(3))
-        .build()
-        .unwrap_or_default();
-
-    let url = format!("{}/api/tags", OLLAMA_BASE_URL);
-    match client.get(&url).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            let models = resp
-                .json::<OllamaTagsResponse>()
-                .await
-                .map(|r| r.models.into_iter().map(|m| m.name).collect())
-                .unwrap_or_default();
+fn status_from_probe(
+    default_local: bool,
+    local_installed: bool,
+    local_only: bool,
+    probe: Result<Vec<String>, server::InventoryError>,
+) -> OllamaStatus {
+    match probe {
+        Ok(models) => OllamaStatus {
+            installed: true,
+            running: true,
+            models,
+            local_only,
+            ..Default::default()
+        },
+        Err(error) => {
+            let unavailable = matches!(error, server::InventoryError::Unavailable);
             OllamaStatus {
-                installed: true,
-                running: true,
-                models,
+                installed: local_installed,
+                setup_download_bytes: 0,
+                running: false,
+                models: vec![],
+                can_install: default_local && !local_installed && unavailable,
+                can_start: default_local && local_installed && unavailable,
+                local_only,
+                issue: Some(error.to_string()),
             }
         }
-        _ => OllamaStatus {
-            installed: true,
-            running: false,
-            models: vec![],
-        },
     }
 }
 
-pub(crate) fn is_ollama_installed() -> bool {
-    find_ollama_binary().is_some()
-}
-
-pub async fn is_ollama_available() -> bool {
-    let status = get_ollama_status().await;
-    status.installed && status.running
-}
-
-/// Find the full path to the Ollama binary.
-///
-/// Bundled macOS `.app` processes have a minimal PATH that excludes
-/// `/usr/local/bin` and `/opt/homebrew/bin`, so we cannot rely on a bare
-/// `ollama` lookup.  This function checks well-known install locations first,
-/// then falls back to `which` for edge cases.
-pub(crate) fn find_ollama_binary() -> Option<String> {
-    let paths = [
-        "/usr/local/bin/ollama",
-        "/usr/bin/ollama",
-        "/opt/homebrew/bin/ollama",
-    ];
-    for path in &paths {
-        if std::path::Path::new(path).exists() {
-            return Some(path.to_string());
-        }
-    }
-    // Fallback: check PATH (works in dev, unlikely in bundled .app)
-    std::process::Command::new("which")
-        .arg("ollama")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
-/// Install Ollama using the official install script (macOS/Linux)
-/// or winget on Windows. Emits progress events to the frontend.
-pub async fn install_ollama_impl(app: &AppHandle) -> Result<(), String> {
-    use tauri::Emitter;
-
-    info!("Starting Ollama installation...");
-    app.emit("ollama-install-progress", "Downloading Ollama installer...")
-        .ok();
-
-    #[cfg(target_os = "windows")]
-    {
-        let status = tokio::process::Command::new("winget")
-            .args([
-                "install",
-                "Ollama.Ollama",
-                "--silent",
-                "--accept-source-agreements",
-                "--accept-package-agreements",
-            ])
-            .status()
-            .await
-            .map_err(|e| format!("Failed to run winget: {}", e))?;
-
-        if !status.success() {
-            return Err(
-                "winget install failed. Please install Ollama manually from https://ollama.com"
-                    .to_string(),
-            );
-        }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        // Use the official Ollama install script
-        let status = tokio::process::Command::new("sh")
-            .arg("-c")
-            .arg("curl -fsSL https://ollama.com/install.sh | sh")
-            .status()
-            .await
-            .map_err(|e| format!("Failed to run install script: {}", e))?;
-
-        if !status.success() {
-            return Err("Installation script failed. Please install Ollama manually from https://ollama.com".to_string());
-        }
-    }
-
-    app.emit("ollama-install-progress", "Starting Ollama service...")
-        .ok();
-
-    // Start Ollama serve in background (resolve full path after install)
-    let binary = find_ollama_binary().unwrap_or_else(|| "ollama".to_string());
-    tokio::process::Command::new(&binary)
-        .arg("serve")
-        .spawn()
-        .map_err(|e| format!("Failed to start Ollama service ({}): {}", binary, e))?;
-
-    // Give it a moment to start
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-
-    app.emit("ollama-install-complete", true).ok();
-    info!("Ollama installation complete.");
-    Ok(())
-}
-
-fn ensure_ollama_pull_not_cancelled(
-    cancel_flag: Option<&Arc<AtomicBool>>,
-    app: &AppHandle,
-    model_name: &str,
-) -> Result<(), String> {
-    if cancel_flag.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
-        app.emit(
-            "ollama-pull-progress",
-            serde_json::json!({ "model": model_name, "status": "cancelled", "percent": 0 }),
-        )
-        .ok();
-        return Err(crate::artifact_download::DOWNLOAD_CANCELLED_MESSAGE.to_string());
-    }
-    Ok(())
-}
-
-/// Pull (download) an Ollama model, streaming progress events to the frontend.
+/// Pull an Ollama model with the same scoped job identity used by Model Hub.
+/// Its transfer completion does not imply Refine selection.
 pub async fn pull_ollama_model_impl(app: &AppHandle, model_name: String) -> Result<(), String> {
-    pull_ollama_model_with_cancel_impl(app, model_name, None).await
+    let settings = crate::settings::get_settings(app);
+    let server = server::Server::from_settings(&settings)?;
+    let job = crate::artifact_download::begin_download_job("refine", &model_name)?;
+    let result = pull_ollama_model_with_cancel_impl(
+        app,
+        &server,
+        model_name.clone(),
+        Some(job.flag()),
+        PullCompletion::Transfer,
+    )
+    .await;
+    crate::refine_models::emit_refine_terminal(app, &model_name, &result);
+    result
 }
 
-pub async fn pull_ollama_model_with_cancel_impl(
+pub(crate) async fn pull_ollama_model_with_cancel_impl(
     app: &AppHandle,
+    server: &server::Server,
     model_name: String,
     cancel_flag: Option<Arc<AtomicBool>>,
+    completion: PullCompletion,
 ) -> Result<(), String> {
-    use futures_util::StreamExt;
-    use tauri::Emitter;
-
-    info!("Pulling Ollama model: {}", model_name);
-    ensure_ollama_pull_not_cancelled(cancel_flag.as_ref(), app, &model_name)?;
-    app.emit(
-        "ollama-pull-progress",
-        serde_json::json!({ "model": model_name, "status": "starting", "percent": 0 }),
-    )
-    .ok();
-
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/pull", OLLAMA_BASE_URL);
-    let body = serde_json::json!({ "name": model_name, "stream": true });
-
-    let response = client
-        .post(&url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to connect to Ollama: {}", e))?;
-
-    if !response.status().is_success() {
-        let err = response.text().await.unwrap_or_default();
-        return Err(format!("Ollama pull failed: {}", err));
-    }
-
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        ensure_ollama_pull_not_cancelled(cancel_flag.as_ref(), app, &model_name)?;
-        let chunk = chunk.map_err(|e| format!("Stream error: {}", e))?;
-        let text = String::from_utf8_lossy(&chunk);
-        for line in text.lines() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
-                let status = val.get("status").and_then(|s| s.as_str()).unwrap_or("");
-                let total = val.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
-                let completed = val.get("completed").and_then(|v| v.as_u64()).unwrap_or(0);
-                let percent = if total > 0 {
-                    ((completed as f64 / total as f64) * 100.0) as u32
-                } else {
-                    0
-                };
-                debug!(
-                    "Ollama pull {}: {} ({}/{})",
-                    model_name, status, completed, total
-                );
-                app.emit(
-                    "ollama-pull-progress",
-                    serde_json::json!({
-                        "model": model_name,
-                        "status": status,
-                        "percent": percent,
-                        "total": total,
-                        "completed": completed,
-                    }),
-                )
-                .ok();
-                if status == "success" {
-                    app.emit("ollama-pull-complete", &model_name).ok();
-                    info!("Ollama model {} pulled successfully.", model_name);
-                    return Ok(());
-                }
-                ensure_ollama_pull_not_cancelled(cancel_flag.as_ref(), app, &model_name)?;
-            }
+    let selection_pending = matches!(completion, PullCompletion::RefineSelection);
+    app.emit("ollama-pull-progress", serde_json::json!({
+        "model": model_name, "status": "starting", "percent": 0, "selection_pending": selection_pending,
+    })).ok();
+    let result = server
+        .while_current(server.pull(&model_name, cancel_flag.as_ref(), |p| {
+            app.emit("ollama-pull-progress", serde_json::json!({
+            "model": model_name, "status": p.status, "percent": p.percent,
+            "total": p.total, "completed": p.completed, "selection_pending": selection_pending,
+        })).ok();
+        }))
+        .await;
+    match &result {
+        Ok(()) => {
+            app.emit("ollama-pull-complete", &model_name).ok();
+            info!(
+                "Ollama confirmed that model {} was pulled successfully.",
+                model_name
+            );
         }
+        Err(error) if crate::artifact_download::is_cancelled_error(error) => {
+            app.emit(
+                "ollama-pull-progress",
+                serde_json::json!({
+                    "model": model_name, "status": "cancelled", "percent": 0,
+                    "selection_pending": selection_pending,
+                }),
+            )
+            .ok();
+        }
+        Err(_) => {}
     }
-
-    ensure_ollama_pull_not_cancelled(cancel_flag.as_ref(), app, &model_name)?;
-    app.emit("ollama-pull-complete", &model_name).ok();
-    Ok(())
-}
-
-/// Delete a locally pulled Ollama model
-pub async fn delete_ollama_model_impl(model_name: String) -> Result<(), String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/delete", OLLAMA_BASE_URL);
-    let body = delete_ollama_model_payload(&model_name);
-
-    let response = client
-        .delete(&url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to connect to Ollama: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let err = response.text().await.unwrap_or_default();
-        return Err(format!("Failed to delete model ({status}): {err}"));
-    }
-    Ok(())
-}
-
-fn delete_ollama_model_payload(model_name: &str) -> serde_json::Value {
-    serde_json::json!({ "model": model_name })
+    result
 }
 
 // ─── Tauri Commands ───────────────────────────────────────────────────────────
 
 #[tauri::command]
 #[specta::specta]
-pub async fn check_ollama_status() -> OllamaStatus {
-    run_ollama_command_on_stack("check-ollama-status", || async {
-        Ok(get_ollama_status().await)
+pub async fn check_ollama_status(app: AppHandle) -> OllamaStatus {
+    run_background("check-ollama-status", move || async move {
+        Ok(get_ollama_status(&app, &crate::settings::get_settings(&app)).await)
     })
     .await
-    .unwrap_or_else(|err| {
-        log::warn!("Failed to check Ollama status on command thread: {err}");
-        OllamaStatus {
-            installed: false,
-            running: false,
-            models: vec![],
-        }
+    .unwrap_or_else(|_| OllamaStatus {
+        issue: Some("Cannot check the configured Ollama server. Retry model status.".into()),
+        ..Default::default()
     })
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn install_ollama(app: AppHandle) -> Result<(), String> {
-    run_ollama_command_on_stack("install-ollama", move || async move {
-        install_ollama_impl(&app).await
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn pull_ollama_model(app: AppHandle, model_name: String) -> Result<(), String> {
-    run_ollama_command_on_stack("pull-ollama-model", move || async move {
+pub async fn pull_ollama_model(
+    app: AppHandle,
+    model_name: String,
+) -> Result<crate::refine_models::RefineInstallOutcome, String> {
+    let result = run_background("pull-ollama-model", move || async move {
         pull_ollama_model_impl(&app, model_name).await
     })
-    .await
+    .await;
+    crate::refine_models::install_outcome(result)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_ollama_model(model_name: String) -> Result<(), String> {
-    run_ollama_command_on_stack("delete-ollama-model", move || async move {
-        delete_ollama_model_impl(model_name).await
+pub async fn delete_ollama_model(app: AppHandle, model_name: String) -> Result<(), String> {
+    run_background("delete-ollama-model", move || async move {
+        crate::refine_models::delete_refine_model_impl(
+            &app,
+            crate::settings::OLLAMA_PROVIDER_ID.into(),
+            model_name,
+        )
+        .await
     })
     .await
 }
@@ -619,7 +449,7 @@ pub async fn delete_ollama_model(model_name: String) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn get_recommended_ollama_models() -> Vec<OllamaModelInfo> {
-    run_ollama_command_on_stack("get-recommended-ollama-models", || async {
+    run_background("get-recommended-ollama-models", || async {
         Ok(get_recommended_ollama_models_impl().await)
     })
     .await
@@ -643,36 +473,37 @@ pub async fn get_recommended_ollama_models_impl() -> Vec<OllamaModelInfo> {
     dynamic
 }
 
-/// Start the Ollama serve process if it's installed but not running
-pub async fn start_ollama_serve_impl() -> Result<(), String> {
-    let binary = find_ollama_binary().ok_or_else(|| "Ollama is not installed".to_string())?;
-    info!("Starting Ollama serve via: {}", binary);
-    tokio::process::Command::new(&binary)
-        .arg("serve")
-        .spawn()
-        .map_err(|e| format!("Failed to start Ollama ({}): {}", binary, e))?;
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn start_ollama_serve() -> Result<(), String> {
-    run_ollama_command_on_stack("start-ollama-serve", || async {
-        start_ollama_serve_impl().await
-    })
-    .await
-}
-
 #[cfg(test)]
 mod tests {
-    use super::delete_ollama_model_payload;
-
+    use super::*;
     #[test]
-    fn delete_payload_uses_ollama_model_key() {
-        assert_eq!(
-            delete_ollama_model_payload("smollm2:135m"),
-            serde_json::json!({ "model": "smollm2:135m" })
-        );
+    fn setup_actions_require_default_local_connection_failure() {
+        for installed in [false, true] {
+            let remote = status_from_probe(
+                false,
+                installed,
+                false,
+                Err(server::InventoryError::Unavailable),
+            );
+            assert!(!remote.can_install && !remote.can_start);
+            let auth = status_from_probe(
+                true,
+                installed,
+                true,
+                Err(server::InventoryError::Failed("HTTP 401".into())),
+            );
+            assert!(!auth.can_install && !auth.can_start);
+            let local = status_from_probe(
+                true,
+                installed,
+                true,
+                Err(server::InventoryError::Unavailable),
+            );
+            assert_eq!(local.can_install, !installed);
+            assert_eq!(local.can_start, installed);
+        }
+        let reachable = status_from_probe(false, false, true, Ok(vec!["fixture".into()]));
+        assert!(reachable.running && reachable.installed);
+        assert!(!reachable.can_start && !reachable.can_install);
     }
 }

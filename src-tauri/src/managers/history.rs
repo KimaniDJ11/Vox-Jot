@@ -12,8 +12,10 @@ use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
 use crate::audio_toolkit::save_wav_file;
+use crate::pinned_target::{DeliveryRecord, DeliverySource};
 use crate::screen_context::ContextCaptureStatus;
 use crate::tts::TtsHistoryContext;
+mod delivery;
 
 /// Database migrations for transcription history.
 /// Each migration is applied in order. The library tracks which migrations
@@ -87,13 +89,50 @@ static MIGRATIONS: &[M] = &[
     M::up("ALTER TABLE transcription_history ADD COLUMN markdown_export_error TEXT;"),
     M::up("ALTER TABLE transcription_history ADD COLUMN markdown_exported_at INTEGER;"),
     M::up("ALTER TABLE transcription_history ADD COLUMN markdown_export_settings_json TEXT;"),
+    M::up(delivery::SCHEMA),
+    M::up(delivery::CLEANUP_SCHEMA),
+    M::up("ALTER TABLE transcription_history ADD COLUMN output_report TEXT;"),
+    M::up("ALTER TABLE transcription_history RENAME COLUMN pasted_text TO output_text;"),
 ];
 
-const HISTORY_SELECT_COLUMNS: &str = "id, file_name, timestamp, saved, title, transcription_text, post_processed_text, post_process_prompt, dictionary_hits, pasted_text, field_snapshot_text, field_snapshot_at, field_snapshot_status, field_snapshot_error, source_language_detected, translation_target_language, translated_text, translation_route, translation_provider_id, translation_model_id, translation_origin, translation_destination, tts_requested, tts_engine, tts_voice_id, tts_locale, tts_trigger, tts_status, screen_context_metadata, duration_ms, display_title, display_title_source, summary, speaker_status, speaker_error, speaker_model_id, speaker_analyzed_at, speaker_count, speaker_labels_visible, speaker_segments_json, speaker_transcript_text, speaker_display_names_json, markdown_export_status, markdown_export_path, markdown_export_error, markdown_exported_at";
+const HISTORY_SELECT_COLUMNS: &str = "id, file_name, timestamp, saved, title, transcription_text, post_processed_text, post_process_prompt, dictionary_hits, output_text, field_snapshot_text, field_snapshot_at, field_snapshot_status, field_snapshot_error, source_language_detected, translation_target_language, translated_text, translation_route, translation_provider_id, translation_model_id, translation_origin, translation_destination, tts_requested, tts_engine, tts_voice_id, tts_locale, tts_trigger, tts_status, screen_context_metadata, duration_ms, display_title, display_title_source, summary, speaker_status, speaker_error, speaker_model_id, speaker_analyzed_at, speaker_count, speaker_labels_visible, speaker_segments_json, speaker_transcript_text, speaker_display_names_json, markdown_export_status, markdown_export_path, markdown_export_error, markdown_exported_at, output_report, (SELECT record_json FROM pinned_deliveries WHERE source = 'history' AND source_id = CAST(transcription_history.id AS TEXT)) AS pinned_delivery";
 
 fn history_audio_file_name(timestamp: i64) -> String {
     format!("vox-jot-{timestamp}-{}.wav", Uuid::new_v4())
 }
+
+const HISTORY_INSERT_SQL: &str = "INSERT INTO transcription_history (
+                file_name,
+                timestamp,
+                saved,
+                title,
+                transcription_text,
+                post_processed_text,
+                post_process_prompt,
+                dictionary_hits,
+                output_text,
+                source_language_detected,
+                translation_target_language,
+                translated_text,
+                translation_route,
+                translation_provider_id,
+                translation_model_id,
+                translation_origin,
+                translation_destination,
+                tts_requested,
+                tts_engine,
+                tts_voice_id,
+                tts_locale,
+                tts_trigger,
+                tts_status,
+                screen_context_metadata,
+                duration_ms,
+                display_title,
+                display_title_source,
+                speaker_status,
+                speaker_labels_visible,
+                output_report
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)";
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -210,7 +249,9 @@ pub struct HistoryEntry {
     pub post_processed_text: Option<String>,
     pub post_process_prompt: Option<String>,
     pub dictionary_hits: Vec<String>,
-    pub pasted_text: Option<String>,
+    pub output_text: Option<String>,
+    pub output_report: Option<crate::text_output::OutputReport>,
+    pub pinned_delivery: Option<DeliveryRecord>,
     pub field_snapshot_text: Option<String>,
     pub field_snapshot_at: Option<i64>,
     pub field_snapshot_status: FieldSnapshotStatus,
@@ -328,6 +369,24 @@ fn row_to_history_entry(row: &rusqlite::Row) -> HistoryEntry {
         .unwrap_or(None)
         .and_then(|json| serde_json::from_str::<ScreenContextHistoryMetadata>(&json).ok());
 
+    let pinned_delivery: Option<DeliveryRecord> = row
+        .get::<_, Option<String>>("pinned_delivery")
+        .unwrap_or(None)
+        .and_then(|json| serde_json::from_str(&json).ok());
+    let output_report = if let Some(record) = pinned_delivery.as_ref() {
+        // The durable pinned record is the sole acknowledgement authority.
+        (!matches!(
+            record.state,
+            crate::pinned_target::DeliveryState::Pending
+                | crate::pinned_target::DeliveryState::Delivering
+        ))
+        .then(|| record.output_report())
+    } else {
+        row.get::<_, Option<String>>("output_report")
+            .unwrap_or(None)
+            .and_then(|json| serde_json::from_str(&json).ok())
+    };
+
     HistoryEntry {
         id: row.get("id").unwrap_or_default(),
         file_name: row.get("file_name").unwrap_or_default(),
@@ -338,7 +397,12 @@ fn row_to_history_entry(row: &rusqlite::Row) -> HistoryEntry {
         post_processed_text: row.get("post_processed_text").unwrap_or(None),
         post_process_prompt: row.get("post_process_prompt").unwrap_or(None),
         dictionary_hits,
-        pasted_text: row.get("pasted_text").unwrap_or(None),
+        output_text: pinned_delivery
+            .as_ref()
+            .map(|record| record.text.clone())
+            .or_else(|| row.get("output_text").unwrap_or(None)),
+        output_report,
+        pinned_delivery,
         field_snapshot_text,
         field_snapshot_at,
         field_snapshot_status,
@@ -706,6 +770,7 @@ impl HistoryManager {
 
         // Apply any pending migrations
         migrations.to_latest(&mut conn)?;
+        delivery::recover(&mut conn)?;
 
         // Get version after migration
         let version_after: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -778,7 +843,8 @@ impl HistoryManager {
             ("post_processed_text", "ALTER TABLE transcription_history ADD COLUMN post_processed_text TEXT"),
             ("post_process_prompt", "ALTER TABLE transcription_history ADD COLUMN post_process_prompt TEXT"),
             ("dictionary_hits", "ALTER TABLE transcription_history ADD COLUMN dictionary_hits TEXT"),
-            ("pasted_text", "ALTER TABLE transcription_history ADD COLUMN pasted_text TEXT"),
+            ("output_text", "ALTER TABLE transcription_history ADD COLUMN output_text TEXT"),
+            ("output_report", "ALTER TABLE transcription_history ADD COLUMN output_report TEXT"),
             ("field_snapshot_text", "ALTER TABLE transcription_history ADD COLUMN field_snapshot_text TEXT"),
             ("field_snapshot_at", "ALTER TABLE transcription_history ADD COLUMN field_snapshot_at INTEGER"),
             (
@@ -945,12 +1011,17 @@ impl HistoryManager {
         post_processed_text: Option<String>,
         post_process_prompt: Option<String>,
         dictionary_hits: Vec<String>,
-        pasted_text: Option<String>,
+        output_text: Option<String>,
         translation_context: TranslationHistoryContext,
         tts_context: TtsHistoryContext,
         screen_context_metadata: Option<ScreenContextHistoryMetadata>,
         duration_ms: Option<i64>,
+        delivery: Option<DeliveryRecord>,
+        output_report: Option<crate::text_output::OutputReport>,
     ) -> Result<i64> {
+        let output_succeeded = output_report
+            .as_ref()
+            .is_some_and(|report| report.succeeded());
         let timestamp = Utc::now().timestamp();
         // Multiple transcriptions can finish in the same second. A timestamp-only
         // name lets one save overwrite another and leaves two database rows sharing
@@ -958,7 +1029,7 @@ impl HistoryManager {
         let file_name = history_audio_file_name(timestamp);
         let title = format_timestamp_title_value(timestamp);
         let (display_title, display_title_source) = compute_display_title(
-            pasted_text.as_deref(),
+            output_text.as_deref(),
             post_processed_text.as_deref(),
             &transcription_text,
             duration_ms,
@@ -986,13 +1057,15 @@ impl HistoryManager {
             post_processed_text.clone(),
             post_process_prompt,
             dictionary_hits,
-            pasted_text.clone(),
+            output_text.clone(),
             translation_context,
             tts_context,
             screen_context_metadata,
             duration_ms,
             display_title,
             display_title_source,
+            delivery,
+            output_report,
         ) {
             Ok(id) => id,
             Err(error) => {
@@ -1032,7 +1105,8 @@ impl HistoryManager {
             timestamp,
             &transcription_for_export,
             post_processed_text.as_deref(),
-            pasted_text.as_deref(),
+            output_text.as_deref(),
+            output_succeeded,
             duration_ms,
             &title_for_export,
             is_rewrite_selection,
@@ -1050,15 +1124,18 @@ impl HistoryManager {
         post_processed_text: Option<String>,
         post_process_prompt: Option<String>,
         dictionary_hits: Vec<String>,
-        pasted_text: Option<String>,
+        output_text: Option<String>,
         translation_context: TranslationHistoryContext,
         tts_context: TtsHistoryContext,
         screen_context_metadata: Option<ScreenContextHistoryMetadata>,
         duration_ms: Option<i64>,
         display_title: String,
         display_title_source: DisplayTitleSource,
+        mut pinned_delivery: Option<DeliveryRecord>,
+        output_report: Option<crate::text_output::OutputReport>,
     ) -> Result<i64> {
-        let conn = self.get_connection()?;
+        let mut connection = self.get_connection()?;
+        let conn = connection.transaction()?;
         let dictionary_hits_json = if dictionary_hits.is_empty() {
             None
         } else {
@@ -1068,37 +1145,7 @@ impl HistoryManager {
             .as_ref()
             .map(|metadata| serde_json::to_string(metadata).unwrap_or_default());
         conn.execute(
-            "INSERT INTO transcription_history (
-                file_name,
-                timestamp,
-                saved,
-                title,
-                transcription_text,
-                post_processed_text,
-                post_process_prompt,
-                dictionary_hits,
-                pasted_text,
-                source_language_detected,
-                translation_target_language,
-                translated_text,
-                translation_route,
-                translation_provider_id,
-                translation_model_id,
-                translation_origin,
-                translation_destination,
-                tts_requested,
-                tts_engine,
-                tts_voice_id,
-                tts_locale,
-                tts_trigger,
-                tts_status,
-                screen_context_metadata,
-                duration_ms,
-                display_title,
-                display_title_source,
-                speaker_status,
-                speaker_labels_visible
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+            HISTORY_INSERT_SQL,
             params![
                 file_name,
                 timestamp,
@@ -1108,7 +1155,7 @@ impl HistoryManager {
                 post_processed_text,
                 post_process_prompt,
                 dictionary_hits_json,
-                pasted_text,
+                output_text,
                 translation_context.source_language_detected,
                 translation_context.translation_target_language,
                 translation_context.translated_text,
@@ -1128,11 +1175,21 @@ impl HistoryManager {
                 display_title,
                 display_title_source.as_db_str(),
                 SpeakerAnalysisStatus::NotAnalyzed.as_db_str(),
-                true
+                true,
+                output_report
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?
             ],
         )?;
 
         let id = conn.last_insert_rowid();
+        if let Some(record) = pinned_delivery.as_mut() {
+            record.source = DeliverySource::History;
+            record.source_id = id.to_string();
+            delivery::insert(&conn, record)?;
+        }
+        conn.commit()?;
         debug!("Saved transcription to database with id {}", id);
         Ok(id)
     }
@@ -1259,7 +1316,7 @@ impl HistoryManager {
                 |row| Ok(row_to_history_entry(row)),
             )?;
             let (computed, source) = compute_display_title(
-                entry.pasted_text.as_deref(),
+                entry.output_text.as_deref(),
                 entry.post_processed_text.as_deref(),
                 &entry.transcription_text,
                 entry.duration_ms,
@@ -1491,7 +1548,7 @@ impl HistoryManager {
 
         // Get all entries that are not saved, ordered by timestamp desc
         let mut stmt = conn.prepare(
-            "SELECT id, file_name FROM transcription_history WHERE saved = 0 ORDER BY timestamp DESC"
+            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND NOT EXISTS (SELECT 1 FROM pinned_deliveries WHERE source='history' AND source_id=CAST(transcription_history.id AS TEXT) AND state != 'delivered') ORDER BY timestamp DESC"
         )?;
 
         let rows = stmt.query_map([], |row| {
@@ -1539,7 +1596,7 @@ impl HistoryManager {
 
         // Get all unsaved entries older than the cutoff timestamp
         let mut stmt = conn.prepare(
-            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND timestamp < ?1",
+            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND NOT EXISTS (SELECT 1 FROM pinned_deliveries WHERE source='history' AND source_id=CAST(transcription_history.id AS TEXT) AND state != 'delivered') AND timestamp < ?1",
         )?;
 
         let rows = stmt.query_map(params![cutoff_timestamp], |row| {
@@ -1591,7 +1648,7 @@ impl HistoryManager {
         conn: &Connection,
         recordings_dir: &Path,
     ) -> Result<usize> {
-        let mut stmt = conn.prepare("SELECT id, file_name FROM transcription_history")?;
+        let mut stmt = conn.prepare("SELECT id, file_name FROM transcription_history WHERE NOT EXISTS (SELECT 1 FROM pinned_deliveries WHERE source='history' AND source_id=CAST(transcription_history.id AS TEXT))")?;
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, i64>("id")?, row.get::<_, String>("file_name")?))
         })?;
@@ -1841,7 +1898,7 @@ impl HistoryManager {
         }
 
         let (display_title, display_title_source) = compute_display_title(
-            entry.pasted_text.as_deref(),
+            entry.output_text.as_deref(),
             entry.post_processed_text.as_deref(),
             &entry.transcription_text,
             entry.duration_ms,
@@ -1893,15 +1950,22 @@ impl HistoryManager {
     }
 
     pub async fn delete_entry(&self, id: i64) -> Result<()> {
-        let conn = self.get_connection()?;
+        // Claim/delete share the same database write lock. A retry cannot start
+        // between this check and deleting the durable transcript.
+        let file_name = self.get_entry_by_id(id).await?.map(|entry| entry.file_name);
+        let mut connection = self.get_connection()?;
+        let conn =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let active:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM pinned_deliveries WHERE source='history' AND source_id=?1 AND state IN ('pending','delivering'))",[id.to_string()],|r|r.get(0))?;
+        anyhow::ensure!(!active,"Wait for pinned delivery to finish or clear the destination before deleting this recording.");
 
         // Get the entry to find the file name
-        if let Some(entry) = self.get_entry_by_id(id).await? {
+        if let Some(file_name) = file_name {
             // Delete the audio file first
-            let file_path = self.get_audio_file_path(&entry.file_name);
+            let file_path = self.get_audio_file_path(&file_name);
             if file_path.exists() {
                 if let Err(e) = fs::remove_file(&file_path) {
-                    error!("Failed to delete audio file {}: {}", entry.file_name, e);
+                    error!("Failed to delete audio file {}: {}", file_name, e);
                     // Continue with database deletion even if file deletion fails
                 }
             }
@@ -1912,6 +1976,11 @@ impl HistoryManager {
             "DELETE FROM transcription_history WHERE id = ?1",
             params![id],
         )?;
+        conn.execute(
+            "DELETE FROM pinned_deliveries WHERE source='history' AND source_id=?1",
+            [id.to_string()],
+        )?;
+        conn.commit()?;
 
         debug!("Deleted history entry with id: {}", id);
 
@@ -1930,59 +1999,10 @@ mod tests {
     use rusqlite::{params, Connection};
 
     fn setup_conn() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
-        conn.execute_batch(
-            "CREATE TABLE transcription_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                file_name TEXT NOT NULL,
-                timestamp INTEGER NOT NULL,
-                saved BOOLEAN NOT NULL DEFAULT 0,
-                title TEXT NOT NULL,
-                transcription_text TEXT NOT NULL,
-                post_processed_text TEXT,
-                post_process_prompt TEXT,
-                dictionary_hits TEXT,
-                pasted_text TEXT,
-                field_snapshot_text TEXT,
-                field_snapshot_at INTEGER,
-                field_snapshot_status TEXT NOT NULL DEFAULT 'not_requested',
-                field_snapshot_error TEXT,
-                source_language_detected TEXT,
-                translation_target_language TEXT,
-                translated_text TEXT,
-                translation_route TEXT,
-                translation_provider_id TEXT,
-                translation_model_id TEXT,
-                translation_origin TEXT,
-                translation_destination TEXT,
-                tts_requested BOOLEAN,
-                tts_engine TEXT,
-                tts_voice_id TEXT,
-                tts_locale TEXT,
-                tts_trigger TEXT,
-                tts_status TEXT,
-                screen_context_metadata TEXT,
-                duration_ms INTEGER,
-                display_title TEXT NOT NULL DEFAULT '',
-                display_title_source TEXT NOT NULL DEFAULT 'timestamp',
-                summary TEXT,
-                speaker_status TEXT NOT NULL DEFAULT 'not_analyzed',
-                speaker_error TEXT,
-                speaker_model_id TEXT,
-                speaker_analyzed_at INTEGER,
-                speaker_count INTEGER,
-                speaker_labels_visible BOOLEAN NOT NULL DEFAULT 1,
-                speaker_segments_json TEXT,
-                speaker_transcript_text TEXT,
-                speaker_display_names_json TEXT,
-                markdown_export_status TEXT NOT NULL DEFAULT 'not_requested',
-                markdown_export_path TEXT,
-                markdown_export_error TEXT,
-                markdown_exported_at INTEGER,
-                markdown_export_settings_json TEXT
-            );",
-        )
-        .expect("create transcription_history table");
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        Migrations::new(MIGRATIONS.to_vec())
+            .to_latest(&mut conn)
+            .expect("actual history migrations");
         conn
     }
 
@@ -1992,7 +2012,7 @@ mod tests {
         conn.execute(
             "INSERT INTO transcription_history (
                 file_name, timestamp, saved, title, transcription_text, post_processed_text,
-                post_process_prompt, dictionary_hits, pasted_text, display_title, display_title_source
+                post_process_prompt, dictionary_hits, output_text, display_title, display_title_source
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 format!("vox-jot-{}.wav", timestamp),
@@ -2022,6 +2042,134 @@ mod tests {
     }
 
     #[test]
+    fn output_report_roundtrips_through_the_actual_history_insert_contract() {
+        use crate::text_output::{OutputOutcome, OutputReport};
+        let conn = setup_conn();
+        let report = OutputReport::new(OutputOutcome::Dispatched);
+        let mut values = vec![rusqlite::types::Value::Null; 30];
+        for index in [0, 3, 4, 25, 26] {
+            values[index] = "draft".to_string().into();
+        }
+        for index in [1, 2, 28] {
+            values[index] = 0.into();
+        }
+        values[27] = "not_analyzed".to_string().into();
+        values[29] = serde_json::to_string(&report).unwrap().into();
+        conn.execute(HISTORY_INSERT_SQL, rusqlite::params_from_iter(values))
+            .unwrap();
+        let result = conn
+            .query_row(
+                &format!("SELECT {HISTORY_SELECT_COLUMNS} FROM transcription_history"),
+                [],
+                |row| Ok(row_to_history_entry(row)),
+            )
+            .unwrap();
+        assert_eq!(result.output_report, Some(report));
+        assert!(result.output_text.is_none());
+    }
+
+    #[test]
+    fn output_contract_migration_preserves_candidate_and_removes_ambiguous_column() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        Migrations::new(MIGRATIONS[..MIGRATIONS.len() - 2].to_vec())
+            .to_latest(&mut conn)
+            .unwrap();
+        conn.execute("INSERT INTO transcription_history(file_name,timestamp,saved,title,transcription_text,pasted_text) VALUES('old.wav',1,0,'Old','raw words','final words')", []).unwrap();
+        Migrations::new(MIGRATIONS.to_vec())
+            .to_latest(&mut conn)
+            .unwrap();
+        let entry = conn
+            .query_row(
+                &format!("SELECT {HISTORY_SELECT_COLUMNS} FROM transcription_history"),
+                [],
+                |row| Ok(row_to_history_entry(row)),
+            )
+            .unwrap();
+        assert_eq!(entry.output_text.as_deref(), Some("final words"));
+        assert_eq!(entry.transcription_text, "raw words");
+        assert!(entry.output_report.is_none()); // old data does not invent delivery proof
+        let columns: Vec<String> = conn
+            .prepare("PRAGMA table_info(transcription_history)")
+            .unwrap()
+            .query_map([], |row| row.get(1))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(!columns.iter().any(|name| name == "pasted_text"));
+        assert!(columns.iter().any(|name| name == "output_text"));
+    }
+
+    #[test]
+    fn pinned_record_is_the_only_history_text_and_acknowledgement_authority() {
+        use crate::pinned_target::{DeliverySource, DeliveryState, FieldLocator, PinnedTarget};
+        use crate::text_output::{OutputOutcome, OutputReport};
+        let conn = setup_conn();
+        insert_entry(&conn, 100, "raw", Some("stale candidate"));
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE transcription_history SET output_report=?1 WHERE id=?2",
+            params![
+                serde_json::to_string(&OutputReport::new(OutputOutcome::Confirmed)).unwrap(),
+                id
+            ],
+        )
+        .unwrap();
+        let mut record = DeliveryRecord::pending(
+            DeliverySource::History,
+            id.to_string(),
+            PinnedTarget {
+                id: "target".into(),
+                generation: 0,
+                pid: 1,
+                bundle_id: "test".into(),
+                app_name: "Test".into(),
+                pinned_at: 0,
+                locator: FieldLocator {
+                    role: "AXTextArea".into(),
+                    subrole: None,
+                    identifier: None,
+                    label: "Text".into(),
+                    document: None,
+                    window_title: None,
+                },
+            },
+            "exact pinned candidate 😀".into(),
+        );
+        delivery::insert(&conn, &record).unwrap();
+        let read = || {
+            conn.query_row(
+                &format!("SELECT {HISTORY_SELECT_COLUMNS} FROM transcription_history WHERE id=?1"),
+                [id],
+                |row| Ok(row_to_history_entry(row)),
+            )
+            .unwrap()
+        };
+        let entry = read();
+        assert_eq!(
+            entry.output_text.as_deref(),
+            Some("exact pinned candidate 😀")
+        );
+        assert!(entry.output_report.is_none());
+        record.state = DeliveryState::Uncertain;
+        record.may_have_written = true;
+        record.copied = true;
+        conn.execute(
+            "UPDATE pinned_deliveries SET state='uncertain',record_json=?1 WHERE id=?2",
+            params![serde_json::to_string(&record).unwrap(), record.id],
+        )
+        .unwrap();
+        let entry = read();
+        let receipt = entry.output_report.unwrap();
+        assert_eq!(receipt.outcome, OutputOutcome::Uncertain);
+        assert!(receipt.copied && !receipt.allows_readback());
+        assert_eq!(
+            entry.output_text.as_deref(),
+            Some("exact pinned candidate 😀")
+        );
+        assert!(!entry.pinned_delivery.unwrap().retryable());
+    }
+
+    #[test]
     fn get_latest_entry_returns_none_when_empty() {
         let conn = setup_conn();
         let entry = HistoryManager::get_latest_entry_with_conn(&conn).expect("fetch latest entry");
@@ -2041,7 +2189,7 @@ mod tests {
         assert_eq!(entry.timestamp, 200);
         assert_eq!(entry.transcription_text, "second");
         assert_eq!(entry.post_processed_text.as_deref(), Some("processed"));
-        assert_eq!(entry.pasted_text.as_deref(), Some("processed"));
+        assert_eq!(entry.output_text.as_deref(), Some("processed"));
         assert!(entry.field_snapshot_text.is_none());
         assert_eq!(
             entry.field_snapshot_status,
@@ -2055,7 +2203,7 @@ mod tests {
         conn.execute(
             "INSERT INTO transcription_history (
                 file_name, timestamp, saved, title, transcription_text, post_processed_text,
-                post_process_prompt, dictionary_hits, pasted_text,
+                post_process_prompt, dictionary_hits, output_text,
                 tts_requested, tts_engine, tts_voice_id, tts_locale, tts_trigger, tts_status,
                 duration_ms, display_title, display_title_source
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",

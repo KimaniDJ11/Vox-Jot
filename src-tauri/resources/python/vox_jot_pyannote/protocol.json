@@ -1,0 +1,101 @@
+{
+  "adapter": "vox-jot-pyannote",
+  "adapter_version": "2026.10.14.1",
+  "protocol_version": 1,
+  "capabilities": [
+    "model-leases",
+    "pcm-diarization",
+    "speaker-provenance",
+    "execution-device"
+  ],
+  "max_pcm_samples": 115200000,
+  "models": [
+    {
+      "id": "pyannote-community-1",
+      "required_files": [
+        "config.yaml",
+        "segmentation/pytorch_model.bin",
+        "embedding/pytorch_model.bin",
+        "plda/xvec_transform.npz",
+        "plda/plda.npz"
+      ],
+      "components": [
+        {
+          "parameter": "segmentation",
+          "folder": "segmentation",
+          "upstream_reference": "$model/segmentation"
+        },
+        {
+          "parameter": "embedding",
+          "folder": "embedding",
+          "upstream_reference": "$model/embedding"
+        },
+        {
+          "parameter": "plda",
+          "folder": "plda",
+          "upstream_reference": "$model/plda"
+        }
+      ],
+      "related_assets": []
+    },
+    {
+      "id": "pyannote-3-1",
+      "required_files": [
+        "config.yaml",
+        "segmentation/pytorch_model.bin",
+        "embedding/pytorch_model.bin"
+      ],
+      "components": [
+        {
+          "parameter": "segmentation",
+          "folder": "segmentation",
+          "upstream_reference": "pyannote/segmentation-3.0"
+        },
+        {
+          "parameter": "embedding",
+          "folder": "embedding",
+          "upstream_reference": "pyannote/wespeaker-voxceleb-resnet34-LM"
+        }
+      ],
+      "related_assets": [
+        {
+          "folder": "segmentation",
+          "repo_id": "pyannote/segmentation-3.0",
+          "gated": true
+        },
+        {
+          "folder": "embedding",
+          "repo_id": "pyannote/wespeaker-voxceleb-resnet34-LM",
+          "gated": true
+        }
+      ]
+    },
+    {
+      "id": "reverb-diarization-v2",
+      "required_files": [
+        "config.yaml",
+        "pytorch_model.bin",
+        "embedding/pytorch_model.bin"
+      ],
+      "components": [
+        {
+          "parameter": "segmentation",
+          "folder": ".",
+          "upstream_reference": "Revai/reverb-diarization-v2"
+        },
+        {
+          "parameter": "embedding",
+          "folder": "embedding",
+          "upstream_reference": "Revai/pyannote-wespeaker-voxceleb-resnet34-LM"
+        }
+      ],
+      "related_assets": [
+        {
+          "folder": "embedding",
+          "repo_id": "Revai/pyannote-wespeaker-voxceleb-resnet34-LM",
+          "gated": false
+        }
+      ]
+    }
+  ]
+}

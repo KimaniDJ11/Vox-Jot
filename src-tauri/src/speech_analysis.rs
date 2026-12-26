@@ -1,5 +1,5 @@
 use crate::secret_store;
-use crate::settings::{get_settings, write_settings};
+use crate::settings::get_settings;
 use crate::storage_paths;
 use futures_util::StreamExt;
 use log::info;
@@ -14,7 +14,7 @@ use std::sync::{
     Arc,
 };
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::fs as tokio_fs;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
@@ -31,8 +31,13 @@ pub const EMOTION2VEC_PLUS_LARGE_ID: &str = "emotion2vec-plus-large";
 static ACTIVE_DOWNLOADS: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 static DOWNLOAD_CANCEL_FLAGS: Lazy<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
-static ACTIVE_MODEL_USES: Lazy<std::sync::Mutex<HashMap<String, usize>>> =
-    Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
+#[derive(Default)]
+struct ModelOperations {
+    readers: HashMap<String, usize>,
+    writers: HashSet<String>,
+}
+static MODEL_OPERATIONS: Lazy<std::sync::Mutex<ModelOperations>> =
+    Lazy::new(|| std::sync::Mutex::new(ModelOperations::default()));
 
 const DOWNLOAD_CANCELLED_MESSAGE: &str = "Download cancelled.";
 
@@ -42,22 +47,22 @@ pub struct SpeechAnalysisModelUseGuard {
 
 impl Drop for SpeechAnalysisModelUseGuard {
     fn drop(&mut self) {
-        let mut active = ACTIVE_MODEL_USES
+        let mut active = MODEL_OPERATIONS
             .lock()
             .unwrap_or_else(|err| err.into_inner());
         for model_id in &self.model_ids {
-            let Some(count) = active.get_mut(model_id) else {
+            let Some(count) = active.readers.get_mut(model_id) else {
                 continue;
             };
             *count = count.saturating_sub(1);
             if *count == 0 {
-                active.remove(model_id);
+                active.readers.remove(model_id);
             }
         }
     }
 }
 
-pub fn mark_models_in_use<I>(model_ids: I) -> SpeechAnalysisModelUseGuard
+pub fn mark_models_in_use<I>(model_ids: I) -> Result<SpeechAnalysisModelUseGuard, String>
 where
     I: IntoIterator<Item = String>,
 {
@@ -67,21 +72,67 @@ where
         .filter(|model_id| !model_id.is_empty())
         .collect::<Vec<_>>();
     if !model_ids.is_empty() {
-        let mut active = ACTIVE_MODEL_USES
+        let mut active = MODEL_OPERATIONS
             .lock()
             .unwrap_or_else(|err| err.into_inner());
+        if model_ids.iter().any(|id| active.writers.contains(id)) {
+            return Err("A selected speech model is being installed or removed. Try again after that operation finishes.".into());
+        }
         for model_id in &model_ids {
-            *active.entry(model_id.clone()).or_insert(0) += 1;
+            *active.readers.entry(model_id.clone()).or_insert(0) += 1;
         }
     }
-    SpeechAnalysisModelUseGuard { model_ids }
+    Ok(SpeechAnalysisModelUseGuard { model_ids })
 }
 
-pub fn model_in_use(model_id: &str) -> bool {
-    let active = ACTIVE_MODEL_USES
+#[cfg(test)]
+fn model_in_use(model_id: &str) -> bool {
+    let active = MODEL_OPERATIONS
         .lock()
         .unwrap_or_else(|err| err.into_inner());
-    active.get(model_id).copied().unwrap_or(0) > 0
+    active.readers.get(model_id).copied().unwrap_or(0) > 0
+}
+
+struct SpeechAnalysisModelMutation {
+    model_ids: Vec<String>,
+}
+impl Drop for SpeechAnalysisModelMutation {
+    fn drop(&mut self) {
+        let mut active = MODEL_OPERATIONS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for id in &self.model_ids {
+            active.writers.remove(id);
+        }
+    }
+}
+fn reserve_model_mutation(model_ids: Vec<String>) -> Result<SpeechAnalysisModelMutation, String> {
+    let mut active = MODEL_OPERATIONS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if model_ids
+        .iter()
+        .any(|id| active.readers.get(id).copied().unwrap_or(0) > 0 || active.writers.contains(id))
+    {
+        return Err("The speech model runtime is in use. Finish or cancel that operation before replacing or removing its models.".into());
+    }
+    active.writers.extend(model_ids.iter().cloned());
+    Ok(SpeechAnalysisModelMutation { model_ids })
+}
+fn reserve_mutation_for_model(id: &str) -> Result<SpeechAnalysisModelMutation, String> {
+    let ids = if model_uses_owned_transformers_asr(id) {
+        crate::transformers_asr_runtime::model_ids()
+            .map(str::to_string)
+            .collect()
+    } else if model_uses_owned_whisperx(id) || model_uses_owned_pyannote(id) {
+        crate::pyannote_runtime::model_ids()
+            .chain(crate::whisperx_runtime::model_ids())
+            .map(str::to_string)
+            .collect()
+    } else {
+        vec![id.to_string()]
+    };
+    reserve_model_mutation(ids)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -100,7 +151,6 @@ pub enum SpeechAnalysisEngine {
     Transformers,
     OnnxRuntime,
     Pyannote,
-    Diarizen,
     Nemo,
     Reverb,
     WhisperDiarization,
@@ -733,17 +783,17 @@ pub fn built_in_catalog_models() -> Vec<SpeechAnalysisModelDescriptor> {
             SpeechAnalysisSourceKind::HuggingFace,
             None,
             Some("MIT"),
-            false,
+            true,
             true,
             Some("~3 GB"),
             SpeechAnalysisTask::AsrDiarization,
             SpeechAnalysisEngine::WhisperDiarization,
             SpeechAnalysisRuntime::PythonSidecar,
-            "WhisperX ASR with speaker diarization through the Python sidecar.",
-            SpeechAnalysisReadiness::RequiresModelDownload,
+            "Owned local WhisperX ASR with optional selected speaker isolation.",
+            SpeechAnalysisReadiness::RequiresHfToken,
             &["mul"],
             &["text", "segments", "speaker_turns", "speaker_segments"],
-            capability(true, true, true, false, true, true, false, false, false),
+            capability(true, true, false, true, false, true, false, false, false),
         ),
         descriptor(
             "onnx-polyvoice-diarization",
@@ -755,11 +805,11 @@ pub fn built_in_catalog_models() -> Vec<SpeechAnalysisModelDescriptor> {
             None,
             false,
             false,
-            Some("~170 MB"),
+            Some("~29 MB"),
             SpeechAnalysisTask::Diarization,
             SpeechAnalysisEngine::OnnxRuntime,
             SpeechAnalysisRuntime::OnnxCpu,
-            "ONNX diarization pipeline using Silero VAD, WeSpeaker ResNet34 embeddings, and AHC clustering.",
+            "Bundled native CPU diarization with warm Silero VAD, WeSpeaker ResNet34 embeddings, and AHC clustering.",
             SpeechAnalysisReadiness::Ready,
             &["mul"],
             &["speaker_turns", "rttm"],
@@ -877,36 +927,52 @@ fn ensure_download_not_cancelled(cancel_flag: &Arc<AtomicBool>) -> Result<(), St
     }
 }
 
-fn bundled_polyvoice_dir() -> Option<PathBuf> {
-    let candidate = std::env::current_dir()
-        .ok()?
-        .join("src-tauri")
-        .join("resources")
-        .join("models")
-        .join("polyvoice");
-    candidate.exists().then_some(candidate)
-}
-
 fn readiness_for(
     app: &AppHandle,
     model: &SpeechAnalysisModelDescriptor,
     installed: bool,
 ) -> SpeechAnalysisReadiness {
+    if model.id == POLYVOICE_DIARIZATION_ID {
+        return if installed {
+            SpeechAnalysisReadiness::Ready
+        } else {
+            SpeechAnalysisReadiness::Blocked
+        };
+    }
     if installed {
         if model_uses_gemma_audio_runtime(&model.id)
             && !crate::sidecar::SidecarManager::gemma_audio_runtime_installed_for_app(app)
         {
             return SpeechAnalysisReadiness::RequiresRuntimeInstall;
         }
-        if matches!(model.runtime, SpeechAnalysisRuntime::MlxNative)
-            && !crate::sidecar::SidecarManager::mlx_audio_runtime_installed_for_app(app)
+        if model_uses_higgs_audio_runtime(&model.id)
+            && !crate::sidecar::SidecarManager::higgs_audio_runtime_installed_for_app(app)
         {
             return SpeechAnalysisReadiness::RequiresRuntimeInstall;
         }
-        if matches!(
-            model.runtime,
-            SpeechAnalysisRuntime::PythonSidecar | SpeechAnalysisRuntime::OnnxCpu
-        ) && !crate::sidecar::SidecarManager::speech_analysis_runtime_installed_for_app(app)
+        if model_uses_owned_emotion(&model.id)
+            && !crate::sidecar::SidecarManager::emotion_runtime_installed_for_app(app)
+        {
+            return SpeechAnalysisReadiness::RequiresRuntimeInstall;
+        }
+        if model_uses_owned_pyannote(&model.id)
+            && !crate::sidecar::SidecarManager::pyannote_runtime_installed_for_app(app)
+        {
+            return SpeechAnalysisReadiness::RequiresRuntimeInstall;
+        }
+        if model_uses_owned_whisperx(&model.id)
+            && (!crate::sidecar::SidecarManager::whisperx_runtime_installed_for_app(app)
+                || !crate::sidecar::SidecarManager::pyannote_runtime_installed_for_app(app))
+        {
+            return SpeechAnalysisReadiness::RequiresRuntimeInstall;
+        }
+        if model_uses_owned_transformers_asr(&model.id)
+            && !crate::sidecar::SidecarManager::transformers_asr_runtime_installed_for_app(app)
+        {
+            return SpeechAnalysisReadiness::RequiresRuntimeInstall;
+        }
+        if matches!(model.runtime, SpeechAnalysisRuntime::MlxNative)
+            && !crate::sidecar::SidecarManager::mlx_stt_runtime_installed_for_app(app)
         {
             return SpeechAnalysisReadiness::RequiresRuntimeInstall;
         }
@@ -934,9 +1000,7 @@ fn descriptor_with_install_state(
     let local_path = match model.source_kind {
         SpeechAnalysisSourceKind::BuiltIn | SpeechAnalysisSourceKind::RuntimeManaged => None,
         SpeechAnalysisSourceKind::LocalOnnxBundle if model.id == POLYVOICE_DIARIZATION_ID => {
-            crate::portable::resolve_resource(app, "resources/models/polyvoice")
-                .ok()
-                .or_else(bundled_polyvoice_dir)
+            crate::portable::resolve_resource(app, "resources/models/polyvoice").ok()
         }
         SpeechAnalysisSourceKind::HuggingFace
             if crate::shared_model_assets::is_shared_model_asset(&model.id) =>
@@ -951,9 +1015,9 @@ fn descriptor_with_install_state(
     let installed = match model.source_kind {
         SpeechAnalysisSourceKind::BuiltIn | SpeechAnalysisSourceKind::RuntimeManaged => true,
         SpeechAnalysisSourceKind::GitHub => false,
-        SpeechAnalysisSourceKind::LocalOnnxBundle => {
-            local_path.as_ref().is_some_and(|p| p.exists())
-        }
+        SpeechAnalysisSourceKind::LocalOnnxBundle => local_path
+            .as_ref()
+            .is_some_and(|path| crate::polyvoice_runtime::model_files_present(path)),
         SpeechAnalysisSourceKind::HuggingFace => local_path
             .as_ref()
             .is_some_and(|p| hugging_face_model_has_required_files(&model.id, p)),
@@ -979,6 +1043,15 @@ fn hugging_face_model_has_required_files(model_id: &str, path: &Path) -> bool {
 }
 
 fn hugging_face_model_missing_required_files(model_id: &str, path: &Path) -> Vec<String> {
+    if model_uses_owned_pyannote(model_id) {
+        return crate::pyannote_runtime::missing_model_files(model_id, path);
+    }
+    if model_uses_owned_whisperx(model_id) {
+        return crate::whisperx_runtime::missing_model_files(model_id, path);
+    }
+    if model_uses_owned_transformers_asr(model_id) {
+        return crate::transformers_asr_runtime::missing_model_files(model_id, path);
+    }
     if crate::shared_model_assets::is_shared_model_asset(model_id) {
         return crate::shared_model_assets::shared_model_missing_required_files(model_id, path);
     }
@@ -1006,18 +1079,14 @@ fn hugging_face_model_missing_required_files(model_id: &str, path: &Path) -> Vec
 
 fn hugging_face_required_files(model_id: &str) -> &'static [&'static str] {
     match model_id {
-        "granite-speech-4-1-2b" => &["config.json", "model.safetensors.index.json"],
-        "cohere-transcribe-03-2026" => &["config.json", "model.safetensors"],
         "higgs-audio-v3-stt" => &[
             "config.json",
             "generation_config.json",
-            "higgs_audio_collator.py",
             "model-00001-of-00002.safetensors",
             "model-00002-of-00002.safetensors",
             "model.safetensors.index.json",
             "tokenizer.json",
             "tokenizer_config.json",
-            "transcribe.py",
         ],
         "gemma4-e2b-audio" | "gemma4-e4b-audio" => &[
             "config.json",
@@ -1028,17 +1097,12 @@ fn hugging_face_required_files(model_id: &str) -> &'static [&'static str] {
         "mlx-sortformer-4spk-v1" | "mlx-sortformer-4spk-v2-1" => {
             &["config.json", "model.safetensors"]
         }
-        "pyannote-community-1" => &["config.yaml"],
-        "pyannote-3-1" => &[
+        EMOTION2VEC_PLUS_LARGE_ID => &[
+            "model.pt",
             "config.yaml",
-            "segmentation/config.yaml",
-            "segmentation/pytorch_model.bin",
-            "embedding/config.yaml",
-            "embedding/pytorch_model.bin",
+            "configuration.json",
+            "tokens.txt",
         ],
-        "reverb-diarization-v2" => &["config.yaml", "pytorch_model.bin"],
-        "whisper-diarization" => &["model.bin", "config.json"],
-        EMOTION2VEC_PLUS_LARGE_ID => &["model.pt", "config.yaml", "configuration.json"],
         _ => &[],
     }
 }
@@ -1621,53 +1685,35 @@ async fn download_related_assets(
     model: &SpeechAnalysisModelDescriptor,
     staging: &Path,
 ) -> Result<(), String> {
-    if model.id != "pyannote-3-1" {
-        return Ok(());
+    let related = if model_uses_owned_whisperx(&model.id) {
+        crate::whisperx_runtime::related_assets()
+    } else {
+        crate::pyannote_runtime::related_assets(&model.id).to_vec()
+    };
+    for asset in related {
+        emit_download_progress(
+            app,
+            &model.id,
+            "downloading-related-assets",
+            0,
+            0,
+            Some(&asset.repo_id),
+            None,
+            None,
+            None,
+        );
+        download_hf_repo_to_dir(
+            app,
+            client,
+            cancel_flag,
+            &model.id,
+            &asset.repo_id,
+            asset.gated,
+            &staging.join(&asset.folder),
+        )
+        .await?;
     }
-
-    emit_download_progress(
-        app,
-        &model.id,
-        "downloading-related-assets",
-        0,
-        0,
-        Some("pyannote/segmentation-3.0"),
-        None,
-        None,
-        None,
-    );
-    download_hf_repo_to_dir(
-        app,
-        client,
-        cancel_flag,
-        &model.id,
-        "pyannote/segmentation-3.0",
-        true,
-        &staging.join("segmentation"),
-    )
-    .await?;
-
-    emit_download_progress(
-        app,
-        &model.id,
-        "downloading-related-assets",
-        0,
-        0,
-        Some("pyannote/wespeaker-voxceleb-resnet34-LM"),
-        None,
-        None,
-        None,
-    );
-    download_hf_repo_to_dir(
-        app,
-        client,
-        cancel_flag,
-        &model.id,
-        "pyannote/wespeaker-voxceleb-resnet34-LM",
-        true,
-        &staging.join("embedding"),
-    )
-    .await
+    Ok(())
 }
 
 pub async fn download_model(
@@ -1687,6 +1733,23 @@ pub async fn download_model(
         .clone()
         .ok_or_else(|| format!("{} has no Hugging Face repo id.", model.label))?;
 
+    let _mutation = reserve_mutation_for_model(&model_id)?;
+    if model_uses_owned_pyannote(&model_id) {
+        if let Some(sidecar) = app.try_state::<Arc<crate::sidecar::SidecarManager>>() {
+            sidecar.invalidate_pyannote();
+        }
+    }
+    if model_uses_owned_whisperx(&model_id) {
+        if let Some(sidecar) = app.try_state::<Arc<crate::sidecar::SidecarManager>>() {
+            sidecar.invalidate_whisperx();
+            sidecar.invalidate_pyannote();
+        }
+    }
+    if model_uses_owned_transformers_asr(&model_id) {
+        if let Some(sidecar) = app.try_state::<Arc<crate::sidecar::SidecarManager>>() {
+            sidecar.invalidate_transformers_asr();
+        }
+    }
     {
         let mut active = ACTIVE_DOWNLOADS.lock().await;
         if !active.insert(model_id.clone()) {
@@ -1909,11 +1972,22 @@ pub fn delete_model(
             model.label
         ));
     }
-    if model_in_use(&model.id) {
-        return Err(format!(
-            "{} is currently being used by a file transcription. Try deleting it again after that transcription finishes.",
-            model.label
-        ));
+    let _mutation = reserve_mutation_for_model(&model_id)?;
+    if model_uses_owned_pyannote(&model_id) {
+        if let Some(sidecar) = app.try_state::<Arc<crate::sidecar::SidecarManager>>() {
+            sidecar.invalidate_pyannote();
+        }
+    }
+    if model_uses_owned_whisperx(&model_id) {
+        if let Some(sidecar) = app.try_state::<Arc<crate::sidecar::SidecarManager>>() {
+            sidecar.invalidate_whisperx();
+            sidecar.invalidate_pyannote();
+        }
+    }
+    if model_uses_owned_transformers_asr(&model_id) {
+        if let Some(sidecar) = app.try_state::<Arc<crate::sidecar::SidecarManager>>() {
+            sidecar.invalidate_transformers_asr();
+        }
     }
 
     let deleted = if crate::shared_model_assets::is_shared_model_asset(&model.id) {
@@ -1937,24 +2011,17 @@ pub fn delete_model(
         return Err(format!("No local files were found for {}.", model.label));
     }
 
-    let mut settings = get_settings(app);
-    let mut changed = false;
-    if settings.file_transcription_asr_model_id == model.id {
-        settings.file_transcription_asr_model_id = default_asr_model_id();
-        changed = true;
-    }
-    if settings.file_transcription_diarization_model_id == model.id {
-        settings.file_transcription_diarization_model_id = default_diarization_model_id();
-        changed = true;
-    }
-    if settings.file_transcription_emotion_model_id == model.id {
-        settings.file_transcription_emotion_model_id = default_emotion_model_id();
-        changed = true;
-    }
-    if changed {
-        write_settings(app, settings.clone());
-        let _ = app.emit("settings-changed", settings);
-    }
+    crate::settings::update(app, |settings| {
+        if settings.file_transcription_asr_model_id == model.id {
+            settings.file_transcription_asr_model_id = default_asr_model_id();
+        }
+        if settings.file_transcription_diarization_model_id == model.id {
+            settings.file_transcription_diarization_model_id = default_diarization_model_id();
+        }
+        if settings.file_transcription_emotion_model_id == model.id {
+            settings.file_transcription_emotion_model_id = default_emotion_model_id();
+        }
+    });
     if crate::shared_model_assets::is_shared_model_asset(&model.id) {
         let _ = app.emit("model-deleted", &model.id);
     }
@@ -1992,14 +2059,36 @@ pub fn model_uses_mlx_native(model_id: &str) -> bool {
     model_by_id(model_id)
         .is_some_and(|model| matches!(model.runtime, SpeechAnalysisRuntime::MlxNative))
 }
+pub(crate) fn model_uses_owned_asr(model_id: &str) -> bool {
+    model_uses_gemma_audio_runtime(model_id)
+        || model_uses_higgs_audio_runtime(model_id)
+        || model_by_id(model_id).is_some_and(|model| {
+            model.runtime == SpeechAnalysisRuntime::MlxNative
+                && model.task == SpeechAnalysisTask::Asr
+        })
+}
 
-pub fn model_uses_managed_python_runtime(model_id: &str) -> bool {
-    model_by_id(model_id).is_some_and(|model| {
-        matches!(
-            model.runtime,
-            SpeechAnalysisRuntime::PythonSidecar | SpeechAnalysisRuntime::OnnxCpu
-        )
-    })
+pub(crate) fn model_uses_owned_emotion(model_id: &str) -> bool {
+    model_id == EMOTION2VEC_PLUS_LARGE_ID
+}
+
+pub(crate) fn model_uses_owned_pyannote(model_id: &str) -> bool {
+    crate::pyannote_runtime::canonical_model(model_id).is_ok()
+}
+
+pub(crate) fn model_uses_owned_whisperx(model_id: &str) -> bool {
+    crate::whisperx_runtime::canonical_model(model_id).is_ok()
+}
+pub(crate) fn model_uses_owned_file_asr(model_id: &str) -> bool {
+    model_uses_owned_transformers_asr(model_id) || model_uses_owned_whisperx(model_id)
+}
+
+pub(crate) fn model_uses_owned_transformers_asr(model_id: &str) -> bool {
+    crate::transformers_asr_runtime::canonical_model(model_id).is_ok()
+}
+
+pub fn model_uses_higgs_audio_runtime(model_id: &str) -> bool {
+    model_id == "higgs-audio-v3-stt"
 }
 
 pub fn model_uses_gemma_audio_runtime(model_id: &str) -> bool {
@@ -2013,29 +2102,35 @@ pub fn get_model(app: &AppHandle, model_id: &str) -> Option<SpeechAnalysisModelD
     model_by_id(model_id).map(|model| descriptor_with_install_state(app, model))
 }
 
+/// The selected models, with catalog defaults standing in for ids that are no
+/// longer in the catalog.
 pub fn selection_from_settings(app: &AppHandle) -> SpeechAnalysisSelection {
-    let mut settings = get_settings(app);
-    let mut changed = false;
-    if model_by_id(&settings.file_transcription_asr_model_id).is_none() {
-        settings.file_transcription_asr_model_id = default_asr_model_id();
-        changed = true;
-    }
-    if model_by_id(&settings.file_transcription_diarization_model_id).is_none() {
-        settings.file_transcription_diarization_model_id = default_diarization_model_id();
-        changed = true;
-    }
-    if model_by_id(&settings.file_transcription_emotion_model_id).is_none() {
-        settings.file_transcription_emotion_model_id = default_emotion_model_id();
-        changed = true;
-    }
-    if changed {
-        write_settings(app, settings.clone());
-        let _ = app.emit("settings-changed", settings.clone());
-    }
+    selection_for_settings(&get_settings(app))
+}
+
+pub(crate) fn selection_for_settings(
+    settings: &crate::settings::AppSettings,
+) -> SpeechAnalysisSelection {
+    let known_or = |id: String, default: fn() -> String| {
+        if model_by_id(&id).is_some() {
+            id
+        } else {
+            default()
+        }
+    };
     SpeechAnalysisSelection {
-        asr_model_id: settings.file_transcription_asr_model_id,
-        diarization_model_id: settings.file_transcription_diarization_model_id,
-        emotion_model_id: settings.file_transcription_emotion_model_id,
+        asr_model_id: known_or(
+            settings.file_transcription_asr_model_id.clone(),
+            default_asr_model_id,
+        ),
+        diarization_model_id: known_or(
+            settings.file_transcription_diarization_model_id.clone(),
+            default_diarization_model_id,
+        ),
+        emotion_model_id: known_or(
+            settings.file_transcription_emotion_model_id.clone(),
+            default_emotion_model_id,
+        ),
     }
 }
 
@@ -2074,12 +2169,11 @@ pub fn set_selection(
         ));
     }
 
-    let mut settings = get_settings(app);
-    settings.file_transcription_asr_model_id = asr_model_id;
-    settings.file_transcription_diarization_model_id = diarization_model_id;
-    settings.file_transcription_emotion_model_id = emotion_model_id;
-    write_settings(app, settings.clone());
-    let _ = app.emit("settings-changed", settings);
+    crate::settings::update(app, |settings| {
+        settings.file_transcription_asr_model_id = asr_model_id;
+        settings.file_transcription_diarization_model_id = diarization_model_id;
+        settings.file_transcription_emotion_model_id = emotion_model_id;
+    });
     Ok(selection_from_settings(app))
 }
 
@@ -2405,6 +2499,38 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn every_mlx_file_asr_routes_to_the_owned_native_resource() {
+        let mut count = 0;
+        for model in built_in_catalog_models() {
+            if model.runtime == SpeechAnalysisRuntime::MlxNative {
+                let owned_asr = model.task == SpeechAnalysisTask::Asr;
+                assert_eq!(model_uses_owned_asr(&model.id), owned_asr, "{}", model.id);
+                count += usize::from(owned_asr);
+            }
+        }
+        assert_eq!(count, 6);
+        assert!(!model_uses_owned_asr("missing"));
+        assert!(!model_uses_owned_asr(CURRENT_DICTATION_ASR_ID));
+    }
+
+    #[test]
+    fn request_selection_is_frozen_and_invalid_catalog_ids_use_defaults() {
+        let mut settings = crate::settings::get_default_settings();
+        settings.file_transcription_asr_model_id = "mlx-qwen3-asr".into();
+        settings.file_transcription_diarization_model_id = NO_DIARIZATION_ID.into();
+        settings.file_transcription_emotion_model_id = "missing-emotion-model".into();
+        let request = selection_for_settings(&settings);
+        settings.file_transcription_asr_model_id = "missing-asr-model".into();
+        assert_eq!(request.asr_model_id, "mlx-qwen3-asr");
+        assert_eq!(request.diarization_model_id, NO_DIARIZATION_ID);
+        assert_eq!(request.emotion_model_id, default_emotion_model_id());
+        assert_eq!(
+            selection_for_settings(&settings).asr_model_id,
+            default_asr_model_id()
+        );
+    }
+
+    #[test]
     fn catalog_ids_are_unique_and_include_required_models() {
         let catalog = built_in_catalog_models();
         let mut ids = HashSet::new();
@@ -2440,6 +2566,7 @@ mod tests {
 
     #[test]
     fn downloadable_hugging_face_models_have_required_file_contracts() {
+        let empty = tempfile::tempdir().unwrap();
         for model in built_in_catalog_models() {
             if model.source_kind != SpeechAnalysisSourceKind::HuggingFace
                 || !model.downloadable
@@ -2449,7 +2576,7 @@ mod tests {
             }
 
             assert!(
-                !hugging_face_required_files(&model.id).is_empty(),
+                !hugging_face_model_missing_required_files(&model.id, empty.path()).is_empty(),
                 "{} must declare required files so partial downloads are rejected",
                 model.id
             );
@@ -2478,14 +2605,77 @@ mod tests {
     }
 
     #[test]
+    fn whisperx_combined_speaker_dependency_is_gated_complete_and_mutation_protected() {
+        let descriptor = model_by_id("whisper-diarization").unwrap();
+        assert_eq!(descriptor.task, SpeechAnalysisTask::AsrDiarization);
+        assert!(descriptor.gated);
+        assert!(descriptor.capabilities.requires_hf_token);
+        assert!(!descriptor.capabilities.requires_trust_remote_code);
+        assert!(!descriptor.capabilities.word_timestamps);
+        assert!(model_uses_owned_file_asr(&descriptor.id));
+        let assets = crate::whisperx_runtime::related_assets();
+        assert_eq!(assets.len(), 3);
+        assert!(assets
+            .iter()
+            .all(|asset| asset.gated && asset.folder.starts_with("speaker")));
+        assert_eq!(assets[0].repo_id, "pyannote/speaker-diarization-3.1");
+        let whisper = mark_models_in_use(vec![descriptor.id.clone()]).unwrap();
+        assert!(reserve_mutation_for_model("pyannote-3-1").is_err());
+        drop(whisper);
+        let mutation = reserve_mutation_for_model(&descriptor.id).unwrap();
+        assert!(mark_models_in_use(vec!["pyannote-3-1".into()]).is_err());
+        drop(mutation);
+    }
+
+    #[test]
     fn model_use_guard_tracks_active_models_until_drop() {
         let model_id = format!("test-model-use-{}", std::process::id());
         assert!(!model_in_use(&model_id));
         {
-            let _guard = mark_models_in_use(vec![model_id.clone()]);
+            let _guard = mark_models_in_use(vec![model_id.clone()]).unwrap();
             assert!(model_in_use(&model_id));
         }
         assert!(!model_in_use(&model_id));
+    }
+
+    #[test]
+    fn model_mutations_and_inference_are_atomic_and_release_on_failure() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let peer = uuid::Uuid::new_v4().to_string();
+        let read = mark_models_in_use(vec![id.clone()]).unwrap();
+        assert!(reserve_model_mutation(vec![id.clone()]).is_err());
+        let unrelated = reserve_model_mutation(vec![peer.clone()]).unwrap();
+        assert!(mark_models_in_use(vec![peer.clone()]).is_err());
+        drop(read);
+        let write = reserve_model_mutation(vec![id.clone()]).unwrap();
+        assert!(mark_models_in_use(vec![id.clone()]).is_err());
+        assert!(reserve_model_mutation(vec![id.clone()]).is_err());
+        drop(write);
+        drop(unrelated);
+        assert!(mark_models_in_use(vec![id.clone(), peer.clone()]).is_ok());
+        assert!(reserve_model_mutation(vec![id, peer]).is_ok());
+    }
+
+    #[test]
+    fn concurrent_model_mutation_and_reader_have_exactly_one_admitted_owner() {
+        for _ in 0..32 {
+            let id = uuid::Uuid::new_v4().to_string();
+            let barriers = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let worker_barrier = barriers.clone();
+            let worker_id = id.clone();
+            let worker = std::thread::spawn(move || {
+                worker_barrier.wait();
+                let owner = reserve_model_mutation(vec![worker_id]);
+                let admitted = owner.is_ok();
+                worker_barrier.wait();
+                admitted
+            });
+            barriers.wait();
+            let owner = mark_models_in_use(vec![id]);
+            let admitted = owner.is_ok();
+            barriers.wait();
+            assert_ne!(worker.join().unwrap(), admitted);
+        }
     }
 
     #[test]

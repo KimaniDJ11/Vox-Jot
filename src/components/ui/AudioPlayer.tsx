@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Loader2, Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useAudioPlayback } from "@/hooks/useAudioPlayback";
+import { isPlaybackCancelled } from "@/lib/audioPlayback";
 import { interactiveFocusRingClass } from "@/lib/interactiveFocus";
 
 interface AudioPlayerProps {
@@ -10,9 +12,7 @@ interface AudioPlayerProps {
   /** Called when play is clicked and no src is loaded yet. Should return the audio URL. */
   onLoadRequest?: () => Promise<string | null>;
   /** Optional native playback handler for local files that should not use WebView audio routing. */
-  onPlayRequest?: () => Promise<void>;
-  /** Optional native stop handler paired with onPlayRequest. */
-  onStopRequest?: () => Promise<void>;
+  onPlayRequest?: (sessionId: number) => Promise<void>;
   className?: string;
   autoPlay?: boolean;
   /** Optional title shown above the scrubber. */
@@ -58,7 +58,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   src: initialSrc,
   onLoadRequest,
   onPlayRequest,
-  onStopRequest,
   className = "",
   autoPlay = false,
   title,
@@ -70,6 +69,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   initialDuration,
 }) => {
   const { t } = useTranslation();
+  const usesNativePlayback = Boolean(onPlayRequest);
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(initialDuration || 0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -83,7 +83,19 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
   const isPlayingRef = useRef(false);
   const isDraggingRef = useRef(false);
-  const prevLoadedSrc = useRef<string | null>(null);
+  const generationRef = useRef(0);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const {
+    acquire,
+    release,
+    play: playAudio,
+    isActive,
+  } = useAudioPlayback(() => {
+    generationRef.current += 1;
+    audioRef.current?.pause();
+    setIsPlaying(false);
+    setIsLoading(false);
+  });
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -101,8 +113,18 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     setCurrentTime(0);
     setDuration(initialDuration || 0);
     setIsPlaying(false);
-    prevLoadedSrc.current = null;
-  }, [initialDuration, initialSrc]);
+    generationRef.current += 1;
+    release();
+    const audio = audioRef.current;
+    if (audio && audio.getAttribute("src") !== (initialSrc ?? null)) {
+      if (initialSrc) audio.src = initialSrc;
+      else if (audio.hasAttribute("src")) {
+        audio.removeAttribute("src");
+        audio.load();
+      }
+    }
+    setPlaybackError(null);
+  }, [initialDuration, initialSrc, release]);
 
   const tick = useCallback(() => {
     if (audioRef.current && !isDraggingRef.current) {
@@ -138,37 +160,34 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       setCurrentTime(0);
     };
     const handleEnded = () => {
+      release();
       setIsPlaying(false);
       setCurrentTime(audio.duration || 0);
     };
-    const handlePlay = () => setIsPlaying(true);
+    const handlePlay = () => {
+      if (isActive()) setIsPlaying(true);
+      else audio.pause();
+    };
     const handlePause = () => setIsPlaying(false);
     audio.addEventListener("loadedmetadata", handleLoadedMetadata);
     audio.addEventListener("ended", handleEnded);
     audio.addEventListener("play", handlePlay);
+    const handleError = () => {
+      if (usesNativePlayback || !audio.error) return;
+      release();
+      setIsPlaying(false);
+      setPlaybackError(audio.error?.message || "Audio playback failed.");
+    };
+    audio.addEventListener("error", handleError);
     audio.addEventListener("pause", handlePause);
     return () => {
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("play", handlePlay);
       audio.removeEventListener("pause", handlePause);
+      audio.removeEventListener("error", handleError);
     };
-  }, []);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (loadedSrc && !prevLoadedSrc.current && onLoadRequest) {
-      audio.play().catch((error) => {
-        console.error("Auto-play failed:", error);
-      });
-    } else if (autoPlay && initialSrc && !prevLoadedSrc.current) {
-      audio.play().catch((error) => {
-        console.error("Auto-play failed:", error);
-      });
-    }
-    prevLoadedSrc.current = loadedSrc;
-  }, [loadedSrc, autoPlay, initialSrc, onLoadRequest]);
+  }, [isActive, release, usesNativePlayback]);
 
   const handleMouseUp = useCallback(() => {
     if (isDragging) {
@@ -202,41 +221,69 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const togglePlay = async () => {
     const audio = audioRef.current;
     if (!audio || isLoading) return;
+    if (isPlaying) {
+      generationRef.current += 1;
+      release();
+      audio.pause();
+      setIsPlaying(false);
+      return;
+    }
+    const generation = ++generationRef.current;
+    setPlaybackError(null);
+    setIsLoading(true);
     try {
-      if (isPlaying) {
-        if (onPlayRequest) {
-          await onStopRequest?.();
+      const lease = await acquire();
+      if (generation !== generationRef.current) return;
+      if (onPlayRequest) {
+        setIsPlaying(true);
+        setIsLoading(false); // Stop remains usable while native audio drains.
+        await onPlayRequest(lease.id!);
+        if (generation === generationRef.current) {
+          release();
           setIsPlaying(false);
+        }
+      } else {
+        const source = loadedSrc ?? (await onLoadRequest?.());
+        if (generation !== generationRef.current) {
+          if (source && source !== loadedSrc && source.startsWith("blob:"))
+            URL.revokeObjectURL(source);
           return;
         }
-        audio.pause();
-        return;
-      }
-      if (onPlayRequest) {
-        try {
-          setIsLoading(true);
-          setIsPlaying(true);
-          setCurrentTime(0);
-          await onPlayRequest();
-        } finally {
-          setIsLoading(false);
-          setIsPlaying(false);
-        }
-      } else if (!loadedSrc && onLoadRequest) {
-        setIsLoading(true);
-        const newSrc = await onLoadRequest();
-        setIsLoading(false);
-        if (newSrc) {
-          setLoadedSrc(newSrc);
-          // playback will fire from the loadedSrc effect
-        }
-      } else if (loadedSrc) {
-        await audio.play();
+        lease.assertActive();
+        if (!source)
+          throw new Error(
+            t("common.audioLoadFailed", {
+              defaultValue: "Audio could not be loaded. Please try again.",
+            }),
+          );
+        if (audio.src !== source) audio.src = source;
+        if (loadedSrc !== source) setLoadedSrc(source);
+        await playAudio(audio, lease);
       }
     } catch (error) {
-      console.error("Playback failed:", error);
+      if (generation === generationRef.current && !isPlaybackCancelled(error)) {
+        release();
+        setIsPlaying(false);
+        setPlaybackError(
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    } finally {
+      if (generation === generationRef.current) setIsLoading(false);
     }
   };
+  const toggleRef = useRef(togglePlay);
+  toggleRef.current = togglePlay;
+  useEffect(() => {
+    if (autoPlay && initialSrc) void toggleRef.current();
+  }, [autoPlay, initialSrc]);
+  useEffect(
+    () => () => {
+      generationRef.current += 1;
+      audioRef.current?.pause();
+    },
+    [],
+  );
 
   const handleSeek = (event: React.ChangeEvent<HTMLInputElement>) => {
     const newTime = parseFloat(event.target.value);
@@ -283,7 +330,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     <div
       className={`group/audio relative flex items-stretch gap-3 ${className}`}
     >
-      <audio ref={audioRef} src={loadedSrc ?? undefined} preload="metadata" />
+      <audio ref={audioRef} preload="metadata" />
 
       <button
         type="button"
@@ -435,6 +482,11 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             {meta}
           </div>
         ) : null}
+        {playbackError && (
+          <p role="alert" className="text-sm text-[var(--text)]">
+            {playbackError}
+          </p>
+        )}
       </div>
     </div>
   );

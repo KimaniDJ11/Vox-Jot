@@ -570,6 +570,14 @@
           "toggle_command_menu": {
             "name": "Nabídka příkazů",
             "description": "Otevřete paletu příkazů odkudkoli."
+          },
+          "pin_field": {
+            "name": "Připnout textové pole",
+            "description": "Klikněte do textového pole a použijte zkratku Připnout textové pole. Další diktát nebo schůzka se připojí tam, zatímco pracujete jinde. Je vyžadováno oprávnění zpřístupnění. Zprávy se nikdy neodesílají automaticky."
+          },
+          "clear_pin": {
+            "name": "Uvolnit připnuté pole",
+            "description": "Uvolnit připnuté pole"
           }
         },
         "errors": {
@@ -1637,6 +1645,10 @@
       "sidecarIdle": "Pomocník nečinný",
       "app": "Aplikace {{count}} MB",
       "sidecar": "Pomocník {{count}} MB"
+    },
+    "errors": {
+      "saveFailed": "Změnu se nepodařilo uložit: {{error}}",
+      "modelListFailed": "Modely se nepodařilo načíst: {{error}}"
     }
   },
   "footer": {
@@ -1773,69 +1785,14 @@
     "speed": "Rychlost"
   },
   "convo": {
-    "title": "Convo",
-    "selection": {
-      "label": "Výběr",
-      "title": "Výběr",
-      "emptyState": "Zvýrazněte text v libovolné aplikaci a začněte o něm konverzovat.",
-      "pastePrompt": "Nebo vložte text níže, abyste mohli diskutovat:",
-      "refreshSelection": "Obnovit výběr",
-      "copyLastReply": "Kopírovat poslední odpověď",
-      "refreshFailed": "Momentálně nelze zachytit výběr nebo úryvek ze schránky.",
-      "copiedReply": "Zkopírována poslední odpověď.",
-      "starterPrompts": [
-        "Shrňte vybraný text",
-        "Přepiš to jasněji",
-        "Vytáhněte akční předměty"
-      ]
-    },
     "settingsCoach": {
-      "label": "Nastavení trenér",
       "title": "Nastavení trenér",
-      "emptyState": "Zeptejte se mě na cokoliv ohledně funkcí a nastavení Vox Jot.",
-      "openFailed": "Tuto sekci nastavení nelze otevřít.",
-      "starterPrompts": [
-        "Pomozte mi snížit latenci diktování",
-        "Vysvětlete nastavení následného zpracování",
-        "Zobrazit nastavení související s ochranou soukromí"
-      ],
       "description": "Zeptejte se, kde se nachází nastavení Vox Jot, a přejděte rovnou na doporučený panel.",
       "placeholder": "Jak zapnu podržení pro mluvení?",
       "inputAriaLabel": "Zeptat se trenéra nastavení",
       "ask": "Zeptat se",
       "asking": "Dotazuji se...",
       "failed": "Trenér nastavení selhal."
-    },
-    "filesContext": {
-      "label": "Soubory a kontext",
-      "title": "Soubory a kontext",
-      "emptyState": "Vložte text, připojte soubory nebo vyberte složku, o které chcete diskutovat.",
-      "attachFiles": "Připojit soubory",
-      "attachFolder": "Připojit složku",
-      "pasteText": "Vložit text",
-      "cancel": "Zrušit",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "Shrňte přiložený kontext",
-        "Porovnejte klíčové detaily",
-        "Navrhněte odpověď z tohoto kontextu"
-      ]
-    },
-    "common": {
-      "speakReplies": "Vyslovit odpovědi",
-      "resetConversation": "Obnovit konverzaci",
-      "typeMessage": "Napište zprávu...",
-      "send": "Odeslat",
-      "holdToSpeak": "Vydržte, abyste mohli mluvit",
-      "recording": "Nahrávání...",
-      "thinking": "Přemýšlím...",
-      "unavailable": "Konverzace PersonaPlex vyžaduje Apple Silicon (M1 nebo novější).",
-      "helperNotRunning": "Pomocník PersonaPlex neběží. Spusťte audio server na portu 8765.",
-      "helperStarting": "Spouštění pomocníka PersonaPlex...",
-      "helperStartFailed": "Nelze spustit zvukového pomocníka PersonaPlex.",
-      "sendFailed": "Asistent nemohl na zprávu odpovědět.",
-      "audioCaptureFailed": "Záznam zvuku nelze spustit. Zkontrolujte oprávnění k mikrofonu.",
-      "audioTurnFailed": "Otočení zvuku se nezdařilo. Zkuste to znovu nebo místo toho napište."
     }
   },
   "listen": {
@@ -1905,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "Spouštění mikrofonu…",
       "cloneProfiles": "Klonovat profily",
       "cloneProfilesDescription": "Vytvářejte opakovaně použitelné zdrojové profily hlasového klonování a poté proměňte jakýkoli připravený profil na uloženou hlasovou předvolbu.",
       "refresh": "Obnovit",
@@ -1946,6 +1904,7 @@
       "profiles": "Profily"
     },
     "voiceChanger": {
+      "startingRecording": "Spouštění mikrofonu…",
       "title": "Měnič hlasu",
       "downloadingOpenVoice": "Příprava OpenVoice na offline změnu hlasu.",
       "preparing": "Příprava offline měniče hlasu.",
@@ -2048,6 +2007,8 @@
       "tunedVoice": "Doladěný",
       "unavailableVoiceModel": "Model není dostupný",
       "loadingVoices": "Načítání dostupných hlasů...",
+      "voiceLoadFailed": "Některé hlasy se nepodařilo načíst.",
+      "retryVoiceLoad": "Zkusit znovu",
       "noVoiceSearchResults": "Těmto filtrům neodpovídají žádné nainstalované hlasové předvolby.",
       "tuning": "Ladění",
       "saveTunedVoice": "Uložit vyladěný hlas",
@@ -2440,7 +2401,8 @@
         "playbackFailed": "Přehrávání čtečky selhalo.",
         "copyFailed": "Text dokumentu se nepodařilo zkopírovat.",
         "audioPrepareFailed": "Nepodarilo se pripravit zvuk ctecky.",
-        "audioExportFailed": "Nepodarilo se exportovat zvuk ctecky."
+        "audioExportFailed": "Nepodarilo se exportovat zvuk ctecky.",
+        "removeFailed": "Dokument se nepodarilo odebrat."
       },
       "title": "Ctecka",
       "description": "Importujte dokumenty, nechte je predcitat nahlas a udrzujte mistni knihovnu cteni.",
@@ -2451,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT nebo Markdown",
       "viewerEmptyTitle": "Neni otevren zadny dokument",
       "viewerEmptyHint": "Vyberte dokument z knihovny",
-      "exportAudio": "Exportovat WAV",
+      "exportAudio": "Exportovat {{format}}",
       "exportingAudio": "Exportuji",
       "libraryCardBadge": "{{kind}} · velikost {{size}}",
       "sort": {
@@ -2643,7 +2605,8 @@
       "empty": "Žádný motor OCR neodpovídá aktuálním filtrům.",
       "download": {
         "preparing": "Příprava stahování…",
-        "percent": "{{value}} %"
+        "percent": "{{value}} %",
+        "importing": "Importování souborů modelu..."
       }
     },
     "tts": {
@@ -2675,7 +2638,8 @@
       "failed": "Stahování se nezdařilo",
       "retry": "Zkusit znovu",
       "dismiss": "Zavřít",
-      "cancel": "Zrušit stahování"
+      "cancel": "Zrušit stahování",
+      "cancelling": "Rušení stahování..."
     },
     "creativeAudio": {
       "title": "Kreativní audio",
@@ -3753,6 +3717,34 @@
       "cancelDownload": "Zrušení stahování se nezdařilo: {{detail}}",
       "deleteModel": "Smazání modelu se nezdařilo: {{detail}}",
       "extractModel": "Rozbalení modelu se nezdařilo: {{detail}}"
+    }
+  },
+  "pinnedTarget": {
+    "settingsTitle": "Připnutý cíl",
+    "label": "Zachovat cíl nahrávky",
+    "description": "Klikněte do textového pole a použijte zkratku Připnout textové pole. Další diktát nebo schůzka se připojí tam, zatímco pracujete jinde. Je vyžadováno oprávnění zpřístupnění. Zprávy se nikdy neodesílají automaticky.",
+    "pinShortcut": "Připnout textové pole",
+    "clearShortcut": "Uvolnit připnuté pole",
+    "status": "Připnuto: {{app}}",
+    "bound": "svázáno s nahrávkou",
+    "next": "další nahrávka",
+    "clear": "Uvolnit",
+    "copied": "Uložený text zkopírován",
+    "copy": "Kopírovat uložený text",
+    "working": "Probíhá…",
+    "retry": "Zkusit znovu vložení na pozadí",
+    "paste": "Přenést aplikaci do popředí a vložit",
+    "dismiss": "Zavřít",
+    "inserted": "Vloženo do {{app}}",
+    "loadError": "Uložené doručení nelze načíst.",
+    "delivery": {
+      "pending": "Uloženo · čeká na vložení",
+      "delivering": "Vkládání do připnutého pole…",
+      "delivered": "Vloženo do připnutého pole",
+      "deferred": "Uloženo · nevloženo",
+      "partial": "Částečně vloženo · zkontrolujte pole",
+      "uncertain": "Vložení nepotvrzeno · zkontrolujte pole",
+      "cancelled": "Uloženo · doručení zrušeno"
     }
   }
 }

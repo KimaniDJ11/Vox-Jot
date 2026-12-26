@@ -570,6 +570,14 @@
           "toggle_command_menu": {
             "name": "Menu de commande",
             "description": "Ouvrez la palette de commandes de n'importe où."
+          },
+          "pin_field": {
+            "name": "Épingler le champ de texte",
+            "description": "Cliquez sur un champ de texte, puis utilisez le raccourci Épingler le champ de texte. La prochaine dictée ou réunion y sera ajoutée pendant que vous travaillez ailleurs. L’autorisation d’accessibilité est requise. Aucun message n’est envoyé automatiquement."
+          },
+          "clear_pin": {
+            "name": "Libérer le champ épinglé",
+            "description": "Libérer le champ épinglé"
           }
         },
         "errors": {
@@ -1637,6 +1645,10 @@
       "sidecarIdle": "Assistant inactif",
       "app": "Application {{count}} Mo",
       "sidecar": "Assistant {{count}} Mo"
+    },
+    "errors": {
+      "saveFailed": "Impossible d’enregistrer la modification : {{error}}",
+      "modelListFailed": "Impossible de charger les modèles : {{error}}"
     }
   },
   "footer": {
@@ -1773,69 +1785,14 @@
     "speed": "Vitesse"
   },
   "convo": {
-    "title": "Envoyer une conversation",
-    "selection": {
-      "label": "Sélection",
-      "title": "Sélection",
-      "emptyState": "Mettez en surbrillance du texte dans n'importe quelle application, puis démarrez une conversation à ce sujet.",
-      "pastePrompt": "Ou collez le texte ci-dessous pour en discuter :",
-      "refreshSelection": "Actualiser la sélection",
-      "copyLastReply": "Copier la dernière réponse",
-      "refreshFailed": "Impossible de capturer un extrait de sélection ou de presse-papiers pour le moment.",
-      "copiedReply": "Copié la dernière réponse.",
-      "starterPrompts": [
-        "Résumer le texte sélectionné",
-        "Réécrivez-le plus clairement",
-        "Extraire les éléments d'action"
-      ]
-    },
     "settingsCoach": {
-      "label": "Coach Paramètres",
       "title": "Coach Paramètres",
-      "emptyState": "Demandez-moi n'importe quoi sur les fonctionnalités et les paramètres de Vox Jot.",
-      "openFailed": "Impossible d'ouvrir cette section de paramètres.",
-      "starterPrompts": [
-        "Aidez-moi à réduire la latence des dictées",
-        "Expliquer la configuration du post-traitement",
-        "Afficher les paramètres liés à la confidentialité"
-      ],
       "description": "Demandez où se trouve un paramètre de Vox Jot, puis accédez directement au panneau recommandé.",
       "placeholder": "Comment activer le mode appuyer pour parler ?",
       "inputAriaLabel": "Interroger le coach Paramètres",
       "ask": "Demander",
       "asking": "Demande en cours...",
       "failed": "Échec du coach Paramètres."
-    },
-    "filesContext": {
-      "label": "Fichiers et contexte",
-      "title": "Fichiers et contexte",
-      "emptyState": "Collez du texte, joignez des fichiers ou sélectionnez un dossier à discuter.",
-      "attachFiles": "Joindre des fichiers",
-      "attachFolder": "Joindre un dossier",
-      "pasteText": "Coller le texte",
-      "cancel": "Annuler",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "Résumer le contexte ci-joint",
-        "Comparez les détails clés",
-        "Rédiger une réponse à partir de ce contexte"
-      ]
-    },
-    "common": {
-      "speakReplies": "Prononcez les réponses",
-      "resetConversation": "Réinitialiser la conversation",
-      "typeMessage": "Tapez un message...",
-      "send": "Envoyer",
-      "holdToSpeak": "Attends pour parler",
-      "recording": "Enregistrement...",
-      "thinking": "En pensant...",
-      "unavailable": "La conversation PersonaPlex nécessite Apple Silicon (M1 ou version ultérieure).",
-      "helperNotRunning": "L'assistant PersonaPlex n'est pas en cours d'exécution. Démarrez le serveur audio sur le port 8765.",
-      "helperStarting": "Démarrage de l'assistant PersonaPlex...",
-      "helperStartFailed": "Impossible de démarrer l'assistant audio PersonaPlex.",
-      "sendFailed": "L'assistant n'a pas pu répondre à ce message.",
-      "audioCaptureFailed": "Impossible de démarrer la capture audio. Vérifiez les autorisations du microphone.",
-      "audioTurnFailed": "Le tour audio a échoué. Réessayez ou tapez à la place."
     }
   },
   "listen": {
@@ -1905,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "Démarrage du microphone…",
       "cloneProfiles": "Cloner des profils",
       "cloneProfilesDescription": "Créez des profils sources de clonage vocal réutilisables, puis transformez n'importe quel profil prêt en un préréglage vocal enregistré.",
       "refresh": "Actualiser",
@@ -1946,6 +1904,7 @@
       "profiles": "Profils"
     },
     "voiceChanger": {
+      "startingRecording": "Démarrage du microphone…",
       "title": "Changeur de voix",
       "downloadingOpenVoice": "Préparation d'OpenVoice pour le changement de voix hors ligne.",
       "preparing": "Préparation du changeur de voix hors ligne.",
@@ -2048,6 +2007,8 @@
       "tunedVoice": "Ajustée",
       "unavailableVoiceModel": "Modèle indisponible",
       "loadingVoices": "Chargement des voix disponibles...",
+      "voiceLoadFailed": "Certaines voix n'ont pas pu être chargées.",
+      "retryVoiceLoad": "Réessayer",
       "noVoiceSearchResults": "Aucun préréglage vocal installé ne correspond à ces filtres.",
       "tuning": "Réglage",
       "saveTunedVoice": "Enregistrer la voix réglée",
@@ -2440,7 +2401,8 @@
         "playbackFailed": "Échec de la lecture du lecteur.",
         "copyFailed": "Impossible de copier le texte du document.",
         "audioPrepareFailed": "Impossible de preparer l audio du lecteur.",
-        "audioExportFailed": "Impossible d exporter l audio du lecteur."
+        "audioExportFailed": "Impossible d exporter l audio du lecteur.",
+        "removeFailed": "Impossible de retirer le document."
       },
       "title": "Lecteur",
       "description": "Importez des documents, ecoutez-les a voix haute et gardez une bibliotheque de lecture locale.",
@@ -2451,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT ou Markdown",
       "viewerEmptyTitle": "Aucun document ouvert",
       "viewerEmptyHint": "Choisissez un document dans votre bibliotheque",
-      "exportAudio": "Exporter en WAV",
+      "exportAudio": "Exporter en {{format}}",
       "exportingAudio": "Exportation",
       "libraryCardBadge": "{{kind}} · taille {{size}}",
       "sort": {
@@ -2643,7 +2605,8 @@
       "empty": "Aucun moteur OCR ne correspond aux filtres actuels.",
       "download": {
         "preparing": "Préparation du téléchargement…",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "Importation des fichiers du modèle..."
       }
     },
     "tts": {
@@ -2675,7 +2638,8 @@
       "failed": "Échec du téléchargement",
       "retry": "Réessayer",
       "dismiss": "Ignorer",
-      "cancel": "Annuler le téléchargement"
+      "cancel": "Annuler le téléchargement",
+      "cancelling": "Annulation du téléchargement..."
     },
     "creativeAudio": {
       "title": "Audio créatif",
@@ -3753,6 +3717,34 @@
       "cancelDownload": "Échec de l'annulation du téléchargement : {{detail}}",
       "deleteModel": "Échec de la suppression du modèle : {{detail}}",
       "extractModel": "Échec de l'extraction du modèle : {{detail}}"
+    }
+  },
+  "pinnedTarget": {
+    "settingsTitle": "Destination épinglée",
+    "label": "Conserver la destination d’un enregistrement",
+    "description": "Cliquez sur un champ de texte, puis utilisez le raccourci Épingler le champ de texte. La prochaine dictée ou réunion y sera ajoutée pendant que vous travaillez ailleurs. L’autorisation d’accessibilité est requise. Aucun message n’est envoyé automatiquement.",
+    "pinShortcut": "Épingler le champ de texte",
+    "clearShortcut": "Libérer le champ épinglé",
+    "status": "Épinglé : {{app}}",
+    "bound": "lié à l’enregistrement",
+    "next": "prochain enregistrement",
+    "clear": "Libérer",
+    "copied": "Texte enregistré copié",
+    "copy": "Copier le texte enregistré",
+    "working": "En cours…",
+    "retry": "Réessayer l’insertion en arrière-plan",
+    "paste": "Mettre l’app au premier plan et coller",
+    "dismiss": "Fermer",
+    "inserted": "Inséré dans {{app}}",
+    "loadError": "Impossible de charger l’insertion enregistrée.",
+    "delivery": {
+      "pending": "Enregistré · en attente d’insertion",
+      "delivering": "Insertion dans le champ épinglé…",
+      "delivered": "Inséré dans le champ épinglé",
+      "deferred": "Enregistré · non inséré",
+      "partial": "Insertion partielle · vérifiez le champ",
+      "uncertain": "Insertion non confirmée · vérifiez le champ",
+      "cancelled": "Enregistré · insertion annulée"
     }
   }
 }

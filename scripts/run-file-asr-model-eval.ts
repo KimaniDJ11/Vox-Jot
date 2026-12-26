@@ -1,16 +1,18 @@
 #!/usr/bin/env bun
 /**
- * Evaluate file-transcription ASR sidecar models on the checked-in samples.
+ * Evaluate owned File ASR providers on the checked-in samples.
  *
  * This intentionally stays outside live dictation. It calls the same Python
- * sidecar used by file transcription and writes a stable JSON/Markdown report.
+ * owned PCM contract used by file transcription and writes a stable JSON/Markdown report.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -28,19 +30,68 @@ const STT_MODEL_ROOT = resolve(
   process.env.HOME ?? "",
   "Library/Application Support/com.iriedinamik.voxjot/models/stt",
 );
-const MLX_AUDIO_PYTHON = resolve(
+const APP_SUPPORT = resolve(
   process.env.HOME ?? "",
-  "Library/Application Support/com.iriedinamik.voxjot/mlx-audio-venv/bin/python",
+  "Library/Application Support/com.iriedinamik.voxjot",
+);
+const MLX_ADAPTER = resolve(
+  PROJECT_ROOT,
+  "src-tauri/resources/python/vox_jot_mlx",
+);
+const MLX_PROTOCOL = JSON.parse(
+  readFileSync(resolve(MLX_ADAPTER, "protocol.json"), "utf-8"),
+);
+const MLX_AUDIO_PYTHON = resolve(
+  APP_SUPPORT,
+  "mlx-stt-runtime",
+  MLX_PROTOCOL.adapter_version,
+  "environment/bin/python",
+);
+const GEMMA_ADAPTER = resolve(
+  PROJECT_ROOT,
+  "src-tauri/resources/python/vox_jot_gemma",
+);
+const GEMMA_PROTOCOL = JSON.parse(
+  readFileSync(resolve(GEMMA_ADAPTER, "protocol.json"), "utf-8"),
 );
 const GEMMA_AUDIO_PYTHON = resolve(
-  process.env.HOME ?? "",
-  "Library/Application Support/com.iriedinamik.voxjot/gemma-audio-venv/bin/python",
+  APP_SUPPORT,
+  "gemma-audio-runtime",
+  GEMMA_PROTOCOL.adapter_version,
+  "environment/bin/python",
 );
-const SPEECH_ANALYSIS_PYTHON = resolve(
-  process.env.HOME ?? "",
-  "Library/Application Support/com.iriedinamik.voxjot/speech-analysis-venv/bin/python",
+const TRANSFORMERS_ASR_ADAPTER = resolve(
+  PROJECT_ROOT,
+  "src-tauri/resources/python/vox_jot_transformers_asr",
 );
-const PROJECT_VENV_PYTHON = resolve(PROJECT_ROOT, ".venv/bin/python");
+const TRANSFORMERS_ASR_PROTOCOL = JSON.parse(
+  readFileSync(resolve(TRANSFORMERS_ASR_ADAPTER, "protocol.json"), "utf-8"),
+);
+const TRANSFORMERS_ASR_IDS = new Set<string>(
+  TRANSFORMERS_ASR_PROTOCOL.models.map((model: { id: string }) => model.id),
+);
+const TRANSFORMERS_ASR_PYTHON = resolve(
+  APP_SUPPORT,
+  "transformers-asr-runtime",
+  TRANSFORMERS_ASR_PROTOCOL.adapter_version,
+  "environment/bin/python",
+);
+const WHISPERX_ADAPTER = resolve(
+  PROJECT_ROOT,
+  "src-tauri/resources/python/vox_jot_whisperx",
+);
+const WHISPERX_PROTOCOL = JSON.parse(
+  readFileSync(resolve(WHISPERX_ADAPTER, "protocol.json"), "utf-8"),
+);
+const WHISPERX_IDS = new Set<string>(
+  WHISPERX_PROTOCOL.models.map((model: { id: string }) => model.id),
+);
+const WHISPERX_PYTHON = resolve(
+  APP_SUPPORT,
+  "whisperx-runtime",
+  WHISPERX_PROTOCOL.adapter_version,
+  "environment/bin/python",
+);
 const REFERENCE =
   "This is a file transcription test for Vox Jot. One, two, three, four, five.";
 
@@ -48,13 +99,12 @@ interface Config {
   models: string[];
   samplePaths: string[];
   outputDir: string;
-  attempts: number;
+  diagnosticCoreRoot?: string;
 }
 
 interface ModelSpec {
   id: string;
   label: string;
-  sidecar: boolean;
 }
 
 const MLX_ASR_MODEL_IDS = new Set([
@@ -66,18 +116,21 @@ const MLX_ASR_MODEL_IDS = new Set([
   "mlx-mega-asr",
 ]);
 
-// Gemma 4 multimodal ASR runs through Transformers and needs the dedicated
-// gemma-audio-venv (pinned torch + transformers), not the .venv or mlx venv.
-const GEMMA_ASR_MODEL_IDS = new Set(["gemma4-e2b-audio", "gemma4-e4b-audio"]);
+const MLX_SHARED_PATHS: Record<string, string> = {
+  "mlx-qwen3-asr-0.6b": "MLX/mlx-community/Qwen3-ASR-0.6B-8bit",
+  "mlx-qwen3-asr": "MLX/mlx-community/Qwen3-ASR-1.7B-8bit",
+  "mlx-fireredasr2-aed": "MLX/mlx-community/FireRedASR2-AED-mlx",
+  "mlx-vibevoice-asr-bf16": "MLX/mlx-community/VibeVoice-ASR-bf16",
+  "mlx-nemotron-asr-streaming-0.6b":
+    "MLX/mlx-community/nemotron-3.5-asr-streaming-0.6b",
+  "mlx-mega-asr": "MLX/mlx-community/Mega-ASR-8bit",
+};
 
-interface SidecarPayload {
-  ok: boolean;
-  text?: string;
-  segments?: unknown[];
-  speaker_turns?: unknown[];
-  device?: string;
-  error?: string;
-}
+const GEMMA_ASR_MODEL_IDS = new Set([
+  "gemma4-e2b-audio",
+  "gemma4-e2b-audio-mlx",
+  "gemma4-e4b-audio",
+]);
 
 interface ModelResult {
   model_id: string;
@@ -113,112 +166,123 @@ interface SampleResult {
   reason?: string;
 }
 
-function parseSidecarPayload(stdout: string): SidecarPayload {
-  const lines = stdout
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  for (const line of lines.reverse()) {
-    if (!line.startsWith("{")) continue;
-    return JSON.parse(line) as SidecarPayload;
-  }
-  throw new Error("sidecar did not emit a JSON payload");
-}
-
 const MODELS: ModelSpec[] = [
   {
     id: "current_dictation_engine",
     label: "Current Dictation Engine",
-    sidecar: false,
   },
   {
     id: "granite-speech-4-1-2b",
     label: "Granite Speech 4.1 2B",
-    sidecar: true,
   },
   {
     id: "cohere-transcribe-03-2026",
     label: "Cohere Transcribe 03-2026",
-    sidecar: true,
   },
   {
     id: "higgs-audio-v3-stt",
     label: "Higgs Audio v3 STT",
-    sidecar: true,
   },
   {
     id: "mlx-qwen3-asr-0.6b",
     label: "Qwen3 ASR 0.6B (MLX)",
-    sidecar: true,
   },
   {
     id: "mlx-qwen3-asr",
     label: "Qwen3 ASR 1.7B (MLX)",
-    sidecar: true,
   },
   {
     id: "mlx-fireredasr2-aed",
     label: "FireRedASR2 AED (MLX)",
-    sidecar: true,
   },
   {
     id: "mlx-vibevoice-asr-bf16",
     label: "VibeVoice ASR 9B (MLX)",
-    sidecar: true,
   },
   {
     id: "mlx-nemotron-asr-streaming-0.6b",
     label: "Nemotron 3.5 ASR Streaming 0.6B (MLX)",
-    sidecar: true,
   },
   {
     id: "mlx-mega-asr",
     label: "Mega-ASR 8-bit (MLX)",
-    sidecar: true,
+  },
+  {
+    id: "gemma4-e2b-audio-mlx",
+    label: "Gemma 4 E2B Audio 4-bit (MLX)",
   },
   {
     id: "gemma4-e2b-audio",
     label: "Gemma 4 E2B Audio",
-    sidecar: true,
   },
   {
     id: "gemma4-e4b-audio",
     label: "Gemma 4 E4B Audio",
-    sidecar: true,
   },
   {
     id: "whisper-diarization",
     label: "Whisper Diarization",
-    sidecar: true,
   },
 ];
 
 function parseArgs(): Config {
   const args = process.argv.slice(2);
-  const get = (flag: string, fallback: string): string => {
-    const index = args.indexOf(flag);
-    return index >= 0 && index + 1 < args.length ? args[index + 1] : fallback;
-  };
+  if (args.includes("--help") || args.includes("-h")) {
+    console.log(
+      "Usage: bun scripts/run-file-asr-model-eval.ts [--models canonical-id,...] [--sample file | --samples-dir directory] [--output-dir directory] [--diagnostic-core-root verified-core]",
+    );
+    process.exit(0);
+  }
+  const supported = new Set([
+    "--models",
+    "--sample",
+    "--samples-dir",
+    "--output-dir",
+    "--diagnostic-core-root",
+  ]);
+  const values = new Map<string, string>();
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args[index],
+      value = args[index + 1];
+    if (
+      !supported.has(flag) ||
+      !value ||
+      value.startsWith("--") ||
+      values.has(flag)
+    ) {
+      throw new Error(
+        `Unknown, duplicate or incomplete option: ${flag}. Use --help.`,
+      );
+    }
+    values.set(flag, value);
+  }
+  if (values.has("--sample") && values.has("--samples-dir"))
+    throw new Error("Choose --sample or --samples-dir.");
+  const get = (flag: string, fallback: string): string =>
+    values.get(flag) ?? fallback;
   const models = get("--models", "")
     .split(",")
     .map((model) => model.trim())
     .filter(Boolean);
+  const known = new Set(MODELS.map((model) => model.id));
+  if (models.some((model) => !known.has(model)))
+    throw new Error("Use a canonical File ASR model ID.");
   const sampleArg = get("--sample", "");
-  const samplesDir = get(
-    "--samples-dir",
-    resolve(PROJECT_ROOT, "test-data/file-transcription-samples"),
-  );
   return {
     models,
     samplePaths: sampleArg
       ? [resolve(PROJECT_ROOT, sampleArg)]
-      : discoverSamplePaths(samplesDir),
+      : discoverSamplePaths(
+          get(
+            "--samples-dir",
+            resolve(PROJECT_ROOT, "test-data/file-transcription-samples"),
+          ),
+        ),
     outputDir: get(
       "--output-dir",
       resolve(PROJECT_ROOT, "output/file-asr-model-eval"),
     ),
-    attempts: Math.max(1, Number.parseInt(get("--attempts", "3"), 10) || 3),
+    diagnosticCoreRoot: get("--diagnostic-core-root", "") || undefined,
   };
 }
 
@@ -322,31 +386,13 @@ function sampleDurationMs(samplePath: string): number {
 
 function modelDownloaded(modelId: string): boolean {
   const path = resolve(MODEL_ROOT, modelId);
-  if (modelId === "higgs-audio-v3-stt") {
-    return [
-      "config.json",
-      "generation_config.json",
-      "higgs_audio_collator.py",
-      "model-00001-of-00002.safetensors",
-      "model-00002-of-00002.safetensors",
-      "model.safetensors.index.json",
-      "tokenizer.json",
-      "tokenizer_config.json",
-      "transcribe.py",
-    ].every((file) => existsSync(resolve(path, file)));
-  }
+  if (modelId === "higgs-audio-v3-stt")
+    return modelSnapshotReady(
+      resolve(STT_MODEL_ROOT, "Higgs/bosonai/higgs-audio-v3-stt"),
+    );
   if (modelSnapshotReady(path)) return true;
 
-  const sttMlxPaths: Record<string, string> = {
-    "mlx-qwen3-asr-0.6b": "MLX/mlx-community/Qwen3-ASR-0.6B-8bit",
-    "mlx-qwen3-asr": "MLX/mlx-community/Qwen3-ASR-1.7B-8bit",
-    "mlx-fireredasr2-aed": "MLX/mlx-community/FireRedASR2-AED-mlx",
-    "mlx-vibevoice-asr-bf16": "MLX/mlx-community/VibeVoice-ASR-bf16",
-    "mlx-nemotron-asr-streaming-0.6b":
-      "MLX/mlx-community/nemotron-3.5-asr-streaming-0.6b",
-    "mlx-mega-asr": "MLX/mlx-community/Mega-ASR-8bit",
-  };
-  const sttPath = sttMlxPaths[modelId];
+  const sttPath = MLX_SHARED_PATHS[modelId];
   if (sttPath)
     return modelSnapshotReady(
       resolve(STT_MODEL_ROOT, sttPath),
@@ -363,6 +409,7 @@ function modelDownloaded(modelId: string): boolean {
     );
 
   const sttOtherPaths: Record<string, string> = {
+    "gemma4-e2b-audio-mlx": "GemmaMLX/mlx-community/gemma-4-e2b-it-4bit",
     "gemma4-e2b-audio": "Gemma/google/gemma-4-E2B-it",
     "gemma4-e4b-audio": "Gemma/google/gemma-4-E4B-it",
   };
@@ -393,110 +440,176 @@ function modelSnapshotReady(
   return existsSync(path);
 }
 
-function runSidecar(
+function runOwnedPcmBatch(
   model: ModelSpec,
-  sample16k: string,
-  durationMs: number,
-): ModelResult {
-  const python = GEMMA_ASR_MODEL_IDS.has(model.id)
-    ? GEMMA_AUDIO_PYTHON
-    : MLX_ASR_MODEL_IDS.has(model.id)
-      ? MLX_AUDIO_PYTHON
-      : existsSync(SPEECH_ANALYSIS_PYTHON)
-        ? SPEECH_ANALYSIS_PYTHON
-        : PROJECT_VENV_PYTHON;
-  if (!existsSync(python)) {
-    return {
+  samples: string[],
+  diagnosticCoreRoot?: string,
+): ModelResult[] {
+  const source = resolve(
+    TRANSFORMERS_ASR_IDS.has(model.id) || WHISPERX_IDS.has(model.id)
+      ? MODEL_ROOT
+      : STT_MODEL_ROOT,
+    TRANSFORMERS_ASR_IDS.has(model.id) || WHISPERX_IDS.has(model.id)
+      ? model.id
+      : MLX_ASR_MODEL_IDS.has(model.id)
+        ? MLX_SHARED_PATHS[model.id]
+        : model.id === "higgs-audio-v3-stt"
+          ? "Higgs/bosonai/higgs-audio-v3-stt"
+          : model.id === "gemma4-e2b-audio-mlx"
+            ? "GemmaMLX/mlx-community/gemma-4-e2b-it-4bit"
+            : model.id === "gemma4-e2b-audio"
+              ? "Gemma/google/gemma-4-E2B-it"
+              : "Gemma/google/gemma-4-E4B-it",
+  );
+  const parent = resolve(APP_SUPPORT, "models/tts/runtime/macos-aarch64");
+  const roots = diagnosticCoreRoot
+    ? [resolve(diagnosticCoreRoot)]
+    : existsSync(parent)
+      ? [parent, ...readdirSync(parent).map((name) => resolve(parent, name))]
+      : [];
+  const expectedCore = readFileSync(
+    resolve(PROJECT_ROOT, "speech-runtime/protocol.json"),
+    "utf-8",
+  );
+  const core = roots.find(
+    (root) =>
+      existsSync(resolve(root, "protocol.json")) &&
+      existsSync(resolve(root, ".python/bin/python3")) &&
+      JSON.stringify(
+        JSON.parse(readFileSync(resolve(root, "protocol.json"), "utf-8")),
+      ) === JSON.stringify(JSON.parse(expectedCore)),
+  );
+  const failed = (reason: string) =>
+    samples.map(() => ({
       model_id: model.id,
       label: model.label,
-      status: "failed",
+      status: "failed" as const,
       attempts: 1,
-      reason: `Python runtime is missing at ${python}`,
-    };
+      reason,
+    }));
+  const python = WHISPERX_IDS.has(model.id)
+    ? WHISPERX_PYTHON
+    : TRANSFORMERS_ASR_IDS.has(model.id)
+      ? TRANSFORMERS_ASR_PYTHON
+      : MLX_ASR_MODEL_IDS.has(model.id)
+        ? MLX_AUDIO_PYTHON
+        : model.id === "higgs-audio-v3-stt"
+          ? resolve(
+              APP_SUPPORT,
+              "higgs-audio-runtime/2026.10.13.1/environment/bin/python",
+            )
+          : GEMMA_AUDIO_PYTHON;
+  if (!core || !existsSync(python))
+    return failed(
+      "Prepare the owned STT environment and Python core through Vox Jot Model Hub first.",
+    );
+  if (TRANSFORMERS_ASR_IDS.has(model.id) || WHISPERX_IDS.has(model.id)) {
+    const adapter = WHISPERX_IDS.has(model.id)
+      ? WHISPERX_ADAPTER
+      : TRANSFORMERS_ASR_ADAPTER;
+    const protocol = WHISPERX_IDS.has(model.id)
+      ? WHISPERX_PROTOCOL
+      : TRANSFORMERS_ASR_PROTOCOL;
+    try {
+      const receipt = JSON.parse(
+        readFileSync(
+          resolve(dirname(dirname(python)), "prepared.json"),
+          "utf-8",
+        ),
+      );
+      const requirementsHash = createHash("sha256")
+        .update(readFileSync(resolve(adapter, "requirements.txt")))
+        .digest("hex");
+      if (
+        receipt.adapter_version !== protocol.adapter_version ||
+        receipt.requirements_sha256 !== requirementsHash ||
+        receipt.core_root !== core ||
+        receipt.core_version !== JSON.parse(expectedCore).adapter_version
+      )
+        return failed(
+          "The owned ASR environment receipt does not match the selected core/profile.",
+        );
+    } catch {
+      return failed(
+        "Prepare the owned ASR environment through Model Hub; its receipt is unavailable.",
+      );
+    }
   }
-  const sidecar = resolve(PROJECT_ROOT, "scripts/speech_analysis_sidecar.py");
-  const started = performance.now();
   const result = spawnSync(
     python,
     [
-      sidecar,
+      "-m",
+      WHISPERX_IDS.has(model.id)
+        ? "vox_jot_whisperx.client"
+        : TRANSFORMERS_ASR_IDS.has(model.id)
+          ? "vox_jot_transformers_asr.client"
+          : MLX_ASR_MODEL_IDS.has(model.id)
+            ? "vox_jot_mlx.client"
+            : model.id === "higgs-audio-v3-stt"
+              ? "vox_jot_higgs.client"
+              : "vox_jot_gemma.client",
+      "--core",
+      core,
+      "--model",
+      source,
+      "--backend",
+      TRANSFORMERS_ASR_IDS.has(model.id) || WHISPERX_IDS.has(model.id)
+        ? model.id
+        : MLX_ASR_MODEL_IDS.has(model.id)
+          ? "mlx"
+          : model.id === "gemma4-e2b-audio-mlx"
+            ? "mlx-vlm"
+            : "transformers",
       "--audio",
-      sample16k,
-      "--asr-model",
-      model.id,
-      "--diarization-model",
-      "no_speaker_labels",
+      ...samples,
     ],
     {
-      cwd: PROJECT_ROOT,
-      env: {
-        ...process.env,
-        PYTORCH_ENABLE_MPS_FALLBACK: "1",
-        TOKENIZERS_PARALLELISM: "false",
-        VOX_JOT_SPEECH_ANALYSIS_MODEL_ROOT: MODEL_ROOT,
-        VOX_JOT_STT_MODEL_ROOT: STT_MODEL_ROOT,
-      },
+      cwd: resolve(PROJECT_ROOT, "src-tauri/resources/python"),
       encoding: "utf-8",
-      timeout: 20 * 60 * 1000,
+      timeout: 300_000 * (samples.length + 1),
+      maxBuffer: 10 * 1024 * 1024,
     },
   );
-  const elapsedMs = Math.round(performance.now() - started);
-
-  if (result.status !== 0) {
-    const detail = result.stderr.trim() || result.stdout.trim();
-    return {
-      model_id: model.id,
-      label: model.label,
-      status: "failed",
-      attempts: 1,
-      reason: detail || `sidecar exited with ${result.status}`,
-    };
-  }
-
-  let payload: SidecarPayload;
+  if (result.status !== 0)
+    return failed(
+      result.stderr.trim() ||
+        result.stdout.trim() ||
+        "Owned STT diagnostic failed.",
+    );
   try {
-    payload = parseSidecarPayload(result.stdout);
+    const payload = JSON.parse(result.stdout) as {
+      ok: boolean;
+      samples: {
+        ok: boolean;
+        text: string;
+        latency_ms: number;
+        device: string;
+      }[];
+    };
+    if (!payload.ok || payload.samples.length !== samples.length)
+      return failed("Owned STT diagnostic did not confirm every sample.");
+    return payload.samples.map((sample) => ({
+      model_id: model.id,
+      label: model.label,
+      status: sample.ok ? "tested" : "failed",
+      attempts: 1,
+      text: sample.text,
+      wer: wordErrorRate(REFERENCE, sample.text),
+      exact_match: normalizeText(REFERENCE) === normalizeText(sample.text),
+      latency_ms: Math.round(sample.latency_ms),
+      device: sample.device,
+    }));
   } catch (error) {
-    return {
-      model_id: model.id,
-      label: model.label,
-      status: "failed",
-      attempts: 1,
-      reason: error instanceof Error ? error.message : String(error),
-    };
+    return failed(error instanceof Error ? error.message : String(error));
   }
-  if (!payload.ok) {
-    return {
-      model_id: model.id,
-      label: model.label,
-      status: "failed",
-      attempts: 1,
-      reason: payload.error ?? "sidecar returned ok=false",
-    };
-  }
-
-  const text = payload.text ?? "";
-  return {
-    model_id: model.id,
-    label: model.label,
-    status: "tested",
-    attempts: 1,
-    text,
-    wer: wordErrorRate(REFERENCE, text),
-    exact_match: normalizeText(REFERENCE) === normalizeText(text),
-    latency_ms: elapsedMs,
-    real_time_factor: durationMs > 0 ? elapsedMs / durationMs : undefined,
-    speed_factor: elapsedMs > 0 ? durationMs / elapsedMs : undefined,
-    device: payload.device,
-  };
 }
 
 function evaluateModel(
   model: ModelSpec,
   samples: { samplePath: string; sample16k: string; durationMs: number }[],
-  attempts: number,
+  diagnosticCoreRoot?: string,
 ): ModelResult {
-  if (!model.sidecar) {
+  if (model.id === "current_dictation_engine") {
     return {
       model_id: model.id,
       label: model.label,
@@ -517,22 +630,30 @@ function evaluateModel(
     };
   }
 
-  let last: ModelResult | null = null;
+  const ownedResults = runOwnedPcmBatch(
+    model,
+    samples.map((sample) => sample.sample16k),
+    diagnosticCoreRoot,
+  );
   const sampleResults: SampleResult[] = [];
-  for (const sample of samples) {
-    let sampleResult: ModelResult | null = null;
-    for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      sampleResult = runSidecar(model, sample.sample16k, sample.durationMs);
-      sampleResult.attempts = attempt;
-      if (sampleResult.status === "tested") break;
+  for (const [index, sample] of samples.entries()) {
+    const sampleResult = ownedResults[index];
+    if (sampleResult?.latency_ms !== undefined) {
+      sampleResult.real_time_factor =
+        sample.durationMs > 0
+          ? sampleResult.latency_ms / sample.durationMs
+          : undefined;
+      sampleResult.speed_factor =
+        sampleResult.latency_ms > 0
+          ? sample.durationMs / sampleResult.latency_ms
+          : undefined;
     }
-    last = sampleResult;
     sampleResults.push({
       sample_id: basename(sample.samplePath),
       sample_path: sample.samplePath,
       sample_16k_path: sample.sample16k,
       status: sampleResult?.status === "tested" ? "tested" : "failed",
-      attempts: sampleResult?.attempts ?? attempts,
+      attempts: sampleResult?.attempts ?? 0,
       text: sampleResult?.text,
       wer: sampleResult?.wer,
       exact_match: sampleResult?.exact_match,
@@ -572,17 +693,15 @@ function evaluateModel(
       sample.real_time_factor !== undefined,
   );
   if (tested.length === 0) {
-    return (
-      last ?? {
-        model_id: model.id,
-        label: model.label,
-        status: "failed",
-        attempts,
-        reason: "no attempt ran",
-      }
-    );
+    return {
+      model_id: model.id,
+      label: model.label,
+      status: "failed",
+      attempts: 0,
+      reason: "The owned provider returned no successful samples.",
+      samples: sampleResults,
+    };
   }
-
   const latency = tested
     .map((sample) => sample.latency_ms)
     .sort((a, b) => a - b);
@@ -679,13 +798,14 @@ function main() {
     return { samplePath, sample16k, durationMs: sampleDurationMs(sample16k) };
   });
   const results = selectedModels(config).map((model) =>
-    evaluateModel(model, samples, config.attempts),
+    evaluateModel(model, samples, config.diagnosticCoreRoot),
   );
   const report = {
     generated_at: new Date().toISOString(),
     methodology_version: "2.0.0",
     evidence_tier: "diagnostic",
     ranking_eligible: false,
+    diagnostic_core_override: config.diagnosticCoreRoot ?? null,
     ranking_blocker:
       "The committed samples cover container formats but not the required long-form meeting, technical, and multilingual domains.",
     sample_paths: config.samplePaths,
@@ -713,6 +833,9 @@ function main() {
 
   console.log(markdown);
   console.log(`Summary written to ${outputRoot}`);
+  process.exitCode = results.some((result) => result.status !== "tested")
+    ? 1
+    : 0;
 }
 
 main();

@@ -1,3 +1,7 @@
+import { AudioPlaybackProvider } from "@/hooks/useAudioPlayback";
+import { usePostProcessPreview } from "@/hooks/usePostProcessPreview";
+import { unwrapCommandResult } from "@/lib/commandResult";
+import { PinnedTargetStatus } from "@/components/pinned-target/PinnedDelivery";
 import React, {
   lazy,
   useCallback,
@@ -7,7 +11,8 @@ import React, {
   useState,
   Suspense,
 } from "react";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
+import { AppToaster } from "@/components/ui/AppToaster";
 import { useTranslation } from "react-i18next";
 import { listen } from "@/lib/tauriEvents";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -85,6 +90,7 @@ import { handleHorizontalTabListKeyDown } from "@/lib/ui/tabKeyboard";
 import { getLanguageDirection, initializeRTL } from "@/lib/utils/rtl";
 import { SectionLoading } from "@/components/app-sections/shared";
 import { SpeechPlaybackStatus } from "@/components/SpeechPlaybackStatus";
+import { AppShutdownStatus } from "@/components/AppShutdownStatus";
 const MeetingsSection = lazy(
   () => import("@/components/meetings/MeetingsSection"),
 );
@@ -135,15 +141,6 @@ type NavigateEventPayload =
       view?: RootView | "story_studio";
       section?: string | null;
     };
-
-type PostProcessPreviewRequest = {
-  request_id: string;
-  source_text: string;
-  preview_text: string;
-  translated_text?: string | null;
-  destination_label?: string | null;
-  origin?: string | null;
-};
 
 type ViewSection = SidebarItem & {
   title: string;
@@ -419,7 +416,7 @@ const PrimaryModeSwitcher: React.FC<{
   );
 };
 
-function App() {
+function AppContent() {
   const { t, i18n } = useTranslation();
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(
     null,
@@ -443,10 +440,13 @@ function App() {
   useEffect(() => {
     activeSectionIdRef.current = activeSectionId;
   }, [activeSectionId]);
-  const [pendingPreview, setPendingPreview] =
-    useState<PostProcessPreviewRequest | null>(null);
-  const [previewDraft, setPreviewDraft] = useState("");
-  const [isResolvingPreview, setIsResolvingPreview] = useState(false);
+  const {
+    pendingPreview,
+    previewDraft,
+    isResolvingPreview,
+    setPreviewDraft,
+    resolvePreview,
+  } = usePostProcessPreview(toast.error);
   const [ttsPlaybackStatus, setTtsPlaybackStatus] =
     useState<TtsPlaybackStatusEvent | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -1014,53 +1014,6 @@ function App() {
     };
   }, [t]);
 
-  useEffect(() => {
-    const unlisten = listen<PostProcessPreviewRequest>(
-      "post-process-preview-request",
-      (event) => {
-        setIsResolvingPreview(false);
-        setPendingPreview(event.payload);
-        setPreviewDraft(event.payload.preview_text);
-      },
-    );
-
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, []);
-
-  const resolvePreview = useCallback(
-    async (accepted: boolean) => {
-      if (!pendingPreview || isResolvingPreview) {
-        return;
-      }
-
-      setIsResolvingPreview(true);
-      try {
-        const result = await commands.resolvePostProcessPreview(
-          pendingPreview.request_id,
-          accepted,
-          accepted ? previewDraft : null,
-        );
-        if (result.status !== "ok") {
-          toast.error(result.error);
-          return;
-        }
-        setPendingPreview(null);
-        setPreviewDraft("");
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : t("settings.postProcessing.preview.errors.generic"),
-        );
-      } finally {
-        setIsResolvingPreview(false);
-      }
-    },
-    [isResolvingPreview, pendingPreview, previewDraft, t],
-  );
-
   const handleModalKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
       handleDialogKeyDown(
@@ -1134,10 +1087,8 @@ function App() {
 
   const checkOnboardingStatus = async () => {
     try {
-      const settingsResult = await commands.getAppSettings();
-      const onboardingCompleted =
-        settingsResult.status === "ok" &&
-        settingsResult.data.onboarding_completed === true;
+      const settings = await unwrapCommandResult(commands.getAppSettings());
+      const onboardingCompleted = settings.onboarding_completed === true;
       const currentPlatform = platform();
 
       if (onboardingCompleted) {
@@ -1165,9 +1116,7 @@ function App() {
                 checkScreenRecordingPermission(),
               ]);
               const screenContextEnabled =
-                settingsResult.status === "ok"
-                  ? (settingsResult.data.screen_context_enabled ?? true)
-                  : true;
+                settings.screen_context_enabled ?? true;
               if (
                 !hasAccessibility ||
                 !hasMicrophone ||
@@ -1216,10 +1165,7 @@ function App() {
   };
 
   const handleOnboardingComplete = async () => {
-    const result = await commands.setOnboardingCompleted(true);
-    if (result.status !== "ok") {
-      console.error("Failed to persist onboarding completion:", result.error);
-    }
+    if (!(await updateSetting("onboarding_completed", true))) return;
     setOnboardingStep("done");
   };
 
@@ -1372,19 +1318,9 @@ function App() {
       dir={direction}
       className={`shell relative select-none cursor-default overflow-hidden font-body-token text-[var(--text)] transition-colors duration-200${sidebarCollapsed ? " shell--sidebar-collapsed" : ""}${macTitlebarOverlay ? " shell--macos-titlebar-overlay" : ""}${modelHubVisible ? " shell--dimmed" : ""}`}
     >
-      <Toaster
-        theme="system"
-        toastOptions={{
-          unstyled: true,
-          classNames: {
-            toast:
-              "flat-card rounded-xl px-4 py-3 flex items-center gap-3 text-sm",
-            title: "font-semibold",
-            description: "text-[var(--muted)]",
-          },
-        }}
-      />
+      <AppToaster />
 
+      <PinnedTargetStatus />
       {macTitlebarOverlay ? (
         <header
           className={`app-macos-titlebar-overlay${macosWindowFullscreen ? " app-macos-titlebar-overlay--fullscreen" : ""}`}
@@ -1728,4 +1664,11 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <AudioPlaybackProvider>
+      <AppShutdownStatus />
+      <AppContent />
+    </AudioPlaybackProvider>
+  );
+}

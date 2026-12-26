@@ -28,6 +28,7 @@ const model = (
   runnable: true,
   downloadable: true,
   source_label: "Test",
+  source_url: null,
   runtime: {
     id: "mlx",
     label: "MLX",

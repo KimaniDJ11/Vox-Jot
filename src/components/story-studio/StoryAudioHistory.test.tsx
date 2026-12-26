@@ -1,3 +1,5 @@
+import { AudioPlaybackProvider } from "@/hooks/useAudioPlayback";
+import { audioPlaybackFixture } from "@/test/audioPlaybackFixture";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,7 +72,11 @@ const render = async (node: React.ReactNode) => {
   root = createRoot(container);
 
   await act(async () => {
-    root?.render(node);
+    root?.render(
+      <AudioPlaybackProvider coordinator={audioPlaybackFixture().coordinator}>
+        {node}
+      </AudioPlaybackProvider>,
+    );
   });
 
   return container;

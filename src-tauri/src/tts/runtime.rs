@@ -1,11 +1,9 @@
-use crate::audio_playback;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::portable;
 use crate::settings::{TtsStyleControlValue, TtsVoiceTuningSettings, TTS_PROVIDER_QWEN3_NATIVE_ID};
 use crate::tts_profiles::ResolvedTtsVoiceProfile;
-use std::fs::{self, File};
-use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::AppHandle;
@@ -28,20 +26,20 @@ pub struct SherpaRuntimeDefinition {
 
 #[derive(Debug, Clone)]
 pub struct SherpaContext {
-    pub runtime_root: PathBuf,
-    pub pack_root: PathBuf,
+    pub(super) runtime: super::assets::Lease,
+    pub(super) model: super::assets::Lease,
     pub manifest: SherpaPackManifest,
 }
 
 #[derive(Debug, Clone)]
 pub struct ManagedSpeechRuntimeDefinition {
     pub platform_id: &'static str,
-    pub archive_name: &'static str,
+    pub archive_name: String,
 }
 
 pub struct Qwen3Context {
-    pub runtime_root: PathBuf,
-    pub model_root: PathBuf,
+    pub(super) runtime: super::assets::Lease,
+    pub(super) model: super::assets::Lease,
     pub clone_profile: Option<Qwen3CloneProfile>,
     pub language: String,
     pub supports_instruction_prompt: bool,
@@ -51,10 +49,8 @@ pub struct MlxAudioContext {
     pub provider_id: String,
     pub model_id: String,
     pub model_label: String,
-    pub python_path: PathBuf,
-    pub bridge_script_path: PathBuf,
-    pub model_store_dir: PathBuf,
-    pub model_source: String,
+    pub model: crate::mlx_tts_runtime::MlxTtsLease,
+    pub supports_exaggeration: bool,
     pub clone_profile: Option<MlxAudioCloneProfile>,
     pub language: String,
     pub supports_instruction_prompt: bool,
@@ -132,45 +128,20 @@ pub fn current_runtime_platform_id() -> &'static str {
 }
 
 pub fn managed_speech_runtime_definition() -> Option<ManagedSpeechRuntimeDefinition> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        return Some(ManagedSpeechRuntimeDefinition {
-            platform_id: "macos-aarch64",
-            archive_name: "speech-runtime-macos-aarch64.tar.gz",
-        });
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        return Some(ManagedSpeechRuntimeDefinition {
-            platform_id: "macos-x64",
-            archive_name: "speech-runtime-macos-x64.tar.gz",
-        });
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        return Some(ManagedSpeechRuntimeDefinition {
-            platform_id: "linux-x64",
-            archive_name: "speech-runtime-linux-x64.tar.gz",
-        });
-    }
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
-        return Some(ManagedSpeechRuntimeDefinition {
-            platform_id: "windows-x64",
-            archive_name: "speech-runtime-windows-x64.tar.gz",
-        });
-    }
-    #[allow(unreachable_code)]
-    None
-}
-
-pub fn managed_speech_runtime_entrypoint(runtime_root: &Path) -> Option<PathBuf> {
-    [
-        runtime_root.join("runtime").join("app.py"),
-        runtime_root.join("app.py"),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.exists())
+    let platform_id = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "macos-aarch64",
+        ("macos", "x86_64") => "macos-x64",
+        ("linux", "x86_64") => "linux-x64",
+        ("windows", "x86_64") => "windows-x64",
+        _ => return None,
+    };
+    Some(ManagedSpeechRuntimeDefinition {
+        platform_id,
+        archive_name: format!(
+            "speech-runtime-{}-{platform_id}.tar.gz",
+            crate::owned_speech_runtime::speech_protocol().adapter_version
+        ),
+    })
 }
 
 pub fn qwen3_runtime_definition() -> Option<(&'static str, &'static str, &'static str)> {
@@ -302,191 +273,6 @@ pub fn resolve_extracted_root(base_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn copy_directory_recursive(source_dir: &Path, destination_dir: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(destination_dir)?;
-
-    for entry in fs::read_dir(source_dir)? {
-        let entry = entry?;
-        let source_path = entry.path();
-        let destination_path = destination_dir.join(entry.file_name());
-
-        if entry.file_type()?.is_dir() {
-            copy_directory_recursive(&source_path, &destination_path)?;
-        } else {
-            if let Some(parent) = destination_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&source_path, &destination_path)?;
-        }
-    }
-
-    Ok(())
-}
-
-pub fn extract_archive(archive_path: &Path, install_dir: &Path) -> Result<(), String> {
-    if install_dir.exists() {
-        fs::remove_dir_all(install_dir)
-            .map_err(|err| format!("Failed to clear archive destination: {err}"))?;
-    }
-    fs::create_dir_all(install_dir)
-        .map_err(|err| format!("Failed to create archive destination: {err}"))?;
-
-    let file = File::open(archive_path)
-        .map_err(|err| format!("Failed to open archive {:?}: {err}", archive_path))?;
-    let archive_name = archive_path.to_string_lossy();
-
-    if archive_name.ends_with(".tar.gz") {
-        let decoder = flate2::read::GzDecoder::new(file);
-        let archive = tar::Archive::new(decoder);
-        extract_tar_archive(archive, install_dir)?;
-    } else if archive_name.ends_with(".tar.bz2") {
-        let decoder = bzip2::read::BzDecoder::new(file);
-        let archive = tar::Archive::new(decoder);
-        extract_tar_archive(archive, install_dir)?;
-    } else if archive_name.ends_with(".zip") {
-        let mut archive = zip::ZipArchive::new(file)
-            .map_err(|err| format!("Failed to read zip archive: {err}"))?;
-        extract_zip_archive(&mut archive, install_dir)?;
-    } else {
-        return Err(format!(
-            "Unsupported TTS archive format: {}",
-            archive_path.display()
-        ));
-    }
-
-    Ok(())
-}
-
-fn extract_tar_archive<R: io::Read>(
-    mut archive: tar::Archive<R>,
-    install_dir: &Path,
-) -> Result<(), String> {
-    for entry in archive
-        .entries()
-        .map_err(|err| format!("Failed to read TTS archive: {err}"))?
-    {
-        let mut entry = entry.map_err(|err| format!("Failed to read TTS archive entry: {err}"))?;
-        let entry_type = entry.header().entry_type();
-        if entry_type.is_symlink() || entry_type.is_hard_link() {
-            return Err("TTS archive contains unsupported links.".into());
-        }
-        let relative_path = sanitize_archive_path(
-            entry
-                .path()
-                .map_err(|err| format!("Failed to read TTS archive entry path: {err}"))?,
-        )?;
-        if relative_path.as_os_str().is_empty() {
-            continue;
-        }
-        let destination = install_dir.join(relative_path);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|err| format!("Failed to create TTS extraction directory: {err}"))?;
-        }
-        entry
-            .unpack(&destination)
-            .map_err(|err| format!("Failed to extract TTS archive entry: {err}"))?;
-    }
-    Ok(())
-}
-
-fn extract_zip_archive<R: io::Read + io::Seek>(
-    archive: &mut zip::ZipArchive<R>,
-    install_dir: &Path,
-) -> Result<(), String> {
-    for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|err| format!("Failed to read TTS zip entry: {err}"))?;
-        #[cfg(unix)]
-        if entry
-            .unix_mode()
-            .map(|mode| (mode & 0o170000) == 0o120000)
-            .unwrap_or(false)
-        {
-            return Err("TTS zip archive contains unsupported symlinks.".into());
-        }
-
-        let enclosed = entry
-            .enclosed_name()
-            .ok_or_else(|| format!("TTS zip archive contains unsafe path: {}", entry.name()))?;
-        let relative_path = sanitize_archive_path(std::borrow::Cow::Borrowed(&enclosed))?;
-        if relative_path.as_os_str().is_empty() {
-            continue;
-        }
-        let destination = install_dir.join(relative_path);
-        if entry.is_dir() {
-            fs::create_dir_all(&destination)
-                .map_err(|err| format!("Failed to create TTS zip directory: {err}"))?;
-            continue;
-        }
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|err| format!("Failed to create TTS zip directory: {err}"))?;
-        }
-        let mut output = File::create(&destination)
-            .map_err(|err| format!("Failed to create TTS zip output: {err}"))?;
-        io::copy(&mut entry, &mut output)
-            .map_err(|err| format!("Failed to extract TTS zip entry: {err}"))?;
-
-        #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&destination, fs::Permissions::from_mode(mode & 0o777))
-                .map_err(|err| format!("Failed to set TTS zip permissions: {err}"))?;
-        }
-    }
-    Ok(())
-}
-
-fn sanitize_archive_path(path: std::borrow::Cow<'_, Path>) -> Result<PathBuf, String> {
-    let mut sanitized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => sanitized.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "TTS archive contains unsafe path: {}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(sanitized)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::sanitize_archive_path;
-    use std::borrow::Cow;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn sanitize_archive_path_keeps_safe_relative_entries() {
-        let path = sanitize_archive_path(Cow::Borrowed(Path::new("./runtime/bin/tool")))
-            .expect("safe relative path should sanitize");
-
-        assert_eq!(path, PathBuf::from("runtime/bin/tool"));
-    }
-
-    #[test]
-    fn sanitize_archive_path_rejects_traversal_entries() {
-        let error = sanitize_archive_path(Cow::Borrowed(Path::new("../outside")))
-            .expect_err("parent traversal should be rejected");
-
-        assert!(error.contains("unsafe path"));
-    }
-
-    #[test]
-    fn sanitize_archive_path_rejects_absolute_entries() {
-        let error = sanitize_archive_path(Cow::Borrowed(Path::new("/tmp/outside")))
-            .expect_err("absolute archive paths should be rejected");
-
-        assert!(error.contains("unsafe path"));
-    }
-}
-
 /// Repair a WAV file whose RIFF header size doesn't match the actual file size.
 /// mlx-audio can produce files where the RIFF size field is short by a few bytes,
 /// causing symphonia/rodio to truncate or silently skip audio data.
@@ -525,63 +311,37 @@ pub fn tuning_number_override(tuning: &TtsVoiceTuningSettings, key: &str) -> Opt
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn tts_temp_file(app_handle: &AppHandle, extension: &str) -> Result<PathBuf, String> {
-    let base_dir = portable::app_data_dir(app_handle)
-        .map_err(|err| format!("Failed to resolve app data dir: {err}"))?;
-    let tts_dir = base_dir.join("tts-cache");
-    fs::create_dir_all(&tts_dir).map_err(|err| format!("Failed to create TTS cache dir: {err}"))?;
-    Ok(tts_dir.join(format!("{}.{}", Uuid::new_v4(), extension)))
+pub struct SystemSpeechContext {
+    pub(super) directory: PathBuf,
 }
 
-pub(crate) fn run_command_with_stop_flag(
-    mut command: Command,
-    stop_flag: &AtomicBool,
-    timeout: std::time::Duration,
-) -> Result<std::process::Output, String> {
-    if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
-    }
-
-    command.stdout(Stdio::piped());
-    command.stderr(Stdio::piped());
-
-    let mut child = command
-        .spawn()
-        .map_err(|err| format!("Failed to start speech process: {err}"))?;
-
-    let started_at = std::time::Instant::now();
-    loop {
-        if stop_flag.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Speech output was cancelled.".to_string());
+impl SystemSpeechContext {
+    pub fn for_app(app: &AppHandle) -> Result<Self, String> {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let directory = portable::app_data_dir(app)
+                .map_err(|error| format!("Failed to resolve app data dir: {error}"))?
+                .join("tts-cache");
+            Ok(Self { directory })
         }
-
-        if started_at.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!(
-                "Speech process timed out after {}s",
-                timeout.as_secs()
-            ));
-        }
-
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)),
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("Failed while waiting for speech process: {err}"));
-            }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = app;
+            Err("System TTS is not supported on this platform.".into())
         }
     }
 
-    child
-        .wait_with_output()
-        .map_err(|err| format!("Failed to read speech process output: {err}"))
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn temp_file(&self, extension: &str) -> Result<PathBuf, String> {
+        fs::create_dir_all(&self.directory)
+            .map_err(|error| format!("Failed to create TTS cache dir: {error}"))?;
+        Ok(self
+            .directory
+            .join(format!("{}.{}", Uuid::new_v4(), extension)))
+    }
 }
+
+use crate::owned_command::run_command_with_stop_flag;
 
 pub fn synthesize_sherpa_chunk(
     text: &str,
@@ -594,8 +354,8 @@ pub fn synthesize_sherpa_chunk(
     }
 
     let temp_file = std::env::temp_dir().join(format!("vox-jot-sherpa-{}.wav", Uuid::new_v4()));
-    let binary_path = sherpa_runtime_binary_path(&context.runtime_root);
-    let lib_dir = context.runtime_root.join("lib");
+    let binary_path = sherpa_runtime_binary_path(context.runtime.path());
+    let lib_dir = context.runtime.path().join("lib");
     let mut command = Command::new(&binary_path);
     command
         .arg(format!("--output-filename={}", temp_file.display()))
@@ -607,14 +367,16 @@ pub fn synthesize_sherpa_chunk(
                 .arg(format!(
                     "--vits-model={}",
                     context
-                        .pack_root
+                        .model
+                        .path()
                         .join(&context.manifest.model_file)
                         .display()
                 ))
                 .arg(format!(
                     "--vits-tokens={}",
                     context
-                        .pack_root
+                        .model
+                        .path()
                         .join(&context.manifest.tokens_file)
                         .display()
                 ))
@@ -626,13 +388,13 @@ pub fn synthesize_sherpa_chunk(
             if let Some(data_dir) = context.manifest.data_dir.as_deref() {
                 command.arg(format!(
                     "--vits-data-dir={}",
-                    context.pack_root.join(data_dir).display()
+                    context.model.path().join(data_dir).display()
                 ));
             }
             if let Some(lexicon_file) = context.manifest.lexicon_file.as_deref() {
                 command.arg(format!(
                     "--vits-lexicon={}",
-                    context.pack_root.join(lexicon_file).display()
+                    context.model.path().join(lexicon_file).display()
                 ));
             }
         }
@@ -643,7 +405,7 @@ pub fn synthesize_sherpa_chunk(
             .manifest
             .rule_fsts
             .iter()
-            .map(|file| context.pack_root.join(file).display().to_string())
+            .map(|file| context.model.path().join(file).display().to_string())
             .collect::<Vec<_>>()
             .join(",");
         command.arg(format!("--tts-rule-fsts={}", joined));
@@ -658,7 +420,7 @@ pub fn synthesize_sherpa_chunk(
         let existing_path = std::env::var_os("PATH").unwrap_or_default();
         let mut runtime_path = std::ffi::OsString::from(lib_dir.as_os_str());
         runtime_path.push(";");
-        runtime_path.push(context.runtime_root.join("bin"));
+        runtime_path.push(context.runtime.path().join("bin"));
         runtime_path.push(";");
         runtime_path.push(existing_path);
         command.env("PATH", runtime_path);
@@ -692,23 +454,6 @@ pub fn synthesize_sherpa_chunk(
     Ok(temp_file)
 }
 
-#[allow(dead_code)]
-pub fn speak_sherpa_chunk(
-    text: &str,
-    context: &SherpaContext,
-    rate: f32,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let temp_file = synthesize_sherpa_chunk(text, context, rate, stop_flag)?;
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&temp_file, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play Sherpa-ONNX speech audio: {err}"));
-    let _ = fs::remove_file(&temp_file);
-    play_result
-}
-
 pub fn synthesize_lfm_audio_gguf_chunk(
     text: &str,
     context: &crate::lfm_audio_gguf::LfmAudioGgufContext,
@@ -716,110 +461,29 @@ pub fn synthesize_lfm_audio_gguf_chunk(
     stop_flag: &AtomicBool,
 ) -> Result<PathBuf, String> {
     if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
+        return Err("Speech output was cancelled.".into());
     }
-
-    let temp_dir = std::env::temp_dir();
-    let file_uuid = Uuid::new_v4().to_string();
-    let temp_cwd = temp_dir.join(format!("lfm-audio-gguf-{}", file_uuid));
-    std::fs::create_dir_all(&temp_cwd)
-        .map_err(|err| format!("Failed to create temp LFM Audio dir: {err}"))?;
-    let out_wav = temp_cwd.join("output.wav");
-
+    let temp_cwd = tempfile::Builder::new()
+        .prefix("lfm-audio-gguf-")
+        .tempdir()
+        .map_err(|e| format!("Failed to create temp LFM Audio dir: {e}"))?;
+    let out_wav = temp_cwd.path().join("output.wav");
     let voice = crate::lfm_audio_gguf::LfmAudioVoice::from_voice_id(preferred_voice_id);
-    let synth_result = context.synthesize_with_voice(text, &out_wav, voice);
-    if let Err(err) = synth_result {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err(err);
-    }
-
+    context.synthesize_with_voice(text, &out_wav, voice, stop_flag)?;
     if stop_flag.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err("Speech output was cancelled.".to_string());
+        return Err("Speech output was cancelled.".into());
     }
-
     repair_wav_riff_header(&out_wav);
     let temp_file = std::env::temp_dir().join(format!("vox-jot-lfm-audio-{}.wav", Uuid::new_v4()));
-    std::fs::copy(&out_wav, &temp_file)
-        .map_err(|err| format!("Failed to preserve LFM Audio output: {err}"))?;
-    let _ = std::fs::remove_dir_all(&temp_cwd);
-    Ok(temp_file)
-}
-
-#[allow(dead_code)]
-pub fn speak_lfm_audio_gguf_chunk(
-    text: &str,
-    context: &crate::lfm_audio_gguf::LfmAudioGgufContext,
-    preferred_voice_id: Option<&str>,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let out_wav = synthesize_lfm_audio_gguf_chunk(text, context, preferred_voice_id, stop_flag)?;
-
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&out_wav, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play LFM Audio speech: {err}"));
-
-    let _ = std::fs::remove_file(&out_wav);
-    play_result
-}
-
-pub fn synthesize_vibevoice_chunk(
-    text: &str,
-    context: &crate::vibevoice::VibeVoiceContext,
-    preferred_voice_id: Option<&str>,
-    tuning: &TtsVoiceTuningSettings,
-    stop_flag: &AtomicBool,
-) -> Result<PathBuf, String> {
+    fs::copy(&out_wav, &temp_file).map_err(|err| {
+        let _ = fs::remove_file(&temp_file);
+        format!("Failed to preserve LFM Audio output: {err}")
+    })?;
     if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
+        let _ = fs::remove_file(&temp_file);
+        return Err("Speech output was cancelled.".into());
     }
-
-    let temp_dir = std::env::temp_dir();
-    let file_uuid = Uuid::new_v4().to_string();
-    let temp_cwd = temp_dir.join(format!("vibevoice-{}", file_uuid));
-    std::fs::create_dir_all(&temp_cwd)
-        .map_err(|err| format!("Failed to create temp VibeVoice dir: {err}"))?;
-    let out_wav = temp_cwd.join("output.wav");
-
-    let cfg_scale = tuning_number_override(tuning, "cfg_weight");
-    let synth_result = context.synthesize(text, &out_wav, preferred_voice_id, cfg_scale);
-    if let Err(err) = synth_result {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err(err);
-    }
-
-    if stop_flag.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err("Speech output was cancelled.".to_string());
-    }
-
-    let temp_file = std::env::temp_dir().join(format!("vox-jot-vibevoice-{}.wav", Uuid::new_v4()));
-    std::fs::copy(&out_wav, &temp_file)
-        .map_err(|err| format!("Failed to preserve VibeVoice output: {err}"))?;
-    let _ = std::fs::remove_dir_all(&temp_cwd);
     Ok(temp_file)
-}
-
-#[allow(dead_code)]
-pub fn speak_vibevoice_chunk(
-    text: &str,
-    context: &crate::vibevoice::VibeVoiceContext,
-    preferred_voice_id: Option<&str>,
-    tuning: &TtsVoiceTuningSettings,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let out_wav = synthesize_vibevoice_chunk(text, context, preferred_voice_id, tuning, stop_flag)?;
-
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&out_wav, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play VibeVoice speech: {err}"));
-
-    let _ = std::fs::remove_file(&out_wav);
-    play_result
 }
 
 pub fn synthesize_qwen3_chunk(
@@ -833,9 +497,9 @@ pub fn synthesize_qwen3_chunk(
     }
 
     let binary_path = if context.clone_profile.is_some() {
-        qwen3_voice_clone_binary_path(&context.runtime_root)
+        qwen3_voice_clone_binary_path(context.runtime.path())
     } else {
-        qwen3_runtime_binary_path(&context.runtime_root)
+        qwen3_runtime_binary_path(context.runtime.path())
     };
     if !binary_path.exists() {
         return Err(format!(
@@ -852,7 +516,7 @@ pub fn synthesize_qwen3_chunk(
 
     let mut command = Command::new(&binary_path);
     command.current_dir(&temp_cwd);
-    command.arg(&context.model_root);
+    command.arg(context.model.path());
     if let Some(profile) = context.clone_profile.as_ref() {
         command.arg(&profile.reference_audio_path);
         command.arg(text);
@@ -939,23 +603,6 @@ pub fn synthesize_qwen3_chunk(
     Ok(temp_file)
 }
 
-#[allow(dead_code)]
-pub fn speak_qwen3_chunk(
-    text: &str,
-    context: &Qwen3Context,
-    tuning: &TtsVoiceTuningSettings,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let output_path = synthesize_qwen3_chunk(text, context, tuning, stop_flag)?;
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&output_path, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play Qwen3 speech audio: {err}"));
-    let _ = std::fs::remove_file(&output_path);
-    play_result
-}
-
 pub fn synthesize_mlx_audio_chunk(
     text: &str,
     context: &MlxAudioContext,
@@ -964,240 +611,82 @@ pub fn synthesize_mlx_audio_chunk(
     tuning: &TtsVoiceTuningSettings,
     stop_flag: &AtomicBool,
 ) -> Result<PathBuf, String> {
-    if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
-    }
-
-    let mlx_target = format!(
-        "MLX speech provider '{}' model '{}' ({})",
-        context.provider_id, context.model_id, context.model_label
-    );
-
-    let temp_dir = std::env::temp_dir();
-    let file_uuid = Uuid::new_v4().to_string();
-    let temp_cwd = temp_dir.join(format!("mlx-audio-{}", file_uuid));
-    std::fs::create_dir_all(&temp_cwd)
-        .map_err(|err| format!("Failed to create temp MLX audio dir: {err}"))?;
-    let output_path =
-        std::env::temp_dir().join(format!("vox-jot-mlx-audio-{}.wav", Uuid::new_v4()));
-
-    let stdout_log_path = temp_cwd.join("stdout.log");
-    let stderr_log_path = temp_cwd.join("stderr.log");
-    let stdout_log = File::create(&stdout_log_path)
-        .map_err(|err| format!("Failed to create MLX audio stdout log: {err}"))?;
-    let stderr_log = File::create(&stderr_log_path)
-        .map_err(|err| format!("Failed to create MLX audio stderr log: {err}"))?;
-
-    let mut command = Command::new(&context.python_path);
-    command
-        .arg("-W")
-        .arg("ignore")
-        .arg(&context.bridge_script_path)
-        .arg("--model")
-        .arg(&context.model_source)
-        .arg("--text")
-        .arg(text)
-        .arg("--output")
-        .arg(&output_path)
-        .arg("--lang-code")
-        .arg(&context.language)
-        .arg("--speed")
-        .arg(tuning.tempo_rate.clamp(0.5, 2.0).to_string())
-        .arg("--temperature")
-        .arg(tuning.randomness.clamp(0.0, 2.0).to_string())
-        .arg("--repetition-penalty")
-        .arg(tuning.repetition_penalty.max(1.0).to_string())
-        .current_dir(&temp_cwd)
-        .env("PYTHONUNBUFFERED", "1")
-        .env(
-            "VOX_JOT_MLX_AUDIO_MODEL_STORE_DIR",
-            &context.model_store_dir,
-        )
-        .env(
-            "VOX_JOT_MLX_SNAC_24KHZ_DIR",
-            context.model_store_dir.join("snac_24khz"),
-        )
-        .stdout(Stdio::from(stdout_log))
-        .stderr(Stdio::from(stderr_log));
-
-    if let Some(top_p) = tuning_number_override(tuning, "top_p") {
-        command
-            .arg("--top-p")
-            .arg(top_p.clamp(0.0, 1.0).to_string());
-    }
-    if let Some(top_k) = tuning_number_override(tuning, "top_k") {
-        command
-            .arg("--top-k")
-            .arg(top_k.clamp(1.0, 500.0).round().to_string());
-    }
-    if let Some(min_p) = tuning_number_override(tuning, "min_p") {
-        command
-            .arg("--min-p")
-            .arg(min_p.clamp(0.0, 1.0).to_string());
-    }
-    if let Some(cfg_weight) = tuning_number_override(tuning, "cfg_weight") {
-        command
-            .arg("--cfg-weight")
-            .arg(cfg_weight.clamp(0.0, 5.0).to_string());
-    }
-    if let Some(exaggeration) = tuning_number_override(tuning, "exaggeration") {
-        command
-            .arg("--exaggeration")
-            .arg(exaggeration.clamp(0.0, 2.0).to_string());
-    }
-    if let Some(max_tokens) = tuning_number_override(tuning, "max_tokens") {
-        command
-            .arg("--max-tokens")
-            .arg(max_tokens.clamp(16.0, 4096.0).round().to_string());
-    }
-
-    if let Some(voice_id) = preferred_voice_id
+    let preferred = preferred_voice_id
         .map(str::trim)
-        .filter(|voice_id| !voice_id.is_empty())
+        .filter(|value| !value.is_empty())
         .or_else(|| {
             voice
                 .map(|voice| voice.id.as_str())
-                .filter(|voice_id| !voice_id.trim().is_empty())
+                .filter(|value| !value.is_empty())
+        });
+    let options = mlx_audio_generation_options(
+        text,
+        &context.language,
+        context.supports_instruction_prompt,
+        context.supports_exaggeration,
+        preferred,
+        tuning,
+        context.clone_profile.as_ref(),
+    );
+    context
+        .model
+        .synthesize(options, stop_flag)
+        .map_err(|error| {
+            format!(
+                "MLX speech provider '{}' model '{}' ({}): {error}",
+                context.provider_id, context.model_id, context.model_label
+            )
         })
-    {
-        command.arg("--voice").arg(voice_id);
-    }
+}
 
-    if let Some(instruct) = tuning
+/// The native request mapping is shared by synthesis and its generated contract
+/// fixture. Keep this pure: preparation and model ownership stay with the caller.
+pub(super) fn mlx_audio_generation_options(
+    text: &str,
+    language: &str,
+    supports_instruction_prompt: bool,
+    supports_exaggeration: bool,
+    preferred: Option<&str>,
+    tuning: &TtsVoiceTuningSettings,
+    clone_profile: Option<&MlxAudioCloneProfile>,
+) -> serde_json::Value {
+    let instruct = tuning
         .style_instructions
         .as_deref()
         .map(str::trim)
-        .filter(|value| !value.is_empty() && context.supports_instruction_prompt)
-    {
-        command.arg("--instruct").arg(instruct);
+        .filter(|value| !value.is_empty() && supports_instruction_prompt);
+    let mut options = serde_json::json!({"text":text,"voice":preferred,"lang_code":language,"speed":tuning.tempo_rate.clamp(0.5,2.0),"temperature":tuning.randomness.clamp(0.0,2.0),"repetition_penalty":tuning.repetition_penalty.max(1.0),"instruct":instruct});
+    if supports_exaggeration {
+        options["exaggeration"] = serde_json::json!(tuning.exaggeration.clamp(0.0, 2.0));
     }
-
-    if let Some(profile) = context.clone_profile.as_ref() {
-        command
-            .arg("--ref-audio")
-            .arg(&profile.reference_audio_path);
-        if let Some(transcript) = profile
+    for (key, min, max, integer) in [
+        ("top_p", 0.0, 1.0, false),
+        ("top_k", 1.0, 500.0, true),
+        ("min_p", 0.0, 1.0, false),
+        ("cfg_weight", 0.0, 5.0, false),
+        ("max_tokens", 16.0, 4096.0, true),
+    ] {
+        if let Some(value) = tuning_number_override(tuning, key) {
+            options[key] = if integer {
+                serde_json::json!(value.clamp(min, max).round() as u64)
+            } else {
+                serde_json::json!(value.clamp(min, max))
+            };
+        }
+    }
+    if let Some(profile) = clone_profile {
+        options["ref_audio"] = serde_json::json!(profile.reference_audio_path);
+        options["ref_text"] = serde_json::json!(profile
             .transcript
             .as_deref()
             .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            command.arg("--ref-text").arg(transcript);
-        }
+            .filter(|text| !text.is_empty()));
     }
-
-    let mut child = command
-        .spawn()
-        .map_err(|err| format!("Failed to run MLX speech generation: {err}"))?;
-    let started_at = std::time::Instant::now();
-    let timeout = std::time::Duration::from_secs(300);
-
-    let status = loop {
-        if stop_flag.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = std::fs::remove_dir_all(&temp_cwd);
-            let _ = std::fs::remove_file(&output_path);
-            return Err("Speech output was cancelled.".to_string());
-        }
-
-        if started_at.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            let stderr = fs::read_to_string(&stderr_log_path)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let stdout = fs::read_to_string(&stdout_log_path)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let _ = std::fs::remove_dir_all(&temp_cwd);
-            let _ = std::fs::remove_file(&output_path);
-            return Err(if !stderr.is_empty() {
-                format!("{mlx_target} timed out after 300 seconds: {stderr}")
-            } else if !stdout.is_empty() {
-                format!("{mlx_target} timed out after 300 seconds: {stdout}")
-            } else {
-                format!("{mlx_target} timed out after 300 seconds.")
-            });
-        }
-
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_dir_all(&temp_cwd);
-                let _ = std::fs::remove_file(&output_path);
-                return Err(format!("Failed to monitor MLX speech generation: {err}"));
-            }
-        }
-    };
-
-    if !status.success() {
-        let stderr = fs::read_to_string(&stderr_log_path)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let stdout = fs::read_to_string(&stdout_log_path)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err(if !stderr.is_empty() {
-            format!("{mlx_target} failed: {stderr}")
-        } else if !stdout.is_empty() {
-            format!("{mlx_target} failed: {stdout}")
-        } else {
-            format!("{mlx_target} failed without a detailed error.")
-        });
-    }
-
-    if !output_path.exists() {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err(format!(
-            "{mlx_target} completed without producing an audio file."
-        ));
-    }
-
-    // mlx-audio can produce WAV files with an incorrect RIFF size header.
-    // Fix it in place so rodio/symphonia decodes the full audio.
-    repair_wav_riff_header(&output_path);
-
-    if stop_flag.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        let _ = std::fs::remove_file(&output_path);
-        return Err("Speech output was cancelled.".to_string());
-    }
-
-    let _ = std::fs::remove_dir_all(&temp_cwd);
-    Ok(output_path)
-}
-
-#[allow(dead_code)]
-pub fn speak_mlx_audio_chunk(
-    text: &str,
-    context: &MlxAudioContext,
-    preferred_voice_id: Option<&str>,
-    voice: Option<&VoiceInfo>,
-    tuning: &TtsVoiceTuningSettings,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let output_path =
-        synthesize_mlx_audio_chunk(text, context, preferred_voice_id, voice, tuning, stop_flag)?;
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&output_path, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play MLX speech audio: {err}"));
-    let _ = std::fs::remove_file(&output_path);
-    play_result
+    options
 }
 
 pub fn synthesize_system_chunk(
-    app_handle: &AppHandle,
+    context: &SystemSpeechContext,
     text: &str,
     locale: Option<&str>,
     voice: Option<&VoiceInfo>,
@@ -1207,22 +696,29 @@ pub fn synthesize_system_chunk(
     #[cfg(target_os = "macos")]
     {
         let _ = locale;
-        synthesize_system_chunk_macos(app_handle, text, voice, rate, stop_flag)
+        synthesize_system_chunk_macos(context, text, voice, rate, stop_flag)
     }
     #[cfg(target_os = "windows")]
     {
-        synthesize_system_chunk_windows(app_handle, text, locale, voice, rate, stop_flag)
+        synthesize_system_chunk_windows(context, text, locale, voice, rate, stop_flag)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let _ = (app_handle, text, locale, voice, rate, stop_flag);
+        let _ = (
+            context.directory.as_path(),
+            text,
+            locale,
+            voice,
+            rate,
+            stop_flag,
+        );
         Err("System TTS is not supported on this platform.".to_string())
     }
 }
 
 #[cfg(target_os = "macos")]
 fn synthesize_system_chunk_macos(
-    app_handle: &AppHandle,
+    context: &SystemSpeechContext,
     text: &str,
     voice: Option<&VoiceInfo>,
     rate: f32,
@@ -1231,8 +727,10 @@ fn synthesize_system_chunk_macos(
     // `say` on this macOS stack will happily synthesize AIFF, while our playback
     // path is happiest with PCM WAV. Generate AIFF first, then normalize with
     // `afconvert` before playback.
-    let synthesized_file = tts_temp_file(app_handle, "aiff")?;
-    let playback_file = tts_temp_file(app_handle, "wav")?;
+    let synthesized_file = context.temp_file("aiff")?;
+    let playback_file = context.temp_file("wav")?;
+    let owned_files =
+        super::RenderedAudioFiles::from(vec![synthesized_file.clone(), playback_file.clone()]);
     let rate_wpm = (rate_to_words_per_minute(rate)).to_string();
     let mut command = Command::new("/usr/bin/say");
     if let Some(voice) = voice {
@@ -1312,19 +810,21 @@ fn synthesize_system_chunk_macos(
     }
 
     let _ = fs::remove_file(&synthesized_file);
+    drop(owned_files.into_paths());
     Ok(playback_file)
 }
 
 #[cfg(target_os = "windows")]
 fn synthesize_system_chunk_windows(
-    app_handle: &AppHandle,
+    context: &SystemSpeechContext,
     text: &str,
     locale: Option<&str>,
     voice: Option<&VoiceInfo>,
     rate: f32,
     stop_flag: &AtomicBool,
 ) -> Result<PathBuf, String> {
-    let temp_file = tts_temp_file(app_handle, "wav")?;
+    let temp_file = context.temp_file("wav")?;
+    let owned_files = super::RenderedAudioFiles::from(vec![temp_file.clone()]);
     let mut script = String::from(
         "Add-Type -AssemblyName System.Speech\n$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer\n",
     );
@@ -1360,24 +860,6 @@ fn synthesize_system_chunk_windows(
         return Err("Speech output was cancelled.".to_string());
     }
 
+    drop(owned_files.into_paths());
     Ok(temp_file)
-}
-
-#[allow(dead_code)]
-pub fn speak_system_chunk(
-    app_handle: &AppHandle,
-    text: &str,
-    locale: Option<&str>,
-    voice: Option<&VoiceInfo>,
-    rate: f32,
-    volume: f32,
-    output_device: Option<String>,
-    stop_flag: &AtomicBool,
-) -> Result<(), String> {
-    let temp_file = synthesize_system_chunk(app_handle, text, locale, voice, rate, stop_flag)?;
-    let play_result =
-        audio_playback::play_audio_file_with_stop(&temp_file, output_device, volume, stop_flag)
-            .map_err(|err| format!("Failed to play speech audio: {err}"));
-    let _ = fs::remove_file(&temp_file);
-    play_result
 }

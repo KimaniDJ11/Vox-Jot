@@ -10,9 +10,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import {
   createTtsVoicePreset,
+  materializeTtsCatalogVoice,
   deleteTtsVoicePreset,
-  listTtsVoicePresets,
-  prepareSidecarEngine,
   previewTtsVoicePreset,
 } from "@/lib/ttsVoicePresets";
 
@@ -34,16 +33,13 @@ const presetInput = {
 
 describe("ttsVoicePresets", () => {
   it("invokes TTS preset commands with the expected payloads", async () => {
-    invokeMock.mockResolvedValueOnce([{ id: "preset-1" }]);
     invokeMock.mockResolvedValueOnce({ id: "preset-2" });
 
-    await expect(listTtsVoicePresets()).resolves.toEqual([{ id: "preset-1" }]);
     await expect(createTtsVoicePreset(presetInput)).resolves.toEqual({
       id: "preset-2",
     });
 
-    expect(invokeMock).toHaveBeenNthCalledWith(1, "list_tts_voice_presets", {});
-    expect(invokeMock).toHaveBeenNthCalledWith(2, "create_tts_voice_preset", {
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "create_tts_voice_preset", {
       input: presetInput,
     });
   });
@@ -55,7 +51,7 @@ describe("ttsVoicePresets", () => {
     await expect(previewTtsVoicePreset("preset-1")).rejects.toThrow(
       "preset preview failed",
     );
-    await expect(prepareSidecarEngine("kokoro")).rejects.toThrow(
+    await expect(previewTtsVoicePreset("preset-1")).rejects.toThrow(
       "engine bootstrap failed",
     );
   });
@@ -66,5 +62,40 @@ describe("ttsVoicePresets", () => {
     await expect(deleteTtsVoicePreset("preset-1")).rejects.toThrow(
       JSON.stringify({ code: "E_DELETE", retryable: false }),
     );
+  });
+});
+
+it("materializes a catalog selection through the native owner without frontend tuning or activation", async () => {
+  const selection = {
+    provider_id: "system_builtin",
+    model_id: "system-default",
+    voice_id: "ava",
+    model_label_snapshot: "System Voices",
+    voice_label_snapshot: "Ava",
+    locale_snapshot: "en-US",
+  };
+  invokeMock.mockResolvedValueOnce({ id: "native-preset" });
+  await expect(materializeTtsCatalogVoice(selection)).resolves.toEqual({
+    id: "native-preset",
+  });
+  expect(invokeMock).toHaveBeenCalledWith("materialize_tts_catalog_voice", {
+    selection,
+  });
+});
+
+it("keeps failed materialization retryable with the same canonical selection", async () => {
+  const selection = {
+    provider_id: "system_builtin",
+    model_id: "system-default",
+    voice_id: null,
+  };
+  invokeMock
+    .mockRejectedValueOnce("Could not save that voice")
+    .mockResolvedValueOnce({ id: "reused-native-preset" });
+  await expect(materializeTtsCatalogVoice(selection)).rejects.toThrow(
+    "Could not save that voice",
+  );
+  await expect(materializeTtsCatalogVoice(selection)).resolves.toEqual({
+    id: "reused-native-preset",
   });
 });

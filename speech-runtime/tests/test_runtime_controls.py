@@ -1,7 +1,7 @@
 import unittest
 
-from runtime.config import ENGINE_SPECS
-from runtime.control_mapping import map_controls_for_engine, normalize_controls
+from vox_jot_speech.config import ENGINE_SPECS
+from vox_jot_speech.control_mapping import map_controls_for_engine, normalize_controls
 
 
 class RuntimeControlsTest(unittest.TestCase):

@@ -1,7 +1,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import type { ModelInfo } from "@/bindings";
+import type { ModelInfo, ModelReadinessState } from "@/bindings";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -29,7 +29,6 @@ const createModel = (overrides: Partial<ModelInfo> = {}): ModelInfo =>
     size_mb: 466,
     is_downloaded: false,
     is_downloading: false,
-    partial_size: 0,
     is_directory: false,
     engine_type: "Whisper",
     accuracy_score: 0.8,
@@ -53,6 +52,11 @@ async function render(node: React.ReactNode) {
 
   return {
     container,
+    async rerender(node: React.ReactNode) {
+      await act(async () => {
+        root?.render(node);
+      });
+    },
     async cleanup() {
       await act(async () => {
         root?.unmount();
@@ -63,6 +67,131 @@ async function render(node: React.ReactNode) {
 }
 
 describe("ModelCard", () => {
+  it("retains keyboard focus and prevents repeat selection while the model prepares", async () => {
+    const onSelect = vi.fn();
+    const model = createModel({ is_downloaded: true });
+    const view = await render(
+      <ModelCard model={model} status="active" onSelect={onSelect} />,
+    );
+    const button = view.container.querySelector(
+      'button[aria-label="Select Small"]',
+    ) as HTMLButtonElement;
+    button.focus();
+    await view.rerender(
+      <ModelCard model={model} status="switching" onSelect={onSelect} />,
+    );
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      button.click();
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+    await view.rerender(
+      <ModelCard model={model} status="active" onSelect={onSelect} />,
+    );
+    expect(document.activeElement).toBe(button);
+    await act(async () => {
+      button.click();
+    });
+    expect(onSelect).toHaveBeenCalledOnce();
+    await view.cleanup();
+  });
+  it.each([
+    ["missing", "Needs download"],
+    ["installed", "Downloaded"],
+    ["preparing", "Preparing"],
+    ["ready", "Ready"],
+    ["blocked", "Blocked"],
+    ["failed", "Error"],
+  ] as [ModelReadinessState, string][])(
+    "shows native %s independently of the selected setting",
+    async (state, label) => {
+      const onSelect = vi.fn();
+      const view = await render(
+        <ModelCard
+          model={createModel({ is_downloaded: true })}
+          status="active"
+          readiness={{
+            readiness_status: state,
+            readiness_issues: [],
+            active: false,
+          }}
+          onSelect={onSelect}
+        />,
+      );
+      expect(view.container.textContent).toContain(label);
+      expect(view.container.textContent).toContain("Selected");
+      expect(view.container.textContent).not.toContain("Active");
+      // Selecting/retrying remains available for installed or failed models.
+      const card = view.container.firstElementChild as HTMLElement;
+      await act(async () => {
+        card.click();
+      });
+      expect(onSelect).toHaveBeenCalledWith("small");
+      await view.cleanup();
+    },
+  );
+
+  it("shows resident activity even after another model was selected", async () => {
+    const view = await render(
+      <ModelCard
+        model={createModel({ is_downloaded: true })}
+        status="available"
+        readiness={{
+          readiness_status: "ready",
+          readiness_issues: [],
+          active: true,
+        }}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(view.container.textContent).toContain("Ready");
+    expect(view.container.textContent).toContain("Active");
+    await view.cleanup();
+  });
+
+  it("keeps preparation failure readable inline and the retry keyboard accessible", async () => {
+    const onSelect = vi.fn();
+    const view = await render(
+      <ModelCard
+        model={createModel({ is_downloaded: true })}
+        status="active"
+        readiness={{
+          readiness_status: "failed",
+          readiness_issues: ["Owned worker ended. Select the model to retry."],
+          active: false,
+        }}
+        onSelect={onSelect}
+      />,
+    );
+    const alert = view.container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Owned worker ended");
+    expect(alert?.className).toContain("text-[var(--text)]");
+    const select = view.container.querySelector(
+      'button[aria-label="Select Small"]',
+    ) as HTMLButtonElement;
+    select.focus();
+    expect(document.activeElement).toBe(select);
+    await act(async () => {
+      select.click();
+    });
+    expect(onSelect).toHaveBeenCalledWith("small");
+    await view.cleanup();
+  });
+
+  it("does not invent activity when onboarding has no native readiness", async () => {
+    const view = await render(
+      <ModelCard
+        model={createModel({ is_downloaded: true })}
+        status="active"
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(view.container.textContent).toContain("Selected");
+    expect(view.container.textContent).not.toContain("Active");
+    await view.cleanup();
+  });
+
   it("uses the explicit icon as the only download trigger", async () => {
     const onDownload = vi.fn();
     const onSelect = vi.fn();

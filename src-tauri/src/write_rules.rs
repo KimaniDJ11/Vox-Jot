@@ -179,8 +179,7 @@ pub fn apply_resolved_rule_to_settings(
 
     let effective = apply_overrides(base, &resolved.overrides);
     let mut next = base.clone();
-    next.selected_model = effective.selected_model.clone();
-    next.selected_stt_model_id = effective.selected_model;
+    next.selected_model = effective.selected_model;
     next.selected_language = effective.selected_language;
     next.translate_to_english = effective.translate_to_english;
     if effective.translate_to_english {

@@ -1,6 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
+import ttsInstallations from "@/lib/ttsInstallations.generated.json";
 import type { useTranslation } from "react-i18next";
-import type { VoiceInfo } from "@/bindings";
+import type { ArtifactProgress } from "@/bindings";
+import { canPrepareTtsModel } from "@/lib/modelPlatform";
 import type {
   CatalogModelDescriptor,
   ProviderDescriptor,
@@ -13,28 +14,46 @@ import type {
 import type { TtsVoiceProfileDescriptor } from "@/lib/ttsVoiceProfiles";
 
 export const HIDDEN_TTS_PROVIDER_IDS = new Set<string>();
-export const TTS_HF_VERIFIED_PROVIDER_ID = "local_sidecar_api";
+const ttsInstallationKeys: Record<
+  string,
+  Record<string, string>
+> = ttsInstallations.installations;
 
-export const huggingFaceRepoIdFromSourceUrl = (
-  sourceUrl?: string | null,
-): string | null => {
-  const prefix = "https://huggingface.co/";
-  if (!sourceUrl?.startsWith(prefix)) return null;
-  const repoId = sourceUrl.slice(prefix.length).split(/[?#]/)[0] ?? "";
-  const parts = repoId.replace(/\/$/, "").split("/").filter(Boolean);
-  if (parts.length < 2) return null;
-  return `${parts[0]}/${parts[1]}`;
-};
+/** Runtime API models still need distinct disposable view keys. Only the
+ * generated native manifest grants an app-managed installation identity. */
+export function ttsModelKey(
+  model: Pick<CatalogModelDescriptor, "provider_id" | "id">,
+): string {
+  const entries = Object.prototype.hasOwnProperty.call(
+    ttsInstallationKeys,
+    model.provider_id,
+  )
+    ? ttsInstallationKeys[model.provider_id]
+    : null;
+  return entries && Object.prototype.hasOwnProperty.call(entries, model.id)
+    ? entries[model.id]
+    : JSON.stringify([model.provider_id, model.id]);
+}
 
-export const verifiedTtsHuggingFaceRepoId = (
-  model: CatalogModelDescriptor,
-): string | null => {
-  if (model.provider_id !== TTS_HF_VERIFIED_PROVIDER_ID) return null;
-  return (
-    huggingFaceRepoIdFromSourceUrl(model.source_url) ??
-    (model.id.includes("/") ? model.id : null)
-  );
-};
+/** Local pending/error view state uses the same generated native event shape. */
+export function ttsInstallProgress(
+  modelId: string,
+  phase: string,
+  error: string | null = null,
+): ArtifactProgress {
+  return {
+    domain: "tts",
+    artifact_id: modelId,
+    phase,
+    error,
+    file: null,
+    file_index: null,
+    file_count: null,
+    downloaded_bytes: 0,
+    total_bytes: 0,
+    percentage: 0,
+  };
+}
 
 export const DEFAULT_TTS_PREVIEW_TEXT =
   "After the rain, Mina laughed softly, then whispered, 'Wait - did you hear that?' The room grew quiet, warm, and full of wonder.";
@@ -260,21 +279,11 @@ export function resolveVoiceModelSelection(
 }
 
 export function isDraftVoiceModelAvailable(model: CatalogModelDescriptor) {
-  return model.runnable && (!model.downloadable || model.installed);
+  return canPrepareTtsModel(model);
 }
 
 export function emptyVoiceInventoryLabel(_providerId: string) {
   return "No preset voices";
-}
-
-export async function getTtsVoicesForSelection(
-  providerId: string,
-  modelId: string | null,
-) {
-  return invoke<VoiceInfo[]>("get_tts_voices_for_selection", {
-    providerId,
-    modelId,
-  });
 }
 
 export function localeLabel(locale: string | null | undefined) {

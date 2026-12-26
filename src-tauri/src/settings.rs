@@ -12,7 +12,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_store::StoreExt;
-use uuid::Uuid;
+
+mod update;
+mod voice;
+pub(crate) use update::VALID_APP_THEMES;
+pub use update::{apply_updates, SettingUpdate};
+pub(crate) use voice::default_tts_preset;
+pub use voice::{TtsVoiceSelection, TtsVoiceSnapshot};
 
 pub const APPLE_INTELLIGENCE_PROVIDER_ID: &str = "apple_intelligence";
 pub const APPLE_INTELLIGENCE_DEFAULT_MODEL_ID: &str = "Apple Intelligence";
@@ -75,6 +81,99 @@ pub fn default_tts_model_store_dir(app: &AppHandle) -> PathBuf {
             .join("tts")
             .join("store")
     })
+}
+
+/// Resolve the one store shared by model installation/discovery and the owned
+/// Speech process. An explicit store is never rewritten as a legacy migration.
+/// The fallback is lazy: resolving a configured store performs no path lookup.
+pub(crate) fn resolve_tts_model_store_dir(
+    configured: Option<&str>,
+    default: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    configured
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default)
+}
+
+#[cfg(test)]
+mod tts_model_store_tests {
+    use super::resolve_tts_model_store_dir;
+    use std::path::PathBuf;
+
+    #[test]
+    fn explicit_stores_are_preserved_without_resolving_a_default() {
+        for path in [
+            "/Users/example/Apps/Models/TTS",
+            "/Volumes/AI Storage/Apps/Models/VoxJot/models/tts/store",
+            "relative/models",
+            r"C:\Models\TTS",
+            "/missing-but-configured-store",
+        ] {
+            let configured = format!("  {path}  ");
+            assert_eq!(
+                resolve_tts_model_store_dir(Some(&configured), || panic!("explicit store")),
+                PathBuf::from(path)
+            );
+        }
+    }
+
+    #[test]
+    fn absent_or_blank_stores_resolve_the_managed_default_once() {
+        for configured in [None, Some(""), Some("  \t\n")] {
+            let mut calls = 0;
+            let path = resolve_tts_model_store_dir(configured, || {
+                calls += 1;
+                PathBuf::from("app-support/models/tts/store")
+            });
+            assert_eq!(path, PathBuf::from("app-support/models/tts/store"));
+            assert_eq!(calls, 1);
+        }
+    }
+
+    #[test]
+    fn store_resolution_remains_in_memory_under_concurrent_directory_io() {
+        use std::hint::black_box;
+        use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
+        use std::time::Instant;
+
+        let sample = || {
+            let mut samples = Vec::with_capacity(10_000);
+            for _ in 0..10_000 {
+                let started = Instant::now();
+                black_box(resolve_tts_model_store_dir(
+                    black_box(Some("/missing-but-configured-store")),
+                    || panic!("explicit store must not evaluate app-data fallback"),
+                ));
+                samples.push(started.elapsed().as_nanos());
+            }
+            samples.sort_unstable();
+            samples
+        };
+        let idle = sample();
+        let running = Arc::new(AtomicBool::new(true));
+        let busy = running.clone();
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().to_path_buf();
+        let (ready_tx, ready) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            ready_tx.send(()).unwrap();
+            while busy.load(Ordering::Acquire) {
+                // Simulates background storage traffic. Resolution must not
+                // touch that filesystem or acquire the initializer's lock.
+                std::fs::create_dir_all(root.join("models/tts/store")).unwrap();
+            }
+        });
+        ready.recv().unwrap();
+        let concurrent = sample();
+        running.store(false, Ordering::Release);
+        worker.join().unwrap();
+        eprintln!(
+            "tts_store_resolution samples={} idle_p50_ns={} idle_p95_ns={} concurrent_directory_io_p50_ns={} concurrent_directory_io_p95_ns={}",
+            idle.len(), idle[idle.len()/2], idle[idle.len()*95/100], concurrent[concurrent.len()/2], concurrent[concurrent.len()*95/100]
+        );
+    }
 }
 
 pub fn default_speech_runtime_install_dir(app: &AppHandle, platform_id: &str) -> PathBuf {
@@ -431,16 +530,6 @@ pub enum SelectionTranslationDestinationMode {
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
-pub enum TtsEnginePreference {
-    #[default]
-    Auto,
-    System,
-    SherpaOnnx,
-    Sidecar,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
-#[serde(rename_all = "snake_case")]
 pub enum TtsAutoReadbackMode {
     #[default]
     Off,
@@ -492,6 +581,22 @@ pub struct TtsVoiceTuningSettings {
     pub style_instructions: Option<String>,
     #[serde(default)]
     pub advanced_overrides: HashMap<String, TtsStyleControlValue>,
+}
+
+impl Default for TtsVoiceTuningSettings {
+    fn default() -> Self {
+        Self {
+            tempo_rate: default_tts_rate(),
+            expressiveness: default_tts_expressiveness(),
+            exaggeration: default_tts_exaggeration(),
+            randomness: default_tts_randomness(),
+            guidance: default_tts_guidance(),
+            stability: default_tts_stability(),
+            repetition_penalty: default_tts_repetition_penalty(),
+            style_instructions: None,
+            advanced_overrides: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -572,7 +677,7 @@ impl<'de> Deserialize<'de> for TtsVoiceTuningSettings {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Type)]
 pub struct TtsVoicePreset {
     pub id: String,
     pub label: String,
@@ -646,10 +751,6 @@ pub struct AppSettings {
     pub enable_usage_analytics: bool,
     #[serde(default = "default_model")]
     pub selected_model: String,
-    #[serde(default)]
-    pub selected_stt_provider_id: String,
-    #[serde(default)]
-    pub selected_stt_model_id: String,
     #[serde(default = "default_always_on_microphone")]
     pub always_on_microphone: bool,
     #[serde(default)]
@@ -685,31 +786,20 @@ pub struct AppSettings {
     #[serde(default)]
     pub tts_enabled: bool,
     #[serde(default)]
-    pub tts_engine_preference: TtsEnginePreference,
-    #[serde(default)]
     pub tts_auto_readback_mode: TtsAutoReadbackMode,
     #[serde(default)]
     pub tts_auto_readback_scope: TtsAutoReadbackScope,
     #[serde(default)]
     pub tts_readback_text_mode: TtsReadbackTextMode,
     #[serde(default)]
-    pub tts_default_voice_id: Option<String>,
-    #[serde(default)]
-    pub selected_tts_provider_id: String,
-    #[serde(default)]
-    pub selected_tts_model_id: Option<String>,
-    #[serde(default)]
-    pub selected_tts_voice_id: Option<String>,
-    #[serde(default)]
-    pub selected_tts_profile_id: Option<String>,
-    #[serde(default)]
     pub selected_creative_audio_model_id: Option<String>,
     #[serde(default)]
-    pub tts_active_preset_id: Option<String>,
-    #[serde(default)]
     pub tts_voice_presets: Vec<TtsVoicePreset>,
-    #[serde(default = "default_tts_rate")]
-    pub tts_rate: f32,
+    #[serde(default)]
+    pub tts_voice_selection: TtsVoiceSelection,
+    /// Derived, checked lookup hint; never a persisted selection authority.
+    #[serde(skip)]
+    pub(crate) tts_voice_selection_index: Option<usize>,
     #[serde(default = "default_tts_volume")]
     pub tts_volume: f32,
     #[serde(default = "default_tts_stop_on_record")]
@@ -818,10 +908,6 @@ pub struct AppSettings {
     pub post_process_api_key_status: HashMap<String, bool>,
     #[serde(default = "default_post_process_models")]
     pub post_process_models: HashMap<String, String>,
-    #[serde(default = "default_selected_llm_provider_id")]
-    pub selected_llm_provider_id: String,
-    #[serde(default = "default_selected_llm_model_id")]
-    pub selected_llm_model_id: String,
     #[serde(default = "default_post_process_prompts")]
     pub post_process_prompts: Vec<LLMPrompt>,
     #[serde(default)]
@@ -834,6 +920,8 @@ pub struct AppSettings {
     pub audio_ducking_enabled: bool,
     #[serde(default)]
     pub append_trailing_space: bool,
+    #[serde(default)]
+    pub pinned_paste_enabled: bool,
     #[serde(default = "default_app_language")]
     pub app_language: String,
     #[serde(default = "default_global_language_sync_enabled")]
@@ -1102,44 +1190,6 @@ fn default_audio_enhancement_model() -> String {
 
 fn default_audio_enhancement_enabled() -> bool {
     true
-}
-
-fn default_selected_llm_provider_id() -> String {
-    default_post_process_provider_id()
-}
-
-fn default_selected_llm_model_id() -> String {
-    default_model_for_provider(&default_selected_llm_provider_id())
-}
-
-fn default_selected_tts_provider_id_from_legacy(preference: TtsEnginePreference) -> &'static str {
-    match preference {
-        TtsEnginePreference::System => TTS_PROVIDER_SYSTEM_BUILTIN_ID,
-        TtsEnginePreference::SherpaOnnx => TTS_PROVIDER_SHERPA_PACK_ID,
-        TtsEnginePreference::Sidecar => TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
-        TtsEnginePreference::Auto => {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            {
-                TTS_PROVIDER_SYSTEM_BUILTIN_ID
-            }
-            #[cfg(target_os = "linux")]
-            {
-                TTS_PROVIDER_SHERPA_PACK_ID
-            }
-            #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-            {
-                TTS_PROVIDER_LOCAL_SIDECAR_API_ID
-            }
-        }
-    }
-}
-
-fn default_selected_tts_model_id_for_provider(provider_id: &str) -> Option<String> {
-    match provider_id {
-        TTS_PROVIDER_SYSTEM_BUILTIN_ID => Some(TTS_MODEL_SYSTEM_DEFAULT_ID.to_string()),
-        TTS_PROVIDER_LOCAL_SIDECAR_API_ID => Some(TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID.to_string()),
-        _ => None,
-    }
 }
 
 fn default_overlay_position() -> OverlayPosition {
@@ -1672,11 +1722,6 @@ fn ensure_translation_defaults(settings: &mut AppSettings) -> bool {
 fn ensure_tts_defaults(settings: &mut AppSettings) -> bool {
     let mut changed = false;
 
-    if !(0.5..=2.0).contains(&settings.tts_rate) {
-        settings.tts_rate = default_tts_rate();
-        changed = true;
-    }
-
     if !(0.0..=1.0).contains(&settings.tts_volume) {
         settings.tts_volume = default_tts_volume();
         changed = true;
@@ -1691,143 +1736,7 @@ fn ensure_tts_defaults(settings: &mut AppSettings) -> bool {
         changed = true;
     }
 
-    if settings.tts_voice_presets.is_empty() {
-        let preset = build_tts_preset_from_legacy(settings, Some("tts-preset-default".to_string()));
-        settings.tts_voice_presets.push(preset);
-        changed = true;
-    }
-
-    for preset in &mut settings.tts_voice_presets {
-        let next_label = fallback_tts_preset_label(
-            &preset.provider_id,
-            &preset.model_id,
-            preset.voice_id.as_deref(),
-            preset.voice_profile_id.as_deref(),
-            preset.voice_label_snapshot.as_deref(),
-        );
-        if preset.label.trim().is_empty() {
-            preset.label = next_label;
-            changed = true;
-        }
-
-        let next_provider_id = if preset.provider_id.trim().is_empty() {
-            default_selected_tts_provider_id_from_legacy(settings.tts_engine_preference).to_string()
-        } else {
-            preset.provider_id.trim().to_string()
-        };
-        if preset.provider_id != next_provider_id {
-            preset.provider_id = next_provider_id;
-            changed = true;
-        }
-
-        let next_model_id = if preset.model_id.trim().is_empty() {
-            default_selected_tts_model_id_for_provider(&preset.provider_id)
-                .unwrap_or_else(|| preset.provider_id.clone())
-        } else {
-            preset.model_id.trim().to_string()
-        };
-        if preset.model_id != next_model_id {
-            preset.model_id = next_model_id;
-            changed = true;
-        }
-
-        let normalized_voice_id = normalize_optional_string(preset.voice_id.clone());
-        if preset.voice_id != normalized_voice_id {
-            preset.voice_id = normalized_voice_id;
-            changed = true;
-        }
-        let normalized_profile_id = normalize_optional_string(preset.voice_profile_id.clone());
-        if preset.voice_profile_id != normalized_profile_id {
-            preset.voice_profile_id = normalized_profile_id;
-            changed = true;
-        }
-        let normalized_voice_label = normalize_optional_string(preset.voice_label_snapshot.clone());
-        if preset.voice_label_snapshot != normalized_voice_label {
-            preset.voice_label_snapshot = normalized_voice_label;
-            changed = true;
-        }
-        let normalized_locale = normalize_optional_string(preset.locale_snapshot.clone());
-        if preset.locale_snapshot != normalized_locale {
-            preset.locale_snapshot = normalized_locale;
-            changed = true;
-        }
-
-        if sanitize_tts_voice_tuning_for_target(
-            &mut preset.tuning,
-            &preset.provider_id,
-            &preset.model_id,
-        ) {
-            changed = true;
-        }
-    }
-
-    if settings.set_active_tts_preset_id(settings.tts_active_preset_id.clone()) {
-        changed = true;
-    }
-
-    if settings.sync_legacy_tts_state_from_active_preset() {
-        changed = true;
-    }
-
-    changed
-}
-
-fn ensure_model_platform_defaults(settings: &mut AppSettings) -> bool {
-    let mut changed = false;
-
-    if settings.selected_stt_model_id != settings.selected_model {
-        settings.selected_stt_model_id = settings.selected_model.clone();
-        changed = true;
-    }
-
-    if settings.selected_llm_provider_id.trim().is_empty() {
-        settings.selected_llm_provider_id = settings.post_process_provider_id.clone();
-        changed = true;
-    }
-
-    let expected_llm_model = settings
-        .post_process_models
-        .get(&settings.post_process_provider_id)
-        .cloned()
-        .unwrap_or_else(|| default_model_for_provider(&settings.post_process_provider_id));
-    if settings.selected_llm_model_id.trim().is_empty()
-        || settings.selected_llm_provider_id != settings.post_process_provider_id
-    {
-        settings.selected_llm_provider_id = settings.post_process_provider_id.clone();
-        settings.selected_llm_model_id = expected_llm_model;
-        changed = true;
-    }
-
-    if settings.selected_tts_provider_id.trim().is_empty() {
-        settings.selected_tts_provider_id =
-            default_selected_tts_provider_id_from_legacy(settings.tts_engine_preference)
-                .to_string();
-        changed = true;
-    }
-
-    match settings.selected_tts_provider_id.as_str() {
-        TTS_PROVIDER_SYSTEM_BUILTIN_ID | TTS_PROVIDER_SHERPA_PACK_ID
-            if settings.selected_tts_voice_id != settings.tts_default_voice_id =>
-        {
-            settings.selected_tts_voice_id = settings.tts_default_voice_id.clone();
-            changed = true;
-        }
-        _ => {}
-    }
-
-    if settings.selected_tts_model_id.is_none() {
-        settings.selected_tts_model_id = match settings.selected_tts_provider_id.as_str() {
-            TTS_PROVIDER_SYSTEM_BUILTIN_ID | TTS_PROVIDER_SHERPA_PACK_ID => {
-                settings.selected_tts_voice_id.clone().or_else(|| {
-                    default_selected_tts_model_id_for_provider(&settings.selected_tts_provider_id)
-                })
-            }
-            _ => default_selected_tts_model_id_for_provider(&settings.selected_tts_provider_id),
-        };
-        changed = true;
-    }
-
-    changed
+    changed | settings.normalize_tts_voice_state()
 }
 
 /// Internal constants for correction behavior — no longer user-configurable.
@@ -2000,20 +1909,81 @@ pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 /// settings JSON and re-running the `ensure_*_defaults` passes per call is
 /// wasted work. Every write goes through `write_settings`, which refreshes
 /// this snapshot, so readers can serve a clone instead.
-static SETTINGS_CACHE: std::sync::RwLock<Option<AppSettings>> = std::sync::RwLock::new(None);
+#[derive(Clone, Serialize, Type)]
+pub struct SettingsSnapshot {
+    pub revision: u64,
+    pub settings: AppSettings,
+}
+
+impl SettingsSnapshot {
+    fn without_secrets(mut self) -> Self {
+        self.settings.http_api_token.clear();
+        self.settings.post_process_api_keys.clear();
+        self
+    }
+}
+
+static SETTINGS_CACHE: std::sync::RwLock<Option<SettingsSnapshot>> = std::sync::RwLock::new(None);
 
 fn cached_settings() -> Option<AppSettings> {
     SETTINGS_CACHE
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone()
+        .as_ref()
+        .map(|snapshot| snapshot.settings.clone())
 }
 
-fn store_settings_cache(settings: &AppSettings) {
+/// Cached projection for runtime-status observers. Never initialize the store,
+/// read credentials or wait behind a settings writer for a UI status refresh.
+pub(crate) fn with_cached_llm_settings<T>(
+    read: impl FnOnce(&AppSettings) -> T,
+) -> Result<T, String> {
+    let cache = match SETTINGS_CACHE.try_read() {
+        Ok(cache) => cache,
+        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err("Settings are updating. Retry model status.".into())
+        }
+    };
+    let settings = &cache
+        .as_ref()
+        .ok_or("Settings are not ready yet. Retry model status.")?
+        .settings;
+    Ok(read(settings))
+}
+
+fn store_settings_cache(settings: &AppSettings) -> u64 {
     let mut cache = SETTINGS_CACHE
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    *cache = Some(settings.clone());
+    let revision = cache.as_ref().map_or(1, |snapshot| snapshot.revision + 1);
+    *cache = Some(SettingsSnapshot {
+        revision,
+        settings: settings.clone(),
+    });
+    revision
+}
+
+/// A coherent snapshot for UI synchronization. Dictation keeps using the
+/// existing cached `get_settings` path without additional locks or work.
+pub fn get_settings_snapshot(app: &AppHandle) -> SettingsSnapshot {
+    if let Some(snapshot) = SETTINGS_CACHE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+    {
+        return snapshot.without_secrets();
+    }
+    let settings = get_settings_without_secrets(app);
+    SETTINGS_CACHE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+        .unwrap_or(SettingsSnapshot {
+            revision: 0,
+            settings,
+        })
+        .without_secrets()
 }
 
 /// Open the settings store, returning `None` instead of panicking.
@@ -2043,6 +2013,21 @@ pub fn get_default_settings() -> AppSettings {
     let default_shortcut = "alt+space";
 
     let mut bindings = HashMap::new();
+    for (id, name, key) in [
+        ("pin_field", "Pin text field", "option+command+p"),
+        ("clear_pin", "Clear pinned field", "option+command+u"),
+    ] {
+        bindings.insert(
+            id.into(),
+            ShortcutBinding {
+                id: id.into(),
+                name: name.into(),
+                description: "Choose or clear the destination for the next recording.".into(),
+                default_binding: key.into(),
+                current_binding: key.into(),
+            },
+        );
+    }
     bindings.insert(
         "transcribe".to_string(),
         ShortcutBinding {
@@ -2211,8 +2196,6 @@ pub fn get_default_settings() -> AppSettings {
         enable_crash_reporting: default_enable_crash_reporting(),
         enable_usage_analytics: default_enable_usage_analytics(),
         selected_model: "".to_string(),
-        selected_stt_provider_id: String::new(),
-        selected_stt_model_id: String::new(),
         always_on_microphone: false,
         selected_microphone: None,
         acoustic_profile: AcousticProfile::Normal,
@@ -2230,19 +2213,13 @@ pub fn get_default_settings() -> AppSettings {
         translation_destination_mode: TranslationDestinationMode::default(),
         selection_translation_destination_mode: SelectionTranslationDestinationMode::default(),
         tts_enabled: false,
-        tts_engine_preference: TtsEnginePreference::default(),
         tts_auto_readback_mode: TtsAutoReadbackMode::default(),
         tts_auto_readback_scope: TtsAutoReadbackScope::default(),
         tts_readback_text_mode: TtsReadbackTextMode::default(),
-        tts_default_voice_id: None,
-        selected_tts_provider_id: String::new(),
-        selected_tts_model_id: None,
-        selected_tts_voice_id: None,
-        selected_tts_profile_id: None,
         selected_creative_audio_model_id: None,
-        tts_active_preset_id: None,
         tts_voice_presets: Vec::new(),
-        tts_rate: default_tts_rate(),
+        tts_voice_selection: TtsVoiceSelection::default(),
+        tts_voice_selection_index: None,
         tts_volume: default_tts_volume(),
         tts_stop_on_record: default_tts_stop_on_record(),
         speech_runtime_path: None,
@@ -2294,8 +2271,6 @@ pub fn get_default_settings() -> AppSettings {
         post_process_api_keys: default_post_process_api_keys(),
         post_process_api_key_status: default_post_process_api_key_status(),
         post_process_models: default_post_process_models(),
-        selected_llm_provider_id: default_selected_llm_provider_id(),
-        selected_llm_model_id: default_selected_llm_model_id(),
         post_process_prompts: default_post_process_prompts(),
         post_process_selected_prompt_id: default_post_process_prompts()
             .first()
@@ -2304,6 +2279,7 @@ pub fn get_default_settings() -> AppSettings {
         mute_while_recording: false,
         audio_ducking_enabled: false,
         append_trailing_space: false,
+        pinned_paste_enabled: false,
         app_language: default_app_language(),
         global_language_sync_enabled: default_global_language_sync_enabled(),
         experimental_enabled: default_experimental_enabled(),
@@ -2366,214 +2342,6 @@ impl AppSettings {
     pub fn write_rules_enabled(&self) -> bool {
         self.write_rules_enabled_override
             .unwrap_or(self.app_aware_tone_enabled)
-    }
-
-    pub fn tts_preset(&self, preset_id: &str) -> Option<&TtsVoicePreset> {
-        self.tts_voice_presets
-            .iter()
-            .find(|preset| preset.id == preset_id)
-    }
-
-    pub fn tts_preset_mut(&mut self, preset_id: &str) -> Option<&mut TtsVoicePreset> {
-        self.tts_voice_presets
-            .iter_mut()
-            .find(|preset| preset.id == preset_id)
-    }
-
-    pub fn active_tts_preset(&self) -> Option<&TtsVoicePreset> {
-        self.tts_active_preset_id
-            .as_deref()
-            .and_then(|preset_id| self.tts_preset(preset_id))
-            .or_else(|| self.tts_voice_presets.first())
-    }
-
-    pub fn explicit_active_tts_preset(&self) -> Option<&TtsVoicePreset> {
-        self.tts_active_preset_id
-            .as_deref()
-            .and_then(|preset_id| self.tts_preset(preset_id))
-    }
-
-    pub fn active_tts_preset_mut(&mut self) -> Option<&mut TtsVoicePreset> {
-        let preset_id = self.tts_active_preset_id.clone().or_else(|| {
-            self.tts_voice_presets
-                .first()
-                .map(|preset| preset.id.clone())
-        })?;
-        self.tts_preset_mut(&preset_id)
-    }
-
-    pub fn set_active_tts_preset_id(&mut self, preset_id: Option<String>) -> bool {
-        let next_id = preset_id
-            .and_then(|value| self.tts_preset(&value).map(|preset| preset.id.clone()))
-            .or_else(|| {
-                self.tts_voice_presets
-                    .first()
-                    .map(|preset| preset.id.clone())
-            });
-        if self.tts_active_preset_id == next_id {
-            return false;
-        }
-        self.tts_active_preset_id = next_id;
-        true
-    }
-
-    pub fn upsert_tts_preset(&mut self, preset: TtsVoicePreset) -> bool {
-        if let Some(existing) = self.tts_preset_mut(&preset.id) {
-            *existing = preset;
-            true
-        } else {
-            self.tts_voice_presets.insert(0, preset);
-            true
-        }
-    }
-
-    pub fn delete_tts_preset(&mut self, preset_id: &str) -> bool {
-        let original_len = self.tts_voice_presets.len();
-        self.tts_voice_presets
-            .retain(|preset| preset.id != preset_id);
-        original_len != self.tts_voice_presets.len()
-    }
-
-    pub fn delete_tts_presets_for_profile(&mut self, profile_id: &str) -> usize {
-        let original_len = self.tts_voice_presets.len();
-        self.tts_voice_presets
-            .retain(|preset| preset.voice_profile_id.as_deref() != Some(profile_id));
-        let removed = original_len.saturating_sub(self.tts_voice_presets.len());
-        if removed > 0 || self.selected_tts_profile_id.as_deref() == Some(profile_id) {
-            if self.selected_tts_profile_id.as_deref() == Some(profile_id) {
-                self.selected_tts_profile_id = None;
-            }
-            self.reconcile_tts_selection_after_preset_prune();
-        }
-        removed
-    }
-
-    pub fn delete_tts_presets_for_model(&mut self, model_id: &str) -> usize {
-        let original_len = self.tts_voice_presets.len();
-        self.tts_voice_presets
-            .retain(|preset| preset.model_id != model_id);
-        let removed = original_len.saturating_sub(self.tts_voice_presets.len());
-        if removed > 0 || self.selected_tts_model_id.as_deref() == Some(model_id) {
-            if self.selected_tts_model_id.as_deref() == Some(model_id) {
-                self.selected_tts_model_id = None;
-            }
-            self.reconcile_tts_selection_after_preset_prune();
-        }
-        removed
-    }
-
-    pub fn delete_tts_presets_for_models<'a, I>(&mut self, model_ids: I) -> usize
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        let removed_models: std::collections::HashSet<&str> = model_ids.into_iter().collect();
-        let original_len = self.tts_voice_presets.len();
-        self.tts_voice_presets
-            .retain(|preset| !removed_models.contains(preset.model_id.as_str()));
-        let removed = original_len.saturating_sub(self.tts_voice_presets.len());
-        if removed > 0 {
-            if self
-                .selected_tts_model_id
-                .as_deref()
-                .is_some_and(|model_id| removed_models.contains(model_id))
-            {
-                self.selected_tts_model_id = None;
-            }
-            self.reconcile_tts_selection_after_preset_prune();
-        }
-        removed
-    }
-
-    pub fn delete_tts_presets_for_missing_profiles<'a, I>(&mut self, profile_ids: I) -> usize
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        let available_profiles: std::collections::HashSet<&str> = profile_ids.into_iter().collect();
-        let original_len = self.tts_voice_presets.len();
-        self.tts_voice_presets.retain(|preset| {
-            preset
-                .voice_profile_id
-                .as_deref()
-                .is_none_or(|profile_id| available_profiles.contains(profile_id))
-        });
-        let removed = original_len.saturating_sub(self.tts_voice_presets.len());
-        if removed > 0 {
-            if self
-                .selected_tts_profile_id
-                .as_deref()
-                .is_some_and(|profile_id| !available_profiles.contains(profile_id))
-            {
-                self.selected_tts_profile_id = None;
-            }
-            self.reconcile_tts_selection_after_preset_prune();
-        }
-        removed
-    }
-
-    fn reconcile_tts_selection_after_preset_prune(&mut self) -> bool {
-        let mut changed = false;
-        let current_active_exists = self
-            .tts_active_preset_id
-            .as_deref()
-            .is_some_and(|preset_id| self.tts_preset(preset_id).is_some());
-        if !current_active_exists {
-            changed |= self.set_active_tts_preset_id(None);
-        }
-
-        if self.tts_voice_presets.is_empty() {
-            if self.tts_active_preset_id.take().is_some() {
-                changed = true;
-            }
-            if self.selected_tts_profile_id.take().is_some() {
-                changed = true;
-            }
-            if self.selected_tts_voice_id.take().is_some() {
-                changed = true;
-            }
-            if self.tts_default_voice_id.take().is_some() {
-                changed = true;
-            }
-            return changed;
-        }
-
-        changed | self.sync_legacy_tts_state_from_active_preset()
-    }
-
-    pub fn sync_legacy_tts_state_from_active_preset(&mut self) -> bool {
-        let Some(preset) = self.active_tts_preset().cloned() else {
-            return false;
-        };
-
-        let mut changed = false;
-        if self.selected_tts_provider_id != preset.provider_id {
-            self.selected_tts_provider_id = preset.provider_id.clone();
-            changed = true;
-        }
-        let next_model_id = Some(preset.model_id.clone());
-        if self.selected_tts_model_id != next_model_id {
-            self.selected_tts_model_id = next_model_id;
-            changed = true;
-        }
-        if self.selected_tts_profile_id != preset.voice_profile_id {
-            self.selected_tts_profile_id = preset.voice_profile_id.clone();
-            changed = true;
-        }
-        if self.selected_tts_voice_id != preset.voice_id {
-            self.selected_tts_voice_id = preset.voice_id.clone();
-            changed = true;
-        }
-        if self.tts_default_voice_id != preset.voice_id {
-            self.tts_default_voice_id = preset.voice_id.clone();
-            changed = true;
-        }
-
-        let next_rate = preset.tuning.tempo_rate.clamp(0.5, 2.0);
-        if (self.tts_rate - next_rate).abs() > f32::EPSILON {
-            self.tts_rate = next_rate;
-            changed = true;
-        }
-
-        changed
     }
 
     pub fn translation_enabled(&self) -> bool {
@@ -2708,7 +2476,7 @@ impl AppSettings {
     }
 }
 
-fn normalize_optional_string(value: Option<String>) -> Option<String> {
+pub(crate) fn normalize_optional_string(value: Option<String>) -> Option<String> {
     value.and_then(|value| {
         let trimmed = value.trim();
         if trimmed.is_empty() {
@@ -2799,101 +2567,8 @@ pub(crate) fn sanitize_tts_voice_tuning_for_target(
     changed
 }
 
-pub(crate) fn build_tts_preset_from_legacy(
-    settings: &AppSettings,
-    preset_id: Option<String>,
-) -> TtsVoicePreset {
-    let provider_id = if settings.selected_tts_provider_id.trim().is_empty() {
-        default_selected_tts_provider_id_from_legacy(settings.tts_engine_preference).to_string()
-    } else {
-        settings.selected_tts_provider_id.clone()
-    };
-    let model_id = settings
-        .selected_tts_model_id
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| match provider_id.as_str() {
-            TTS_PROVIDER_SHERPA_PACK_ID => settings
-                .selected_tts_voice_id
-                .clone()
-                .or_else(|| settings.tts_default_voice_id.clone()),
-            _ => default_selected_tts_model_id_for_provider(&provider_id),
-        })
-        .unwrap_or_else(|| provider_id.clone());
-    let voice_id = normalize_optional_string(
-        settings
-            .selected_tts_voice_id
-            .clone()
-            .or_else(|| settings.tts_default_voice_id.clone())
-            .or_else(|| {
-                if provider_id == TTS_PROVIDER_SHERPA_PACK_ID {
-                    Some(model_id.clone())
-                } else {
-                    None
-                }
-            }),
-    );
-    let voice_profile_id = normalize_optional_string(settings.selected_tts_profile_id.clone());
-    let voice_label_snapshot = voice_profile_id
-        .clone()
-        .or_else(|| voice_id.clone())
-        .or_else(|| {
-            Some(fallback_tts_preset_label(
-                &provider_id,
-                &model_id,
-                None,
-                None,
-                None,
-            ))
-        });
-
-    TtsVoicePreset {
-        id: preset_id.unwrap_or_else(|| format!("tts-preset-{}", Uuid::new_v4())),
-        label: fallback_tts_preset_label(
-            &provider_id,
-            &model_id,
-            voice_id.as_deref(),
-            voice_profile_id.as_deref(),
-            voice_label_snapshot.as_deref(),
-        ),
-        provider_id,
-        model_id,
-        voice_id,
-        voice_profile_id,
-        voice_label_snapshot,
-        locale_snapshot: None,
-        tuning: TtsVoiceTuningSettings {
-            tempo_rate: settings.tts_rate.clamp(0.5, 2.0),
-            expressiveness: default_tts_expressiveness(),
-            exaggeration: default_tts_exaggeration(),
-            randomness: default_tts_randomness(),
-            guidance: default_tts_guidance(),
-            stability: default_tts_stability(),
-            repetition_penalty: default_tts_repetition_penalty(),
-            style_instructions: None,
-            advanced_overrides: HashMap::new(),
-        },
-    }
-}
-
 pub fn is_local_base_url(base_url: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
-        return false;
-    };
-    if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return false;
-    }
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    host == "localhost"
-        || host
-            .trim_matches(['[', ']'])
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
+    crate::http_transport::is_local_url(base_url)
 }
 
 pub fn post_process_provider_is_local(provider: &PostProcessProvider) -> bool {
@@ -3031,19 +2706,19 @@ pub fn load_or_create_app_settings(app: &AppHandle) -> AppSettings {
 
     let translation_changed = ensure_translation_defaults(&mut settings);
     let post_process_changed = ensure_post_process_defaults(&mut settings);
-    let model_platform_changed = ensure_model_platform_defaults(&mut settings);
     let tts_changed = ensure_tts_defaults(&mut settings);
     let http_api_changed = ensure_http_api_defaults(&mut settings);
     let screen_context_changed = ensure_screen_context_defaults(&mut settings);
+    let pin_changed = ensure_pin_defaults(&mut settings);
     let migrated_legacy_keys = migrate_legacy_post_process_api_keys(&mut settings);
     normalize_post_process_api_key_statuses(&mut settings);
 
     if translation_changed
         || tts_changed
         || post_process_changed
-        || model_platform_changed
         || http_api_changed
         || screen_context_changed
+        || pin_changed
         || migrated_legacy_keys
     {
         write_settings(app, settings.clone());
@@ -3059,12 +2734,19 @@ fn normalized_default_settings() -> AppSettings {
     let mut settings = get_default_settings();
     ensure_translation_defaults(&mut settings);
     ensure_post_process_defaults(&mut settings);
-    ensure_model_platform_defaults(&mut settings);
     ensure_tts_defaults(&mut settings);
     ensure_http_api_defaults(&mut settings);
     ensure_screen_context_defaults(&mut settings);
     normalize_post_process_api_key_statuses(&mut settings);
     settings
+}
+
+fn ensure_pin_defaults(settings: &mut AppSettings) -> bool {
+    if !crate::pinned_target::AVAILABLE && settings.pinned_paste_enabled {
+        settings.pinned_paste_enabled = false;
+        return true;
+    }
+    false
 }
 
 /// Read the current settings.
@@ -3096,19 +2778,19 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
 
     let translation_changed = ensure_translation_defaults(&mut settings);
     let post_process_changed = ensure_post_process_defaults(&mut settings);
-    let model_platform_changed = ensure_model_platform_defaults(&mut settings);
     let tts_changed = ensure_tts_defaults(&mut settings);
     let http_api_changed = ensure_http_api_defaults(&mut settings);
     let screen_context_changed = ensure_screen_context_defaults(&mut settings);
+    let pin_changed = ensure_pin_defaults(&mut settings);
     let migrated_legacy_keys = migrate_legacy_post_process_api_keys(&mut settings);
     normalize_post_process_api_key_statuses(&mut settings);
 
     if translation_changed
         || tts_changed
         || post_process_changed
-        || model_platform_changed
         || http_api_changed
         || screen_context_changed
+        || pin_changed
         || migrated_legacy_keys
     {
         write_settings(app, settings.clone());
@@ -3126,10 +2808,45 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
 pub fn get_settings_without_secrets(app: &AppHandle) -> AppSettings {
     let mut settings = get_settings(app);
     settings.http_api_token.clear();
+    settings.post_process_api_keys.clear();
     settings
 }
 
-pub fn write_settings(app: &AppHandle, settings: AppSettings) {
+/// Serializes every read-modify-write of the persisted settings so concurrent
+/// writers cannot overwrite each other's changes.
+static SETTINGS_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Change the current settings and persist the result.
+pub fn update<T>(app: &AppHandle, change: impl FnOnce(&mut AppSettings) -> T) -> T {
+    match try_update(app, |settings| {
+        Ok::<_, std::convert::Infallible>(change(settings))
+    }) {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+/// Change the current settings, persisting the result only when `change`
+/// succeeds. Unchanged settings are neither written nor broadcast.
+pub fn try_update<T, E>(
+    app: &AppHandle,
+    change: impl FnOnce(&mut AppSettings) -> Result<T, E>,
+) -> Result<T, E> {
+    let _guard = SETTINGS_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut settings = get_settings(app);
+    let before = serde_json::to_value(&settings).ok();
+    let value = change(&mut settings)?;
+    if before.is_none() || before != serde_json::to_value(&settings).ok() {
+        write_settings(app, settings);
+    }
+    Ok(value)
+}
+
+/// Persist and publish one snapshot. The existing unit event remains available
+/// to native listeners and public clients; webviews consume revisioned snapshots.
+fn write_settings(app: &AppHandle, settings: AppSettings) {
     let mut settings = settings;
     settings.post_process_api_keys.clear();
     settings.http_api_token.clear();
@@ -3137,31 +2854,22 @@ pub fn write_settings(app: &AppHandle, settings: AppSettings) {
 
     // Refresh the shared snapshot before persisting so concurrent readers
     // never observe the pre-write value once this call returns.
-    store_settings_cache(&settings);
+    let revision = store_settings_cache(&settings);
 
-    let Some(store) = open_settings_store(app) else {
-        error!("Settings change could not be persisted; keeping it in memory only");
-        let _ = app.emit("settings-changed", ());
-        return;
-    };
+    match open_settings_store(app) {
+        Some(store) => match serde_json::to_value(&settings) {
+            Ok(value) => store.set("settings", value),
+            Err(error) => error!("Settings could not be serialized for persistence: {error}"),
+        },
+        None => error!("Settings change could not be persisted; keeping it in memory only"),
+    }
 
-    store.set("settings", serde_json::to_value(&settings).unwrap());
-
-    // Notify all WebViews so each window's settings store stays in sync.
-    let _ = app.emit("settings-changed", ());
-}
-
-/// Persist whether the first-run onboarding wizard has been completed. The
-/// frontend calls this when the wizard finishes so subsequent launches skip
-/// straight to the app, while a fresh install (no stored flag) always shows
-/// onboarding regardless of which speech models happen to be available.
-#[tauri::command]
-#[specta::specta]
-pub fn set_onboarding_completed(app: AppHandle, completed: bool) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    settings.onboarding_completed = completed;
-    write_settings(&app, settings);
-    Ok(())
+    if let Err(error) = app.emit("settings-changed", ()) {
+        warn!("Failed to broadcast settings change: {error}");
+    }
+    if let Err(error) = app.emit("settings-snapshot", SettingsSnapshot { revision, settings }) {
+        warn!("Failed to broadcast settings snapshot: {error}");
+    }
 }
 
 pub fn get_bindings(app: &AppHandle) -> HashMap<String, ShortcutBinding> {
@@ -3190,6 +2898,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn public_snapshots_never_expose_cached_legacy_credentials() {
+        let mut settings = get_default_settings();
+        settings.http_api_token = "legacy-test-token".to_string();
+        settings
+            .post_process_api_keys
+            .insert("custom".to_string(), "legacy-test-key".to_string());
+        let snapshot = SettingsSnapshot {
+            revision: 42,
+            settings,
+        }
+        .without_secrets();
+        assert_eq!(snapshot.revision, 42);
+        assert!(snapshot.settings.http_api_token.is_empty());
+        assert!(snapshot.settings.post_process_api_keys.is_empty());
+        let payload = serde_json::to_value(snapshot).unwrap();
+        assert_eq!(payload["settings"]["http_api_token"], "");
+        assert!(payload["settings"].get("post_process_api_keys").is_none());
+    }
+
+    #[test]
     fn local_provider_urls_require_a_real_loopback_host() {
         for url in [
             "http://localhost:11434/v1",
@@ -3215,7 +2943,12 @@ mod tests {
 
     fn test_tts_tuning(settings: &AppSettings) -> TtsVoiceTuningSettings {
         TtsVoiceTuningSettings {
-            tempo_rate: settings.tts_rate.clamp(0.5, 2.0),
+            tempo_rate: settings
+                .tts_voice()
+                .unwrap()
+                .tuning
+                .tempo_rate
+                .clamp(0.5, 2.0),
             expressiveness: default_tts_expressiveness(),
             exaggeration: default_tts_exaggeration(),
             randomness: default_tts_randomness(),
@@ -3601,11 +3334,28 @@ mod tests {
     }
 
     #[test]
+    fn stt_settings_have_one_serialized_selection_authority() {
+        let mut wire = serde_json::to_value(get_default_settings()).unwrap();
+        wire["selected_model"] = serde_json::json!("small");
+        // Obsolete input fields have no authority and are never persisted again.
+        wire["selected_stt_model_id"] = serde_json::json!("base");
+        wire["selected_stt_provider_id"] = serde_json::json!("stt_hf_verified");
+        let settings: AppSettings = serde_json::from_value(wire).unwrap();
+        assert_eq!(settings.selected_model, "small");
+        let saved = serde_json::to_value(settings).unwrap();
+        assert!(saved.get("selected_stt_model_id").is_none());
+        assert!(saved.get("selected_stt_provider_id").is_none());
+    }
+
+    #[test]
     fn default_settings_include_tts_defaults_and_shortcuts() {
         let settings = get_default_settings();
 
         assert!(!settings.tts_enabled);
-        assert_eq!(settings.tts_engine_preference, TtsEnginePreference::Auto);
+        assert!(matches!(
+            settings.tts_voice_selection,
+            TtsVoiceSelection::Configured { .. }
+        ));
         assert_eq!(settings.tts_auto_readback_mode, TtsAutoReadbackMode::Off);
         assert_eq!(
             settings.tts_auto_readback_scope,
@@ -3615,26 +3365,56 @@ mod tests {
             settings.tts_readback_text_mode,
             TtsReadbackTextMode::FinalOutput
         );
-        assert_eq!(settings.tts_rate, default_tts_rate());
+        assert_eq!(
+            settings.tts_voice().unwrap().tuning.tempo_rate,
+            default_tts_rate()
+        );
         assert_eq!(settings.tts_volume, default_tts_volume());
         assert!(settings.tts_stop_on_record);
-        assert_eq!(settings.selected_stt_model_id, "");
-        assert_eq!(settings.selected_stt_provider_id, "");
-        assert_eq!(settings.selected_tts_provider_id, "");
-        assert!(settings.selected_tts_model_id.is_none());
-        assert!(settings.selected_tts_voice_id.is_none());
+        assert!(!settings.tts_provider_id().is_empty());
+        assert_eq!(
+            settings.tts_model_id(),
+            settings
+                .tts_voice()
+                .map(|v| v.model_id.as_str())
+                .filter(|id| !id.is_empty())
+        );
+        assert!(settings.tts_voice_id().is_none());
         assert!(settings.selected_creative_audio_model_id.is_none());
         assert_eq!(
-            settings.selected_llm_provider_id,
-            default_selected_llm_provider_id()
+            settings.post_process_provider_id,
+            default_post_process_provider_id()
         );
         assert_eq!(
-            settings.selected_llm_model_id,
-            default_selected_llm_model_id()
+            settings
+                .post_process_models
+                .get(&settings.post_process_provider_id),
+            Some(&default_model_for_provider(
+                &settings.post_process_provider_id
+            ))
         );
         assert!(settings.bindings.contains_key("speak_selection"));
         assert!(settings.bindings.contains_key("speak_last_output"));
         assert!(settings.bindings.contains_key("stop_speaking"));
+    }
+
+    #[test]
+    fn obsolete_llm_selection_fields_cannot_override_or_duplicate_execution_settings() {
+        let mut value = serde_json::to_value(get_default_settings()).unwrap();
+        value["post_process_provider_id"] = serde_json::json!(VOX_JOT_LOCAL_PROVIDER_ID);
+        value["post_process_models"][VOX_JOT_LOCAL_PROVIDER_ID] =
+            serde_json::json!("canonical-model");
+        value["selected_llm_provider_id"] = serde_json::json!("obsolete-provider");
+        value["selected_llm_model_id"] = serde_json::json!("obsolete-model");
+        let restored: AppSettings = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.post_process_provider_id, VOX_JOT_LOCAL_PROVIDER_ID);
+        assert_eq!(
+            restored.post_process_models[VOX_JOT_LOCAL_PROVIDER_ID],
+            "canonical-model"
+        );
+        let wire = serde_json::to_value(restored).unwrap();
+        assert!(wire.get("selected_llm_provider_id").is_none());
+        assert!(wire.get("selected_llm_model_id").is_none());
     }
 
     #[test]
@@ -3669,7 +3449,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_active_tts_preset_does_not_fall_back_to_first_preset() {
+    fn active_tts_preset_requires_an_explicit_default() {
         let mut settings = get_default_settings();
         let default_tuning = test_tts_tuning(&settings);
         settings.tts_voice_presets = vec![
@@ -3697,24 +3477,80 @@ mod tests {
             },
         ];
 
+        assert!(settings.active_tts_preset().is_none());
+        assert!(settings.active_tts_preset_mut().is_none());
+
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+            preset_id: "preset-2".to_string(),
+        };
+
         assert_eq!(
             settings
                 .active_tts_preset()
-                .expect("fallback preset should exist")
-                .id,
-            "preset-1"
-        );
-        assert!(settings.explicit_active_tts_preset().is_none());
-
-        settings.tts_active_preset_id = Some("preset-2".to_string());
-
-        assert_eq!(
-            settings
-                .explicit_active_tts_preset()
                 .expect("explicit preset should resolve")
                 .id,
             "preset-2"
         );
+    }
+
+    #[test]
+    fn normalization_preserves_an_unselected_library_and_its_configured_default() {
+        let mut settings = get_default_settings();
+        settings.tts_voice_mut().unwrap().provider_id = TTS_PROVIDER_SYSTEM_BUILTIN_ID.into();
+        settings.tts_voice_mut().unwrap().model_id = TTS_MODEL_SYSTEM_DEFAULT_ID.into();
+        settings.tts_voice_presets = vec![test_tts_preset("reader-only", "kokoro-82m", None)];
+        let before = serde_json::to_value(&settings).unwrap();
+        ensure_tts_defaults(&mut settings);
+        assert!(settings.active_tts_preset().is_none());
+        assert_eq!(settings.tts_provider_id(), TTS_PROVIDER_SYSTEM_BUILTIN_ID);
+        assert_eq!(settings.active_tts_preset_id(), None);
+        let mut restored: AppSettings =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        ensure_tts_defaults(&mut restored);
+        assert!(restored.active_tts_preset().is_none());
+        assert_eq!(restored.tts_model_id(), Some(TTS_MODEL_SYSTEM_DEFAULT_ID));
+        assert_eq!(
+            before["tts_voice_presets"][0]["id"],
+            restored.tts_voice_presets[0].id
+        );
+    }
+
+    #[test]
+    fn a_fresh_empty_library_selects_only_the_configured_default_it_creates() {
+        let mut settings = get_default_settings();
+        settings.tts_voice_mut().unwrap().provider_id = TTS_PROVIDER_SYSTEM_BUILTIN_ID.into();
+        settings.tts_voice_mut().unwrap().model_id = TTS_MODEL_SYSTEM_DEFAULT_ID.into();
+        ensure_tts_defaults(&mut settings);
+        let active = settings.active_tts_preset().unwrap();
+        assert_eq!(active.id, "tts-preset-default");
+        assert_eq!(active.provider_id, TTS_PROVIDER_SYSTEM_BUILTIN_ID);
+        assert_eq!(active.model_id, TTS_MODEL_SYSTEM_DEFAULT_ID);
+    }
+
+    #[test]
+    fn pruning_unselected_profiles_does_not_activate_a_remaining_saved_voice() {
+        let mut settings = get_default_settings();
+        settings.tts_voice_mut().unwrap().provider_id = TTS_PROVIDER_SYSTEM_BUILTIN_ID.into();
+        settings.tts_voice_presets = vec![
+            test_tts_preset("orphan", "qwen3-tts-0.6b", Some("gone")),
+            test_tts_preset("reader-only", "kokoro-82m", None),
+        ];
+        assert_eq!(
+            settings.delete_tts_presets_for_missing_profiles(["other"]),
+            1
+        );
+        assert!(settings.active_tts_preset().is_none());
+        assert_eq!(settings.tts_provider_id(), TTS_PROVIDER_SYSTEM_BUILTIN_ID);
+    }
+
+    #[test]
+    fn configured_fallback_voice_has_a_stable_cache_identity_without_uuid_work() {
+        let settings = get_default_settings();
+        let first = default_tts_preset(&settings, None);
+        let second = default_tts_preset(&settings, None);
+        assert_eq!(first.id, "tts-preset-configured-default");
+        assert_eq!(first.id, second.id);
+        assert_eq!(first.tuning, second.tuning);
     }
 
     #[test]
@@ -3724,9 +3560,11 @@ mod tests {
             test_tts_preset("profile-backed", "qwen3-tts-0.6b", Some("deleted-profile")),
             test_tts_preset("fallback", "kokoro-82m", None),
         ];
-        settings.tts_active_preset_id = Some("profile-backed".to_string());
-        settings.selected_tts_profile_id = Some("deleted-profile".to_string());
-        settings.selected_tts_model_id = Some("qwen3-tts-0.6b".to_string());
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+            preset_id: "profile-backed".to_string(),
+        };
+        settings.tts_voice_mut().unwrap().voice_profile_id = Some("deleted-profile".to_string());
+        settings.tts_voice_mut().unwrap().model_id = "qwen3-tts-0.6b".to_string();
 
         assert_eq!(
             settings.delete_tts_presets_for_profile("deleted-profile"),
@@ -3734,12 +3572,35 @@ mod tests {
         );
 
         assert!(settings.tts_preset("profile-backed").is_none());
-        assert_eq!(settings.tts_active_preset_id.as_deref(), Some("fallback"));
+        assert_eq!(settings.active_tts_preset_id(), Some("fallback"));
+        assert_eq!(settings.tts_model_id(), Some("kokoro-82m"));
+        assert!(settings.tts_profile_id().is_none());
+    }
+
+    #[test]
+    fn removing_one_tts_provider_preserves_another_providers_same_named_model_and_preset() {
+        let mut settings = get_default_settings();
+        let mut managed = test_tts_preset("managed", "chatterbox", Some("managed-profile"));
+        managed.provider_id = TTS_PROVIDER_CHATTERBOX_ID.into();
+        let mut mlx = test_tts_preset("mlx", "chatterbox", Some("mlx-profile"));
+        mlx.provider_id = TTS_PROVIDER_MLX_CHATTERBOX_ID.into();
+        settings.tts_voice_presets = vec![managed, mlx];
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+            preset_id: "mlx".into(),
+        };
+        settings.tts_voice_mut().unwrap().provider_id = TTS_PROVIDER_MLX_CHATTERBOX_ID.into();
+        settings.tts_voice_mut().unwrap().model_id = "chatterbox".into();
+        settings.tts_voice_mut().unwrap().voice_profile_id = Some("mlx-profile".into());
         assert_eq!(
-            settings.selected_tts_model_id.as_deref(),
-            Some("kokoro-82m")
+            settings.delete_tts_presets_for_model(TTS_PROVIDER_CHATTERBOX_ID, "chatterbox"),
+            1
         );
-        assert!(settings.selected_tts_profile_id.is_none());
+        assert!(settings.tts_preset("managed").is_none());
+        assert!(settings.tts_preset("mlx").is_some());
+        assert_eq!(settings.active_tts_preset_id(), Some("mlx"));
+        assert_eq!(settings.tts_provider_id(), TTS_PROVIDER_MLX_CHATTERBOX_ID);
+        assert_eq!(settings.tts_model_id(), Some("chatterbox"));
+        assert_eq!(settings.tts_profile_id(), Some("mlx-profile"));
     }
 
     #[test]
@@ -3749,19 +3610,21 @@ mod tests {
             test_tts_preset("deleted-model", "qwen3-tts-0.6b", Some("profile-1")),
             test_tts_preset("kept-model", "kokoro-82m", None),
         ];
-        settings.tts_active_preset_id = Some("deleted-model".to_string());
-        settings.selected_tts_model_id = Some("qwen3-tts-0.6b".to_string());
-        settings.selected_tts_profile_id = Some("profile-1".to_string());
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+            preset_id: "deleted-model".to_string(),
+        };
+        settings.tts_voice_mut().unwrap().model_id = "qwen3-tts-0.6b".to_string();
+        settings.tts_voice_mut().unwrap().voice_profile_id = Some("profile-1".to_string());
 
-        assert_eq!(settings.delete_tts_presets_for_model("qwen3-tts-0.6b"), 1);
+        assert_eq!(
+            settings.delete_tts_presets_for_model(TTS_PROVIDER_MLX_QWEN3TTS_ID, "qwen3-tts-0.6b"),
+            1
+        );
 
         assert!(settings.tts_preset("deleted-model").is_none());
-        assert_eq!(settings.tts_active_preset_id.as_deref(), Some("kept-model"));
-        assert_eq!(
-            settings.selected_tts_model_id.as_deref(),
-            Some("kokoro-82m")
-        );
-        assert!(settings.selected_tts_profile_id.is_none());
+        assert_eq!(settings.active_tts_preset_id(), Some("kept-model"));
+        assert_eq!(settings.tts_model_id(), Some("kokoro-82m"));
+        assert!(settings.tts_profile_id().is_none());
     }
 
     #[test]
@@ -3771,8 +3634,10 @@ mod tests {
             test_tts_preset("retired-model", "qwen3-tts-1.7b-base", None),
             test_tts_preset("current-model", "qwen3-tts-1.7b-base-8bit", None),
         ];
-        settings.tts_active_preset_id = Some("retired-model".to_string());
-        settings.selected_tts_model_id = Some("qwen3-tts-1.7b-base".to_string());
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+            preset_id: "retired-model".to_string(),
+        };
+        settings.tts_voice_mut().unwrap().model_id = "qwen3-tts-1.7b-base".to_string();
 
         assert_eq!(
             settings.delete_tts_presets_for_models(["qwen3-tts-1.7b-base"].into_iter()),
@@ -3781,14 +3646,8 @@ mod tests {
 
         assert!(settings.tts_preset("retired-model").is_none());
         assert!(settings.tts_preset("current-model").is_some());
-        assert_eq!(
-            settings.tts_active_preset_id.as_deref(),
-            Some("current-model")
-        );
-        assert_eq!(
-            settings.selected_tts_model_id.as_deref(),
-            Some("qwen3-tts-1.7b-base-8bit")
-        );
+        assert_eq!(settings.active_tts_preset_id(), Some("current-model"));
+        assert_eq!(settings.tts_model_id(), Some("qwen3-tts-1.7b-base-8bit"));
     }
 
     #[test]
@@ -3799,8 +3658,10 @@ mod tests {
             test_tts_preset("existing-profile", "qwen3-tts-0.6b", Some("existing")),
             test_tts_preset("plain", "kokoro-82m", None),
         ];
-        settings.tts_active_preset_id = Some("missing-profile".to_string());
-        settings.selected_tts_profile_id = Some("missing".to_string());
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+            preset_id: "missing-profile".to_string(),
+        };
+        settings.tts_voice_mut().unwrap().voice_profile_id = Some("missing".to_string());
 
         assert_eq!(
             settings.delete_tts_presets_for_missing_profiles(["existing"].into_iter()),
@@ -3810,10 +3671,7 @@ mod tests {
         assert!(settings.tts_preset("missing-profile").is_none());
         assert!(settings.tts_preset("existing-profile").is_some());
         assert!(settings.tts_preset("plain").is_some());
-        assert_ne!(
-            settings.tts_active_preset_id.as_deref(),
-            Some("missing-profile")
-        );
+        assert_ne!(settings.active_tts_preset_id(), Some("missing-profile"));
     }
 
     #[test]

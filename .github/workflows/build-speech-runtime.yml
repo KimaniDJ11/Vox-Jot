@@ -5,7 +5,11 @@ on:
   push:
     paths:
       - "speech-runtime/**"
+      - "src-tauri/resources/python/vox_jot_speech/**"
       - "scripts/build-speech-runtime.sh"
+      - "scripts/build-speech-runtime.py"
+      - "scripts/verify-speech-runtime-artifacts.py"
+      - "scripts/collect-python-runtime-notices.py"
       - ".github/workflows/build-speech-runtime.yml"
 
 permissions:
@@ -17,20 +21,16 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            platform: macos
-            arch_override: x86_64
-            asset: speech-runtime-macos-x64.tar.gz
+            target: macos-aarch64
+          - os: macos-latest
+            target: macos-x64
           - os: ubuntu-latest
-            platform: linux
-            arch_override: ""
-            asset: speech-runtime-linux-x64.tar.gz
+            target: linux-x64
           - os: windows-latest
-            platform: windows
-            arch_override: ""
-            asset: speech-runtime-windows-x64.tar.gz
+            target: windows-x64
 
     runs-on: ${{ matrix.os }}
-    name: Build ${{ matrix.asset }}
+    name: Build ${{ matrix.target }}
 
     steps:
       - uses: actions/checkout@v4
@@ -40,13 +40,29 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check bundled Speech adapter
+        shell: bash
+        run: |
+          python -m pip install -r speech-runtime/requirements.txt httpx==0.28.1
+          python - <<'PY_TESTS'
+          import os, subprocess, sys, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory(prefix="vox-jot-adapter-tests-") as directory:
+              root = Path(directory)
+              env = {**os.environ, "PYTHONPATH": "src-tauri/resources/python", "PYTHONDONTWRITEBYTECODE": "1",
+                     "SPEECH_MODEL_STORE": str(root / "models"),
+                     "SPEECH_RUNTIME_STATE_DIR": str(root / "state"),
+                     "SPEECH_VOICE_PROFILES_DIR": str(root / "profiles")}
+              result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "speech-runtime/tests", "-v"], env=env)
+          raise SystemExit(result.returncode)
+          PY_TESTS
+
       - name: Build speech runtime (Unix)
         if: runner.os != 'Windows'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SPEECH_RUNTIME_PYTHON: python3.11
-          SPEECH_RUNTIME_ARCH: ${{ matrix.arch_override }}
-        run: bash scripts/build-speech-runtime.sh
+        run: bash scripts/build-speech-runtime.sh --target '${{ matrix.target }}'
 
       - name: Build speech runtime (Windows)
         if: runner.os == 'Windows'
@@ -54,23 +70,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SPEECH_RUNTIME_PYTHON: python
-          SPEECH_RUNTIME_ARCH: ${{ matrix.arch_override }}
-        run: bash scripts/build-speech-runtime.sh
+        run: bash scripts/build-speech-runtime.sh --target '${{ matrix.target }}'
 
       - name: Verify runtime archive
         shell: bash
         run: |
-          test -s "dist/${{ matrix.asset }}"
-          archive_listing="$RUNNER_TEMP/${{ matrix.asset }}.files.txt"
-          tar -tzf "dist/${{ matrix.asset }}" > "$archive_listing"
-          grep -q 'THIRD_PARTY_NOTICES.txt' "$archive_listing"
-          if grep -Eq '(^|/)(\._|__MACOSX)' "$archive_listing"; then
-            echo "macOS metadata found in runtime archive" >&2
-            exit 1
-          fi
+          python scripts/verify-speech-runtime-artifacts.py dist
 
       - name: Distribution reminder
         shell: bash
         run: |
-          echo "Validated ${{ matrix.asset }}."
+          echo "Validated ${{ matrix.target }}."
           echo "Publish approved runtime artifacts with scripts/upload-speech-runtime-asset.sh; GitHub Releases are not a production distribution target."

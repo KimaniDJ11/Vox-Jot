@@ -1,4 +1,11 @@
-import React, { useCallback, useState } from "react";
+import { copyTextOutput } from "../../../lib/textOutput";
+import React, {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Check,
@@ -14,6 +21,11 @@ import {
 
 import { Button } from "@/components/ui/Button";
 import { commands } from "@/bindings";
+import type { ReaderWorkIntent } from "@/bindings";
+import type {
+  ReaderDocumentSession,
+  ReaderRequestScope,
+} from "./ReaderDocumentSession";
 
 type TransformTask = "summarize" | "cleanup" | "notes" | "action_items";
 
@@ -29,13 +41,23 @@ const TRANSFORM_TASKS: Array<{
 ];
 
 export type ReaderTransformToolsProps = {
+  session: ReaderDocumentSession;
+  scope: ReaderRequestScope | null;
+  audioScope: ReaderRequestScope | null;
   documentText: string;
-  onListen: (text: string) => void;
+  onListen: (
+    text: string,
+    work: ReaderWorkIntent,
+    document: string,
+  ) => Promise<void>;
   /** Drop the inline border/heading when rendered inside a popup dialog. */
   embedded?: boolean;
 };
 
 export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
+  session,
+  scope,
+  audioScope,
   documentText,
   onListen,
   embedded = false,
@@ -48,21 +70,53 @@ export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
   } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const requestPrefix = `transform:${useId()}:`;
+  const copyTimerRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    setRunningTask(null);
+    setResult(null);
+    setError("");
+    setCopied(false);
+    return () => {
+      session.invalidateRequests(requestPrefix);
+      if (copyTimerRef.current !== null)
+        window.clearTimeout(copyTimerRef.current);
+    };
+  }, [session, documentText, requestPrefix]);
 
   const hasText = documentText.trim().length > 0;
 
   const runTask = useCallback(
     async (task: TransformTask) => {
       if (!hasText || runningTask) return;
+      const request = session.nativeRequest(
+        scope,
+        "transform",
+        `${requestPrefix}run`,
+      );
+      if (!request) return;
+      session.invalidateRequests(`${requestPrefix}listen`);
+      session.invalidateRequests(`${requestPrefix}copy`);
+      if (copyTimerRef.current !== null)
+        window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+      setCopied(false);
       setRunningTask(task);
       setError("");
       try {
-        const result = await commands.readerTransformText(documentText, task);
+        const result = await commands.readerTransformText(
+          request.work,
+          request.document,
+          documentText,
+          task,
+        );
+        if (!request.isCurrent()) return;
         if (result.status === "error") {
           throw new Error(result.error);
         }
         setResult({ task, text: result.data.trim() });
       } catch (err) {
+        if (!request.isCurrent()) return;
         setError(
           err instanceof Error
             ? err.message
@@ -73,26 +127,55 @@ export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
                 }),
         );
       } finally {
-        setRunningTask(null);
+        if (request.isCurrent()) setRunningTask(null);
+        request.finish();
       }
     },
-    [documentText, hasText, runningTask, t],
+    [documentText, hasText, runningTask, session, scope, requestPrefix, t],
   );
+
+  const listen = useCallback(async () => {
+    if (!result) return;
+    const request = session.nativeRequest(
+      audioScope,
+      "listen",
+      `${requestPrefix}listen`,
+    );
+    if (!request) return;
+    setError("");
+    try {
+      await onListen(result.text, request.work, request.document);
+    } catch (error) {
+      if (request.isCurrent())
+        setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      request.finish();
+    }
+  }, [result, session, audioScope, requestPrefix, onListen]);
 
   const copyResult = useCallback(async () => {
     if (!result) return;
+    const request = session.request(scope, `${requestPrefix}copy`);
+    if (!request) return;
     try {
-      await navigator.clipboard.writeText(result.text);
+      await copyTextOutput(result.text);
+      if (!request.isCurrent()) return;
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (copyTimerRef.current !== null)
+        window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        if (request.isCurrent()) setCopied(false);
+        copyTimerRef.current = null;
+      }, 1600);
     } catch {
+      if (!request.isCurrent()) return;
       setError(
         t("dictate.reader.transform.copyFailed", {
           defaultValue: "Failed to copy the result.",
         }),
       );
     }
-  }, [result, t]);
+  }, [result, session, scope, requestPrefix, t]);
 
   const taskLabel = (task: TransformTask): string => {
     const entry = TRANSFORM_TASKS.find((item) => item.id === task);
@@ -121,7 +204,7 @@ export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
             type="button"
             size="sm"
             variant="secondary"
-            disabled={!hasText || runningTask !== null}
+            disabled={!hasText || !scope?.isCurrent() || runningTask !== null}
             onClick={() => void runTask(id)}
             className="gap-1.5 text-xs"
           >
@@ -157,7 +240,7 @@ export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
                 type="button"
                 size="sm"
                 variant="secondary"
-                onClick={() => onListen(result.text)}
+                onClick={() => void listen()}
                 className="gap-1.5 text-xs"
               >
                 <Volume2 size={13} aria-hidden="true" />
@@ -187,7 +270,14 @@ export const ReaderTransformTools: React.FC<ReaderTransformToolsProps> = ({
                 type="button"
                 size="sm"
                 variant="secondary"
-                onClick={() => setResult(null)}
+                onClick={() => {
+                  session.invalidateRequests(requestPrefix);
+                  if (copyTimerRef.current !== null)
+                    window.clearTimeout(copyTimerRef.current);
+                  copyTimerRef.current = null;
+                  setCopied(false);
+                  setResult(null);
+                }}
                 className="gap-1.5 text-xs"
                 aria-label={t("dictate.reader.transform.clear", {
                   defaultValue: "Clear result",

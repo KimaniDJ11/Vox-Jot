@@ -18,7 +18,7 @@ export function resolveHistoryDisplayTitle(entry: HistoryEntry): string {
   }
 
   const candidates = [
-    entry.pasted_text,
+    entry.output_text,
     entry.post_processed_text,
     entry.transcription_text,
   ];
@@ -69,7 +69,7 @@ export function isSnippetRedundant(title: string, snippet: string): boolean {
 /** Return the complete user-visible transcript text, without display truncation. */
 export function resolveHistoryTranscriptText(entry: HistoryEntry): string {
   return (
-    entry.pasted_text?.trim() ||
+    entry.output_text?.trim() ||
     entry.post_processed_text?.trim() ||
     entry.transcription_text.trim() ||
     ""

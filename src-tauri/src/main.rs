@@ -5,6 +5,10 @@ use clap::Parser;
 use vox_jot_app_lib::{cli_client, CliArgs};
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if let Some(code) = vox_jot_app_lib::run_private_clipboard_helper_if_requested() {
+        std::process::exit(code);
+    }
     let cli_args = CliArgs::parse();
 
     // If a subcommand was passed, act as a CLI HTTP client against the

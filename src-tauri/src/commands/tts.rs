@@ -1,12 +1,14 @@
-use crate::managers::transcription::TranscriptionManager;
+use crate::background::run_background;
+use crate::commands::reader::{DocumentUse, ReaderDocumentHandle, ReaderRepositories};
 use crate::settings::{
-    build_tts_preset_from_legacy, get_settings, sanitize_tts_voice_tuning_for_target,
-    write_settings, AppSettings, TtsStyleControlValue, TtsVoicePreset, TtsVoicePresetInput,
-    TtsVoiceTuningSettings,
+    default_tts_preset, get_settings, normalize_optional_string, AppSettings, TtsStyleControlValue,
+    TtsVoicePreset, TtsVoicePresetInput, TtsVoiceTuningSettings,
 };
-use crate::tts::{default_preview_request, SpeakRequest, TtsManager, TtsPackInfo, VoiceInfo};
 use crate::tts::{
-    run_tts_async_on_dedicated_stack, speak_on_dedicated_thread, TTS_COMMAND_STACK_BYTES,
+    default_preview_request, RenderedAudioFiles, SpeakRequest, TtsManager, TtsPackInfo, VoiceInfo,
+};
+use crate::tts::{
+    preset_from_input, speak_request, PreparedCatalogVoice, TtsCatalogVoiceSelection,
 };
 use crate::tts_profiles::{
     clear_collected_data, create_voice_profile, delete_voice_profile, get_profile_progress,
@@ -23,11 +25,9 @@ use specta::Type;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::thread;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 // Reader synthesis/export input caps so a hostile or runaway request can't
@@ -38,19 +38,7 @@ const READER_MAX_TOTAL_CHARS: usize = 12_000_000;
 const READER_MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
 const READER_EXPORT_SAMPLE_RATE: u32 = 24_000;
 const READER_EXPORT_UNIT_GAP_SECONDS: f32 = 0.12;
-const READER_AUDIO_CACHE_DIR: &str = "audio-cache";
-const READER_AUDIO_CACHE_VERSION: &str = "reader-audio-cache-v1";
-
-fn normalize_optional_string(value: Option<String>) -> Option<String> {
-    value.and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    })
-}
+const READER_AUDIO_CACHE_VERSION: &str = "reader-audio-cache-v2";
 
 fn normalize_reader_playback_rate(value: Option<f32>) -> Result<Option<f32>, String> {
     match value {
@@ -76,7 +64,7 @@ fn reader_preset_for_request(
         settings
             .active_tts_preset()
             .cloned()
-            .unwrap_or_else(|| build_tts_preset_from_legacy(settings, None))
+            .unwrap_or_else(|| default_tts_preset(settings, None))
     };
 
     if let Some(rate) = playback_rate {
@@ -84,17 +72,6 @@ fn reader_preset_for_request(
     }
 
     Ok(preset)
-}
-
-fn sanitize_tuning(tuning: &mut TtsVoiceTuningSettings, provider_id: &str, model_id: &str) {
-    tuning.tempo_rate = tuning.tempo_rate.clamp(0.5, 2.0);
-    tuning.expressiveness = tuning.expressiveness.clamp(0.0, 1.0);
-    tuning.exaggeration = tuning.exaggeration.clamp(0.0, 2.0);
-    tuning.randomness = tuning.randomness.clamp(0.0, 1.0);
-    tuning.guidance = tuning.guidance.clamp(0.0, 1.0);
-    tuning.stability = tuning.stability.clamp(0.0, 1.0);
-    let _ = sanitize_tts_voice_tuning_for_target(tuning, provider_id, model_id);
-    tuning.style_instructions = normalize_optional_string(tuning.style_instructions.clone());
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -107,23 +84,10 @@ pub struct VoiceChangerResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
-pub struct ReaderAudioExportUnit {
-    pub text: String,
-    pub preset_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ReaderAudioCacheUnit {
     pub id: String,
     pub text: String,
     pub preset_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-pub struct ReaderAudioExportResult {
-    pub output_path: String,
-    pub unit_count: usize,
-    pub duration_ms: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -140,11 +104,21 @@ pub struct ReaderAudioCachePrepareResult {
     pub reused_count: usize,
     pub generated_count: usize,
     pub cache_bytes: u64,
+    pub alignment: ReaderAlignmentOutcome,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
-pub struct ReaderAudioCachePlayResult {
-    pub cache_hit: bool,
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ReaderAlignmentOutcome {
+    Skipped,
+    Succeeded {
+        aligned_count: usize,
+    },
+    Fallback {
+        aligned_count: usize,
+        pending_count: usize,
+        reason: String,
+    },
 }
 
 /// One spoken word (whitespace token) with its time span inside a unit's audio.
@@ -220,67 +194,10 @@ struct ReaderAudioCacheTuningKey<'a> {
     advanced_overrides: BTreeMap<&'a str, &'a TtsStyleControlValue>,
 }
 
-fn fallback_preset_label(input: &TtsVoicePresetInput) -> String {
-    if let Some(label) = input
-        .label
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    {
-        return label.trim().to_string();
-    }
-    if let Some(snapshot) = input
-        .voice_label_snapshot
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    {
-        return snapshot.trim().to_string();
-    }
-    if input
-        .voice_profile_id
-        .as_deref()
-        .is_some_and(|value| !value.trim().is_empty())
-    {
-        return "Cloned Voice".to_string();
-    }
-    if let Some(voice_id) = input
-        .voice_id
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    {
-        return voice_id.to_string();
-    }
-    if !input.model_id.trim().is_empty() {
-        return input.model_id.trim().to_string();
-    }
-    "Voice Preset".to_string()
-}
-
-pub(crate) fn preset_from_input(
-    input: TtsVoicePresetInput,
-    preset_id: Option<String>,
-) -> Result<TtsVoicePreset, String> {
-    if input.provider_id.trim().is_empty() {
-        return Err("A TTS provider is required for voice presets.".to_string());
-    }
-    if input.model_id.trim().is_empty() {
-        return Err("A TTS model is required for voice presets.".to_string());
-    }
-
-    let label = fallback_preset_label(&input);
-    let mut tuning = input.tuning;
-    sanitize_tuning(&mut tuning, &input.provider_id, &input.model_id);
-
-    Ok(TtsVoicePreset {
-        id: preset_id.unwrap_or_else(|| format!("tts-preset-{}", Uuid::new_v4())),
-        label,
-        provider_id: input.provider_id.trim().to_string(),
-        model_id: input.model_id.trim().to_string(),
-        voice_id: normalize_optional_string(input.voice_id),
-        voice_profile_id: normalize_optional_string(input.voice_profile_id),
-        voice_label_snapshot: normalize_optional_string(input.voice_label_snapshot),
-        locale_snapshot: normalize_optional_string(input.locale_snapshot),
-        tuning,
-    })
+#[derive(Serialize, Type)]
+pub struct ReaderScopedAudioUnitRender {
+    pub render: ReaderAudioUnitRender,
+    pub session: crate::audio_policy::WebPlaybackSession,
 }
 
 #[tauri::command]
@@ -294,7 +211,7 @@ pub async fn tts_speak(
     remember_last_output: Option<bool>,
 ) -> Result<(), String> {
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    speak_on_dedicated_thread(
+    speak_request(
         manager,
         SpeakRequest {
             text,
@@ -306,39 +223,6 @@ pub async fn tts_speak(
             remember_last_output: remember_last_output.unwrap_or(false),
         },
         "tts-command-speak",
-    )
-    .await
-    .map(|_| ())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn tts_speak_with_preset(
-    app: AppHandle,
-    text: String,
-    locale: Option<String>,
-    preset_id: String,
-    trigger: Option<String>,
-    remember_last_output: Option<bool>,
-) -> Result<(), String> {
-    let normalized_preset_id = preset_id.trim().to_string();
-    if normalized_preset_id.is_empty() {
-        return Err("A voice preset is required for Reader playback.".to_string());
-    }
-
-    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    speak_on_dedicated_thread(
-        manager,
-        SpeakRequest {
-            text,
-            locale,
-            preferred_voice_id: None,
-            preset_id: Some(normalized_preset_id),
-            inline_preset: None,
-            trigger,
-            remember_last_output: remember_last_output.unwrap_or(false),
-        },
-        "tts-command-speak-preset",
     )
     .await
     .map(|_| ())
@@ -360,7 +244,7 @@ pub async fn tts_speak_reader(
     let settings = get_settings(&app);
     let preset = reader_preset_for_request(&settings, preset_id.as_deref(), normalized_rate)?;
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    speak_on_dedicated_thread(
+    speak_request(
         manager,
         SpeakRequest {
             text,
@@ -377,20 +261,66 @@ pub async fn tts_speak_reader(
     .map(|_| ())
 }
 
+/// Reader's transformed result retains its document through native worker drain
+/// and shares one flag with the audible playback owner. File readback remains
+/// an independent request through `tts_speak_reader`.
 #[tauri::command]
 #[specta::specta]
-pub async fn export_reader_audio(
+pub async fn tts_speak_reader_document(
     app: AppHandle,
-    units: Vec<ReaderAudioExportUnit>,
-    output_path: String,
+    window: tauri::Window,
+    work: crate::commands::reader::ReaderWorkIntent,
+    document: ReaderDocumentHandle,
+    text: String,
+    preset_id: Option<String>,
     playback_rate: Option<f32>,
-) -> Result<ReaderAudioExportResult, String> {
+    locale: Option<String>,
+) -> Result<(), String> {
     let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
+    ensure_reader_units_within_limits(std::iter::once(text.as_str()), 1)?;
+    let cancellation = crate::tts::TtsRenderCancellation::for_app(&app);
+    let claim = crate::commands::reader::ReaderVisits::get(&app).admit(
+        ReaderRepositories::get(&app)?.as_ref(),
+        window.label(),
+        &work,
+        crate::commands::reader::ReaderWorkKind::Listen,
+        &document,
+        cancellation.flag.clone(),
+    )?;
+    let settings = get_settings(&app);
+    let preset = reader_preset_for_request(&settings, preset_id.as_deref(), normalized_rate)?;
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-reader-export", move || async move {
-        export_reader_audio_inner(app, manager, units, output_path, normalized_rate).await
-    })
+    crate::tts::speak_reader_request(
+        manager,
+        SpeakRequest {
+            text,
+            locale,
+            preferred_voice_id: None,
+            preset_id: None,
+            inline_preset: Some(preset),
+            trigger: Some("reader_document".into()),
+            remember_last_output: false,
+        },
+        cancellation.flag.clone(),
+        claim,
+    )
     .await
+    .map(|_| ())
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderAudiobookRequest {
+    pub work: crate::commands::reader::ReaderWorkIntent,
+    pub document: ReaderDocumentHandle,
+    pub chapters: Vec<ReaderAudiobookChapter>,
+    pub output_path: String,
+    pub format: String,
+    pub playback_rate: Option<f32>,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub cover_data_url: Option<String>,
 }
 
 /// Export a full audiobook (chaptered) from the document's reading units. WAV is
@@ -402,7 +332,80 @@ pub async fn export_reader_audio(
 #[allow(clippy::too_many_arguments)]
 pub async fn export_reader_audiobook(
     app: AppHandle,
-    document_id: String,
+    window: tauri::Window,
+    request: ReaderAudiobookRequest,
+) -> Result<ReaderAudiobookResult, String> {
+    let ReaderAudiobookRequest {
+        work,
+        document,
+        chapters,
+        output_path,
+        format,
+        playback_rate,
+        language,
+        title,
+        author,
+        cover_data_url,
+    } = request;
+    let cancellation = crate::tts::TtsRenderCancellation::for_app(&app);
+    let document = crate::commands::reader::ReaderVisits::get(&app).admit(
+        ReaderRepositories::get(&app)?.as_ref(),
+        window.label(),
+        &work,
+        crate::commands::reader::ReaderWorkKind::Export,
+        &document,
+        cancellation.flag.clone(),
+    )?;
+    reader_audiobook_job(
+        app,
+        document,
+        chapters,
+        output_path,
+        format,
+        playback_rate,
+        language,
+        title,
+        author,
+        cover_data_url,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn export_reader_audiobook_for_document(
+    app: AppHandle,
+    document: ReaderDocumentHandle,
+    chapters: Vec<ReaderAudiobookChapter>,
+    output_path: String,
+    format: String,
+    playback_rate: Option<f32>,
+    language: Option<String>,
+    title: Option<String>,
+    author: Option<String>,
+    cover_data_url: Option<String>,
+) -> Result<ReaderAudiobookResult, String> {
+    let cancellation = crate::tts::TtsRenderCancellation::for_app(&app);
+    let document =
+        ReaderRepositories::get(&app)?.use_audio(&document, cancellation.flag.clone())?;
+    reader_audiobook_job(
+        app,
+        document,
+        chapters,
+        output_path,
+        format,
+        playback_rate,
+        language,
+        title,
+        author,
+        cover_data_url,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn reader_audiobook_job(
+    app: AppHandle,
+    document: Arc<DocumentUse>,
     chapters: Vec<ReaderAudiobookChapter>,
     output_path: String,
     format: String,
@@ -414,11 +417,11 @@ pub async fn export_reader_audiobook(
 ) -> Result<ReaderAudiobookResult, String> {
     let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-reader-audiobook", move || async move {
+    run_background("tts-command-reader-audiobook", move || async move {
         export_reader_audiobook_inner(
             app,
             manager,
-            document_id,
+            document,
             chapters,
             output_path,
             format,
@@ -437,75 +440,53 @@ pub async fn export_reader_audiobook(
 #[specta::specta]
 pub async fn get_reader_audio_cache_status(
     app: AppHandle,
-    document_id: String,
+    document: ReaderDocumentHandle,
     units: Vec<ReaderAudioCacheUnit>,
     playback_rate: Option<f32>,
     language: Option<String>,
 ) -> Result<ReaderAudioCacheStatus, String> {
     let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
     ensure_reader_units_within_limits(units.iter().map(|unit| unit.text.as_str()), units.len())?;
-    let settings = get_settings(&app);
-    reader_audio_cache_status(
-        &app,
-        &settings,
-        &document_id,
-        &units,
-        normalized_rate,
-        language.as_deref(),
-    )
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn prepare_reader_audio_cache(
-    app: AppHandle,
-    document_id: String,
-    units: Vec<ReaderAudioCacheUnit>,
-    playback_rate: Option<f32>,
-    language: Option<String>,
-) -> Result<ReaderAudioCachePrepareResult, String> {
-    let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
-    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-reader-cache-prepare", move || async move {
-        prepare_reader_audio_cache_inner(
-            app,
-            manager,
-            document_id,
-            units,
+    let document =
+        ReaderRepositories::get(&app)?.use_audio(&document, Arc::new(AtomicBool::new(false)))?;
+    run_background("tts-command-reader-cache-status", move || async move {
+        let settings = get_settings(&app);
+        reader_audio_cache_status(
+            &settings,
+            &document,
+            &units,
             normalized_rate,
-            language,
+            language.as_deref(),
         )
-        .await
     })
     .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn play_reader_audio_unit(
+pub async fn prepare_reader_audio_cache(
     app: AppHandle,
-    document_id: String,
-    unit: ReaderAudioCacheUnit,
+    window: tauri::Window,
+    work: crate::commands::reader::ReaderWorkIntent,
+    document: ReaderDocumentHandle,
+    units: Vec<ReaderAudioCacheUnit>,
     playback_rate: Option<f32>,
     language: Option<String>,
-) -> Result<ReaderAudioCachePlayResult, String> {
+) -> Result<ReaderAudioCachePrepareResult, String> {
     let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
-    ensure_reader_units_within_limits(std::iter::once(unit.text.as_str()), 1)?;
+    let cancellation = crate::tts::TtsRenderCancellation::for_app(&app);
+    let document = crate::commands::reader::ReaderVisits::get(&app).admit(
+        ReaderRepositories::get(&app)?.as_ref(),
+        window.label(),
+        &work,
+        crate::commands::reader::ReaderWorkKind::Prepare,
+        &document,
+        cancellation.flag.clone(),
+    )?;
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-reader-cache-play", move || async move {
-        let settings = get_settings(&app);
-        let (cache_path, cache_hit) = ensure_reader_audio_cache_unit(
-            &app,
-            Arc::clone(&manager),
-            &settings,
-            &document_id,
-            &unit,
-            normalized_rate,
-            language.as_deref(),
-        )
-        .await?;
-        manager.play_cached_audio_file(cache_path)?;
-        Ok(ReaderAudioCachePlayResult { cache_hit })
+    run_background("tts-command-reader-cache-prepare", move || async move {
+        prepare_reader_audio_cache_inner(app, manager, document, units, normalized_rate, language)
+            .await
     })
     .await
 }
@@ -521,21 +502,71 @@ pub async fn play_reader_audio_unit(
 #[specta::specta]
 pub async fn synthesize_reader_audio_unit(
     app: AppHandle,
-    document_id: String,
+    window: tauri::Window,
+    intent: crate::audio_policy::WebPlaybackIntent,
+    document: ReaderDocumentHandle,
     unit: ReaderAudioCacheUnit,
     playback_rate: Option<f32>,
     language: Option<String>,
+) -> Result<ReaderScopedAudioUnitRender, String> {
+    let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
+    ensure_reader_units_within_limits(std::iter::once(unit.text.as_str()), 1)?;
+    ReaderRepositories::get(&app)?.check_audio(&document)?;
+    let policy = Arc::clone(&*app.state::<Arc<crate::audio_policy::AudioPolicy>>());
+    let session_id = policy.begin_web(window.label(), &intent)?;
+    let stop_flag = policy.web_cancellation(window.label(), session_id)?;
+    let render = render_reader_audio_unit_validated(
+        app,
+        document,
+        unit,
+        normalized_rate,
+        language,
+        stop_flag,
+    )
+    .await?;
+    Ok(ReaderScopedAudioUnitRender {
+        render,
+        session: crate::audio_policy::WebPlaybackSession {
+            session_id,
+            policy: policy.snapshot(),
+        },
+    })
+}
+
+/// Shared rendering boundary. Authenticated HTTP rendering is background work;
+/// the web player supplies its owned session flag, never a new private flag.
+pub(crate) async fn render_reader_audio_unit(
+    app: AppHandle,
+    document: ReaderDocumentHandle,
+    unit: ReaderAudioCacheUnit,
+    playback_rate: Option<f32>,
+    language: Option<String>,
+    stop_flag: Arc<AtomicBool>,
 ) -> Result<ReaderAudioUnitRender, String> {
     let normalized_rate = normalize_reader_playback_rate(playback_rate)?;
     ensure_reader_units_within_limits(std::iter::once(unit.text.as_str()), 1)?;
+    render_reader_audio_unit_validated(app, document, unit, normalized_rate, language, stop_flag)
+        .await
+}
+
+async fn render_reader_audio_unit_validated(
+    app: AppHandle,
+    document: ReaderDocumentHandle,
+    unit: ReaderAudioCacheUnit,
+    normalized_rate: Option<f32>,
+    language: Option<String>,
+    stop_flag: Arc<AtomicBool>,
+) -> Result<ReaderAudioUnitRender, String> {
+    let document = ReaderRepositories::get(&app)?.use_audio(&document, stop_flag)?;
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-reader-cache-synth", move || async move {
+    run_background("tts-command-reader-cache-synth", move || async move {
         let settings = get_settings(&app);
         let (cache_path, cache_hit) = ensure_reader_audio_cache_unit(
-            &app,
-            Arc::clone(&manager),
-            &settings,
-            &document_id,
+            &ReaderAudioRenderContext {
+                manager: Arc::clone(&manager),
+                settings: &settings,
+                document: document.clone(),
+            },
             &unit,
             normalized_rate,
             language.as_deref(),
@@ -543,6 +574,7 @@ pub async fn synthesize_reader_audio_unit(
         .await?;
         let duration_ms = reader_audio_wav_duration_ms(&cache_path).unwrap_or(0);
         let (words, aligned) = reader_word_timings(&cache_path, &unit.text, duration_ms);
+        document.check()?;
         Ok(ReaderAudioUnitRender {
             path: cache_path.to_string_lossy().to_string(),
             duration_ms,
@@ -566,15 +598,7 @@ pub fn tts_stop(app: AppHandle) -> Result<(), String> {
 #[specta::specta]
 pub async fn get_available_tts_voices(app: AppHandle) -> Result<Vec<VoiceInfo>, String> {
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-list-voices", move || async move {
-        let settings = get_settings(&app);
-        let provider_id = manager.selected_provider_id(&settings);
-        manager
-            .ensure_managed_speech_runtime_available(&provider_id)
-            .await?;
-        manager.get_available_voices()
-    })
-    .await
+    manager.get_available_voices().await
 }
 
 #[tauri::command]
@@ -583,48 +607,15 @@ pub async fn get_tts_voices_for_selection(
     app: AppHandle,
     provider_id: String,
     model_id: Option<String>,
+    refresh: bool,
 ) -> Result<Vec<VoiceInfo>, String> {
     let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-selection-voices", move || async move {
-        manager
-            .ensure_managed_speech_runtime_available(&provider_id)
-            .await?;
-        manager.get_available_voices_for_selection(&provider_id, model_id.as_deref())
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn refresh_tts_voices(app: AppHandle) -> Result<Vec<VoiceInfo>, String> {
-    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-refresh-voices", move || async move {
-        let settings = get_settings(&app);
-        let provider_id = manager.selected_provider_id(&settings);
-        manager
-            .ensure_managed_speech_runtime_available(&provider_id)
-            .await?;
+    if refresh && provider_id == crate::settings::TTS_PROVIDER_SYSTEM_BUILTIN_ID {
         manager.invalidate_voice_cache();
-        manager.get_available_voices()
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn preview_tts_voice(
-    app: AppHandle,
-    voice_id: Option<String>,
-    preview_text: Option<String>,
-) -> Result<(), String> {
-    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    speak_on_dedicated_thread(
-        manager,
-        default_preview_request(voice_id, normalize_optional_string(preview_text)),
-        "tts-command-preview-voice",
-    )
-    .await
-    .map(|_| ())
+    }
+    manager
+        .get_available_voices_for_selection(&provider_id, model_id.as_deref())
+        .await
 }
 
 #[tauri::command]
@@ -638,7 +629,7 @@ pub async fn preview_tts_voice_preset(
     let mut request = default_preview_request(None, normalize_optional_string(preview_text));
     request.trigger = Some("preview_tts_voice_preset".to_string());
     request.preset_id = Some(preset_id);
-    speak_on_dedicated_thread(manager, request, "tts-command-preview-preset")
+    speak_request(manager, request, "tts-command-preview-preset")
         .await
         .map(|_| ())
 }
@@ -654,19 +645,9 @@ pub async fn preview_tts_voice_preset_draft(
     let mut request = default_preview_request(None, normalize_optional_string(preview_text));
     request.trigger = Some("preview_tts_voice_preset_draft".to_string());
     request.inline_preset = Some(preset_from_input(input, None)?);
-    speak_on_dedicated_thread(manager, request, "tts-command-preview-draft")
+    speak_request(manager, request, "tts-command-preview-draft")
         .await
         .map(|_| ())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn prepare_sidecar_engine(app: AppHandle, provider_id: String) -> Result<(), String> {
-    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
-    run_tts_async_on_dedicated_stack("tts-command-prepare-sidecar", move || async move {
-        manager.prepare_sidecar_provider(&provider_id, None).await
-    })
-    .await
 }
 
 /// Validate Reader unit input against the synthesis caps (count, per-unit
@@ -696,27 +677,6 @@ fn ensure_reader_units_within_limits<'a>(
         }
     }
     Ok(())
-}
-
-fn validate_reader_document_id(document_id: &str) -> Result<&str, String> {
-    let trimmed = document_id.trim();
-    if !trimmed.is_empty()
-        && trimmed.len() <= 32
-        && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        Ok(trimmed)
-    } else {
-        Err("Invalid Reader document id.".to_string())
-    }
-}
-
-fn reader_audio_cache_document_dir(app: &AppHandle, document_id: &str) -> Result<PathBuf, String> {
-    let document_id = validate_reader_document_id(document_id)?;
-    let reader_data_dir = crate::storage_paths::reader_data_dir(app)
-        .map_err(|err| format!("Failed to resolve Reader audio cache directory: {err}"))?;
-    Ok(reader_data_dir
-        .join(READER_AUDIO_CACHE_DIR)
-        .join(document_id))
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
@@ -758,19 +718,18 @@ fn normalize_reader_language(language: Option<&str>) -> Option<String> {
 }
 
 fn reader_audio_cache_path(
-    app: &AppHandle,
     settings: &AppSettings,
-    document_id: &str,
+    document: &DocumentUse,
     unit: &ReaderAudioCacheUnit,
     playback_rate: Option<f32>,
     language: Option<&str>,
 ) -> Result<(PathBuf, TtsVoicePreset), String> {
-    let document_dir = reader_audio_cache_document_dir(app, document_id)?;
+    let document_dir = document.cache_dir()?;
     let preset = reader_preset_for_request(settings, unit.preset_id.as_deref(), playback_rate)?;
     let normalized_language = normalize_reader_language(language);
     let key = ReaderAudioCacheKey {
         version: READER_AUDIO_CACHE_VERSION,
-        document_id: validate_reader_document_id(document_id)?,
+        document_id: document.document_id(),
         unit_id: unit.id.trim(),
         text: unit.text.trim(),
         provider_id: &preset.provider_id,
@@ -791,13 +750,13 @@ fn reader_audio_cache_path(
     ))
 }
 
-fn reader_audio_cache_bytes(app: &AppHandle, document_id: &str) -> Result<u64, String> {
-    let dir = reader_audio_cache_document_dir(app, document_id)?;
+fn reader_audio_cache_bytes(document: &DocumentUse) -> Result<u64, String> {
+    let dir = document.cache_dir()?;
     if !dir.is_dir() {
         return Ok(0);
     }
     let mut total = 0u64;
-    for entry in fs::read_dir(&dir).map_err(|err| {
+    for entry in fs::read_dir(dir).map_err(|err| {
         format!(
             "Failed to read Reader audio cache '{}': {err}",
             dir.display()
@@ -815,9 +774,8 @@ fn reader_audio_cache_bytes(app: &AppHandle, document_id: &str) -> Result<u64, S
 }
 
 fn reader_audio_cache_status(
-    app: &AppHandle,
     settings: &AppSettings,
-    document_id: &str,
+    document: &DocumentUse,
     units: &[ReaderAudioCacheUnit],
     playback_rate: Option<f32>,
     language: Option<&str>,
@@ -829,13 +787,12 @@ fn reader_audio_cache_status(
             continue;
         }
         total_count += 1;
-        let (path, _) =
-            reader_audio_cache_path(app, settings, document_id, unit, playback_rate, language)?;
+        let (path, _) = reader_audio_cache_path(settings, document, unit, playback_rate, language)?;
         if path.is_file() {
             ready_count += 1;
         }
     }
-    let cache_bytes = reader_audio_cache_bytes(app, document_id)?;
+    let cache_bytes = reader_audio_cache_bytes(document)?;
     Ok(ReaderAudioCacheStatus {
         total_count,
         ready_count,
@@ -847,7 +804,7 @@ fn reader_audio_cache_status(
 async fn prepare_reader_audio_cache_inner(
     app: AppHandle,
     manager: Arc<TtsManager>,
-    document_id: String,
+    document: Arc<DocumentUse>,
     units: Vec<ReaderAudioCacheUnit>,
     playback_rate: Option<f32>,
     language: Option<String>,
@@ -860,6 +817,7 @@ async fn prepare_reader_audio_cache_inner(
     // Collect (wav, text) pairs that still need precise word alignment so we can
     // align them all in a single aligner process (one model load).
     let mut alignment_jobs: Vec<(PathBuf, String)> = Vec::new();
+    let mut aligned_count = 0usize;
 
     for unit in &units {
         if unit.text.trim().is_empty() {
@@ -867,10 +825,11 @@ async fn prepare_reader_audio_cache_inner(
         }
         total_count += 1;
         let (cache_path, cache_hit) = ensure_reader_audio_cache_unit(
-            &app,
-            Arc::clone(&manager),
-            &settings,
-            &document_id,
+            &ReaderAudioRenderContext {
+                manager: Arc::clone(&manager),
+                settings: &settings,
+                document: document.clone(),
+            },
             unit,
             playback_rate,
             language.as_deref(),
@@ -881,99 +840,144 @@ async fn prepare_reader_audio_cache_inner(
         } else {
             generated_count += 1;
         }
-        if !reader_word_timings_path(&cache_path).is_file() {
+        if load_reader_word_timings(&cache_path, unit.text.trim()).is_none() {
             alignment_jobs.push((cache_path, unit.text.trim().to_string()));
+        } else {
+            aligned_count += 1;
         }
     }
 
-    // Precise (Whisper) alignment is best-effort: if the aligner runtime is
-    // unavailable, playback still gets proportional word timings, so a failure
-    // here never blocks "Prepare audio".
-    if !alignment_jobs.is_empty() {
-        if let Err(err) = run_reader_alignment(&app, &alignment_jobs, language.as_deref()).await {
-            warn!("Reader word alignment skipped: {err}");
-        }
-    }
+    // This explicit preparation action owns optional precise timing setup.
+    // Failure retains usable audio and reports the retryable fallback to callers.
+    let alignment = if total_count == 0 {
+        ReaderAlignmentOutcome::Skipped
+    } else if alignment_jobs.is_empty() {
+        ReaderAlignmentOutcome::Succeeded { aligned_count }
+    } else {
+        let result =
+            run_reader_alignment(&app, &alignment_jobs, language.as_deref(), document.clone())
+                .await;
+        document.check()?;
+        let (completed, error) = match result {
+            Ok(count) => (count, None),
+            Err(error) => {
+                let count = alignment_jobs
+                    .iter()
+                    .filter(|(path, text)| load_reader_word_timings(path, text).is_some())
+                    .count();
+                (count, Some(error))
+            }
+        };
+        aligned_count += completed;
+        alignment_outcome(total_count, aligned_count, error)
+    };
 
+    document.check()?;
     Ok(ReaderAudioCachePrepareResult {
         total_count,
         reused_count,
         generated_count,
-        cache_bytes: reader_audio_cache_bytes(&app, &document_id)?,
+        cache_bytes: reader_audio_cache_bytes(&document)?,
+        alignment,
     })
 }
 
-async fn ensure_reader_audio_cache_unit(
-    app: &AppHandle,
+struct ReaderAudioRenderContext<'a> {
     manager: Arc<TtsManager>,
-    settings: &AppSettings,
-    document_id: &str,
+    settings: &'a AppSettings,
+    document: Arc<DocumentUse>,
+}
+
+impl ReaderAudioRenderContext<'_> {
+    fn check_cancelled(&self) -> Result<(), String> {
+        self.document.check()
+    }
+}
+
+async fn ensure_reader_audio_cache_unit(
+    context: &ReaderAudioRenderContext<'_>,
     unit: &ReaderAudioCacheUnit,
     playback_rate: Option<f32>,
     language: Option<&str>,
 ) -> Result<(PathBuf, bool), String> {
+    context.check_cancelled()?;
     let text = unit.text.trim().to_string();
     if text.is_empty() {
         return Err("There is no readable text for this Reader part.".to_string());
     }
-
-    let (cache_path, preset) =
-        reader_audio_cache_path(app, settings, document_id, unit, playback_rate, language)?;
+    let (cache_path, preset) = reader_audio_cache_path(
+        context.settings,
+        &context.document,
+        unit,
+        playback_rate,
+        language,
+    )?;
     if cache_path.is_file() {
         return Ok((cache_path, true));
     }
-
-    let synthesis_locale = normalize_reader_language(language);
-
-    let cache_dir = cache_path
-        .parent()
-        .ok_or_else(|| "Failed to resolve Reader audio cache folder.".to_string())?;
-    fs::create_dir_all(cache_dir).map_err(|err| {
-        format!(
-            "Failed to create Reader audio cache '{}': {err}",
-            cache_dir.display()
-        )
-    })?;
-
-    let stop_flag = Arc::new(AtomicBool::new(false));
-    let temp_paths = manager
+    context.check_cancelled()?;
+    let temp_paths = context
+        .manager
         .synthesize_to_temp_files(
             SpeakRequest {
                 text,
-                locale: synthesis_locale,
+                locale: normalize_reader_language(language),
                 preferred_voice_id: None,
                 preset_id: None,
                 inline_preset: Some(preset),
                 trigger: Some("reader_audio_cache".to_string()),
                 remember_last_output: false,
             },
-            stop_flag,
+            context.document.cancelled.clone(),
+            Some(context.document.clone()),
         )
         .await?;
+    store_reader_unit_audio(temp_paths, &cache_path, &context.document.cancelled)?;
+    Ok((cache_path, false))
+}
 
+fn check_reader_render_cancellation(stop_flag: &AtomicBool) -> Result<(), String> {
+    if stop_flag.load(Ordering::Acquire) {
+        Err("Reader playback was cancelled or replaced.".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn store_reader_unit_audio(
+    temp_paths: RenderedAudioFiles,
+    cache_path: &Path,
+    stop_flag: &AtomicBool,
+) -> Result<(), String> {
+    // The render result owns its files throughout decoding and atomic commit.
+    check_reader_render_cancellation(stop_flag)?;
     let mut unit_samples = Vec::new();
-    for temp_path in temp_paths {
-        let decoded = decode_rendered_audio_file_mono(&temp_path, READER_EXPORT_SAMPLE_RATE)?;
-        unit_samples.extend(decoded);
-        let _ = fs::remove_file(temp_path);
+    for temp_path in temp_paths.as_ref() {
+        check_reader_render_cancellation(stop_flag)?;
+        unit_samples.extend(decode_rendered_audio_file_mono(
+            temp_path,
+            READER_EXPORT_SAMPLE_RATE,
+        )?);
     }
     if unit_samples.is_empty() {
         return Err("Reader audio generation produced no audio.".to_string());
     }
-
-    let temp_cache_path = cache_path.with_extension("tmp");
-    if temp_cache_path.exists() {
-        let _ = fs::remove_file(&temp_cache_path);
-    }
-    write_reader_export_wav(&unit_samples, READER_EXPORT_SAMPLE_RATE, &temp_cache_path)?;
-    fs::rename(&temp_cache_path, &cache_path).map_err(|err| {
+    check_reader_render_cancellation(stop_flag)?;
+    let cache_dir = cache_path
+        .parent()
+        .ok_or("Missing Reader audio cache folder.")?;
+    let staged = tempfile::NamedTempFile::new_in(cache_dir)
+        .map_err(|err| format!("Failed to stage Reader audio: {err}"))?
+        .into_temp_path();
+    write_reader_export_wav(&unit_samples, READER_EXPORT_SAMPLE_RATE, &staged)?;
+    check_reader_render_cancellation(stop_flag)?;
+    staged.persist(cache_path).map_err(|err| {
         format!(
             "Failed to store Reader audio cache '{}': {err}",
             cache_path.display()
         )
     })?;
-
-    Ok((cache_path, false))
+    Ok(())
 }
 
 /// Path of the precise word-timing sidecar next to a unit's cache WAV.
@@ -1095,12 +1099,28 @@ async fn run_reader_alignment(
     app: &AppHandle,
     jobs: &[(PathBuf, String)],
     language: Option<&str>,
-) -> Result<(), String> {
+    document: Arc<DocumentUse>,
+) -> Result<usize, String> {
+    document.check()?;
     if jobs.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
-    let python = crate::commands::reader::ensure_reader_alignment_runtime(app)?;
-    let script = crate::commands::reader::resolve_reader_script(app, "reader_align.py")?;
+    let setup_document = document.clone();
+    let setup_app = app.clone();
+    let (python, script) = tokio::task::spawn_blocking(move || {
+        setup_document.check()?;
+        let python = crate::commands::reader::ReaderRuntimes::ensure(
+            &setup_app,
+            crate::commands::reader::ReaderRuntimeProfile::Align,
+            setup_document.cancelled.clone(),
+        )?;
+        setup_document.check()?;
+        let script = crate::commands::reader::resolve_reader_script(&setup_app, "reader_align.py")?;
+        Ok::<_, String>((python, script))
+    })
+    .await
+    .map_err(|err| format!("Reader alignment setup task failed: {err}"))??;
+    document.check()?;
 
     let items: Vec<serde_json::Value> = jobs
         .iter()
@@ -1118,28 +1138,38 @@ async fn run_reader_alignment(
     });
     let manifest_bytes = serde_json::to_vec(&manifest)
         .map_err(|err| format!("Failed to encode alignment manifest: {err}"))?;
-    let manifest_path =
-        std::env::temp_dir().join(format!("voxjot-reader-align-{}.json", Uuid::new_v4()));
-    fs::write(&manifest_path, manifest_bytes)
-        .map_err(|err| format!("Failed to write alignment manifest: {err}"))?;
-
-    let manifest_for_task = manifest_path.clone();
+    let manifest = stage_reader_alignment_manifest(&manifest_bytes)?;
+    let manifest_for_task = manifest.path().to_path_buf();
     let output = tokio::task::spawn_blocking(move || {
-        let result = Command::new(&python)
+        // Keep the private input alive through actual child drain, even if its
+        // awaiting future is dropped or cancelled.
+        let _manifest = manifest;
+        document.check()?;
+        let model = python.alignment_model();
+        let mut command = python.command();
+        command
             .arg(&script)
             .arg("--manifest")
             .arg(&manifest_for_task)
-            .env("PYTHONUNBUFFERED", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output();
-        let _ = fs::remove_file(&manifest_for_task);
-        result
+            .arg("--model-dir")
+            .arg(model)
+            .env("HF_HUB_OFFLINE", "1")
+            .env("TRANSFORMERS_OFFLINE", "1")
+            .env("PYTHONUNBUFFERED", "1");
+        // Alignment is best effort, with the existing unbounded batch duration.
+        // Its document/caller flag now stops and reaps the exact helper tree.
+        let output = crate::owned_command::run(
+            command,
+            &document.cancelled,
+            None,
+            crate::owned_command::Stdout::Tail,
+        )
+        .map_err(|error| error.to_string())?;
+        document.check()?;
+        Ok::<_, String>(output)
     })
     .await
-    .map_err(|err| format!("Reader alignment task failed to join: {err}"))?
-    .map_err(|err| format!("Failed to run Reader aligner: {err}"))?;
+    .map_err(|err| format!("Reader alignment task failed to join: {err}"))??;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -1149,142 +1179,68 @@ async fn run_reader_alignment(
             stderr
         });
     }
-    Ok(())
+    verify_reader_alignment_result(&output.stdout, jobs)
 }
 
-async fn export_reader_audio_inner(
-    app: AppHandle,
-    manager: Arc<TtsManager>,
-    units: Vec<ReaderAudioExportUnit>,
-    output_path: String,
-    playback_rate: Option<f32>,
-) -> Result<ReaderAudioExportResult, String> {
-    ensure_reader_units_within_limits(units.iter().map(|unit| unit.text.as_str()), units.len())?;
-    let target = PathBuf::from(output_path.trim());
-    if target.as_os_str().is_empty() {
-        return Err("Choose where to save the Reader audio file.".to_string());
-    }
-    if let Some(parent) = target
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent)
-            .map_err(|err| format!("Failed to create Reader audio export folder: {err}"))?;
-    }
+fn stage_reader_alignment_manifest(bytes: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+    let mut file = tempfile::Builder::new()
+        .prefix("voxjot-reader-align-")
+        .suffix(".json")
+        .tempfile()
+        .map_err(|e| format!("Cannot create private Reader alignment input: {e}"))?;
+    std::io::Write::write_all(file.as_file_mut(), bytes)
+        .map_err(|e| format!("Cannot write Reader alignment input: {e}"))?;
+    Ok(file)
+}
 
-    let settings = get_settings(&app);
-    let stop_flag = Arc::new(AtomicBool::new(false));
-    let mut rendered_units = 0usize;
-    let mut total_samples = 0usize;
-    let gap_samples =
-        (READER_EXPORT_SAMPLE_RATE as f32 * READER_EXPORT_UNIT_GAP_SECONDS).round() as usize;
-    let temp_wav = reader_temp_sibling_path(&target, "tmp.wav");
-    let wav_spec = WavSpec {
-        channels: 1,
-        sample_rate: READER_EXPORT_SAMPLE_RATE,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut writer =
-        WavWriter::create(&temp_wav, wav_spec).map_err(|err| format!("WAV write error: {err}"))?;
-
-    for unit in units {
-        let text = unit.text.trim().to_string();
-        if text.is_empty() {
-            continue;
+fn alignment_outcome(
+    total: usize,
+    aligned: usize,
+    error: Option<String>,
+) -> ReaderAlignmentOutcome {
+    if aligned == total && error.is_none() {
+        ReaderAlignmentOutcome::Succeeded {
+            aligned_count: aligned,
         }
-        let preset =
-            reader_preset_for_request(&settings, unit.preset_id.as_deref(), playback_rate)?;
-        let temp_paths = manager
-            .synthesize_to_temp_files(
-                SpeakRequest {
-                    text,
-                    locale: None,
-                    preferred_voice_id: None,
-                    preset_id: None,
-                    inline_preset: Some(preset),
-                    trigger: Some("reader_audio_export".to_string()),
-                    remember_last_output: false,
-                },
-                Arc::clone(&stop_flag),
-            )
-            .await?;
-
-        let mut wrote_unit = false;
-        for temp_path in temp_paths {
-            let decoded = decode_rendered_audio_file_mono(&temp_path, READER_EXPORT_SAMPLE_RATE)?;
-            let _ = fs::remove_file(temp_path);
-            if decoded.is_empty() {
-                continue;
-            }
-            if !wrote_unit && total_samples > 0 && gap_samples > 0 {
-                write_reader_wav_silence(&mut writer, gap_samples)?;
-                total_samples += gap_samples;
-            }
-            write_reader_wav_samples(&mut writer, &decoded)?;
-            total_samples += decoded.len();
-            wrote_unit = true;
+    } else {
+        ReaderAlignmentOutcome::Fallback {
+            aligned_count: aligned,
+            pending_count: total.saturating_sub(aligned),
+            reason: error.unwrap_or_else(|| "Some parts could not receive precise word timings. Audio remains usable; retry preparation to try again.".into()),
         }
-        rendered_units += usize::from(wrote_unit);
     }
+}
 
-    writer
-        .finalize()
-        .map_err(|err| format!("WAV finalize error: {err}"))?;
-
-    if rendered_units == 0 || total_samples == 0 {
-        let _ = fs::remove_file(&temp_wav);
-        return Err("There is no readable text to export.".to_string());
+fn verify_reader_alignment_result(
+    stdout: &[u8],
+    jobs: &[(PathBuf, String)],
+) -> Result<usize, String> {
+    #[derive(Deserialize)]
+    struct Summary {
+        aligned: usize,
+        total: usize,
     }
-
-    replace_with_completed_output(&temp_wav, &target)?;
-    let duration_ms = reader_samples_to_ms(total_samples);
-
-    Ok(ReaderAudioExportResult {
-        output_path: target.to_string_lossy().to_string(),
-        unit_count: rendered_units,
-        duration_ms,
-    })
+    let output = String::from_utf8_lossy(stdout);
+    let summary: Summary = serde_json::from_str(
+        output
+            .lines()
+            .rev()
+            .find(|s| !s.trim().is_empty())
+            .unwrap_or_default(),
+    )
+    .map_err(|_| "Reader alignment returned an invalid completion report.")?;
+    let count = jobs
+        .iter()
+        .filter(|(path, text)| load_reader_word_timings(path, text).is_some())
+        .count();
+    if summary.total != jobs.len() || summary.aligned != count {
+        return Err("Reader alignment did not produce its reported word timings. Audio remains usable; retry preparation.".into());
+    }
+    Ok(count)
 }
 
 fn reader_samples_to_ms(sample_count: usize) -> u32 {
     ((sample_count as f64 / f64::from(READER_EXPORT_SAMPLE_RATE)) * 1000.0).round() as u32
-}
-
-/// Locate the ffmpeg binary: `VOX_JOT_FFMPEG` override, then PATH, then the
-/// common Homebrew/system install dirs (matching the Python/Tesseract lookups).
-fn locate_ffmpeg() -> Option<PathBuf> {
-    if let Ok(custom) = std::env::var("VOX_JOT_FFMPEG") {
-        let path = PathBuf::from(custom);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let binary = if cfg!(target_os = "windows") {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    };
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join(binary);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    for dir in [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/usr/bin",
-        "/opt/local/bin",
-    ] {
-        let candidate = Path::new(dir).join(binary);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
 }
 
 /// Escape a value for the ffmetadata (FFMETADATA1) format.
@@ -1370,24 +1326,94 @@ fn reader_temp_sibling_path(target: &Path, suffix: &str) -> PathBuf {
 }
 
 fn replace_with_completed_output(source: &Path, target: &Path) -> Result<(), String> {
-    let _ = fs::remove_file(target);
-    fs::rename(source, target).or_else(|rename_err| {
-        fs::copy(source, target)
-            .and_then(|_| fs::remove_file(source))
-            .map(|_| ())
-            .map_err(|copy_err| {
-                format!(
-                    "Failed to move completed audiobook into place: {rename_err}; copy fallback failed: {copy_err}"
-                )
-            })
+    let result = crate::atomic_file::replace_file(source, target);
+    result.map_err(|error| {
+        format!(
+            "Could not activate the completed audiobook; the previous export is retained: {error}"
+        )
     })
+}
+
+#[derive(Default)]
+pub(crate) struct ReaderExportArtifacts(Vec<PathBuf>);
+impl ReaderExportArtifacts {
+    pub(crate) fn own(&mut self, path: PathBuf) -> PathBuf {
+        self.0.push(path.clone());
+        path
+    }
+}
+impl Drop for ReaderExportArtifacts {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            if let Err(error) = fs::remove_file(path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("Failed to remove Reader export staging file: {error}");
+                }
+            }
+        }
+    }
+}
+
+fn reader_audiobook_codec_args(
+    temp_wav: &Path,
+    meta_path: &Path,
+    cover_path: Option<&Path>,
+    format: &str,
+    encoded_path: &Path,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-y".into(), "-i".into()];
+    args.push(temp_wav.to_string_lossy().to_string());
+    args.push("-i".into());
+    args.push(meta_path.to_string_lossy().to_string());
+    if let Some(cover) = cover_path.as_ref() {
+        args.push("-i".into());
+        args.push(cover.to_string_lossy().to_string());
+    }
+    args.push("-map".into());
+    args.push("0:a".into());
+    if cover_path.is_some() {
+        args.push("-map".into());
+        args.push("2:v".into());
+    }
+    args.push("-map_metadata".into());
+    args.push("1".into());
+    match format {
+        "m4b" => {
+            args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "96k".into()]);
+            if cover_path.is_some() {
+                args.extend([
+                    "-c:v".into(),
+                    "mjpeg".into(),
+                    "-disposition:v".into(),
+                    "attached_pic".into(),
+                ]);
+            }
+            args.extend(["-f".into(), "ipod".into()]);
+        }
+        "mp3" => {
+            args.extend([
+                "-c:a".into(),
+                "libmp3lame".into(),
+                "-b:a".into(),
+                "128k".into(),
+                "-id3v2_version".into(),
+                "4".into(),
+            ]);
+            if cover_path.is_some() {
+                args.extend(["-c:v".into(), "mjpeg".into()]);
+            }
+        }
+        _ => unreachable!(),
+    }
+    args.push(encoded_path.to_string_lossy().to_string());
+    args
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn export_reader_audiobook_inner(
     app: AppHandle,
     manager: Arc<TtsManager>,
-    document_id: String,
+    document: Arc<DocumentUse>,
     chapters: Vec<ReaderAudiobookChapter>,
     output_path: String,
     format: String,
@@ -1401,6 +1427,16 @@ async fn export_reader_audiobook_inner(
     if !matches!(format.as_str(), "m4b" | "mp3" | "wav") {
         return Err(format!("Unsupported audiobook format '{format}'."));
     }
+    let media = if format != "wav" {
+        let owner = app
+            .try_state::<Arc<crate::media_runtime::MediaRuntime>>()
+            .map(|owner| owner.inner().clone())
+            .ok_or("The app-managed media runtime is unavailable.")?;
+        owner.require_configured()?;
+        Some(owner)
+    } else {
+        None
+    };
     let target = PathBuf::from(output_path.trim());
     if target.as_os_str().is_empty() {
         return Err("Choose where to save the audiobook.".to_string());
@@ -1429,7 +1465,8 @@ async fn export_reader_audiobook_inner(
 
     // Stream samples straight to a WAV on disk (the final target for `wav`, or a
     // temp staging file for ffmpeg) so the whole book never sits in memory.
-    let wav_path = reader_temp_sibling_path(&target, "tmp.wav");
+    let mut artifacts = ReaderExportArtifacts::default();
+    let wav_path = artifacts.own(reader_temp_sibling_path(&target, "tmp.wav"));
     let wav_spec = WavSpec {
         channels: 1,
         sample_rate: READER_EXPORT_SAMPLE_RATE,
@@ -1449,10 +1486,11 @@ async fn export_reader_audiobook_inner(
                 continue;
             }
             let (cache_path, _) = ensure_reader_audio_cache_unit(
-                &app,
-                Arc::clone(&manager),
-                &settings,
-                &document_id,
+                &ReaderAudioRenderContext {
+                    manager: Arc::clone(&manager),
+                    settings: &settings,
+                    document: document.clone(),
+                },
                 unit,
                 playback_rate,
                 language.as_deref(),
@@ -1489,11 +1527,11 @@ async fn export_reader_audiobook_inner(
         .map_err(|err| format!("WAV finalize error: {err}"))?;
 
     if unit_count == 0 || total_samples == 0 {
-        let _ = fs::remove_file(&wav_path);
         return Err("There is no readable text to export.".to_string());
     }
     let duration_ms = reader_samples_to_ms(total_samples);
 
+    document.check()?;
     if format == "wav" {
         replace_with_completed_output(&wav_path, &target)?;
         return Ok(ReaderAudiobookResult {
@@ -1505,95 +1543,76 @@ async fn export_reader_audiobook_inner(
         });
     }
 
-    let ffmpeg = locate_ffmpeg().ok_or_else(|| {
-        let _ = fs::remove_file(&wav_path);
-        "ffmpeg is required to export MP3 / M4B audiobooks. Install it (e.g. `brew install ffmpeg`) or export WAV instead.".to_string()
-    })?;
-
+    let media = media.expect("encoded formats require the configured media runtime");
     // The streamed WAV is the ffmpeg input; chapter metadata goes beside it.
     let temp_wav = wav_path;
-    let meta_path = target.with_extension("voxjot-ffmeta");
+    let meta_path = artifacts.own(reader_temp_sibling_path(&target, "ffmeta"));
     let metadata = build_ffmetadata(title.as_deref(), author.as_deref(), &chapter_marks);
     if let Err(err) = fs::write(&meta_path, metadata) {
-        let _ = fs::remove_file(&temp_wav);
         return Err(format!("Failed to write audiobook chapter metadata: {err}"));
     }
     let cover_path = write_cover_temp(cover_data_url.as_deref());
+    if let Some(cover) = &cover_path {
+        artifacts.own(cover.clone());
+    }
+    let encoded_path = artifacts.own(reader_temp_sibling_path(&target, &format!("tmp.{format}")));
 
-    let mut args: Vec<String> = vec!["-y".into(), "-i".into()];
-    args.push(temp_wav.to_string_lossy().to_string());
-    args.push("-i".into());
-    args.push(meta_path.to_string_lossy().to_string());
-    if let Some(cover) = cover_path.as_ref() {
-        args.push("-i".into());
-        args.push(cover.to_string_lossy().to_string());
-    }
-    args.push("-map".into());
-    args.push("0:a".into());
-    if cover_path.is_some() {
-        args.push("-map".into());
-        args.push("2:v".into());
-    }
-    args.push("-map_metadata".into());
-    args.push("1".into());
-    match format.as_str() {
-        "m4b" => {
-            args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "96k".into()]);
-            if cover_path.is_some() {
-                args.extend([
-                    "-c:v".into(),
-                    "mjpeg".into(),
-                    "-disposition:v".into(),
-                    "attached_pic".into(),
-                ]);
-            }
-            args.extend(["-f".into(), "ipod".into()]);
-        }
-        "mp3" => {
-            args.extend([
-                "-c:a".into(),
-                "libmp3lame".into(),
-                "-b:a".into(),
-                "128k".into(),
-                "-write_id3v2".into(),
-                "1".into(),
-            ]);
-            if cover_path.is_some() {
-                args.extend(["-c:v".into(), "mjpeg".into()]);
-            }
-        }
-        _ => unreachable!(),
-    }
-    args.push(target.to_string_lossy().to_string());
+    let args = reader_audiobook_codec_args(
+        &temp_wav,
+        &meta_path,
+        cover_path.as_deref(),
+        &format,
+        &encoded_path,
+    );
 
-    let run = match tokio::task::spawn_blocking(move || {
-        Command::new(&ffmpeg)
-            .args(&args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
+    encode_reader_output(
+        media,
+        args,
+        document,
+        artifacts,
+        encoded_path,
+        target.clone(),
+    )
+    .await?;
+
+    Ok(ReaderAudiobookResult {
+        output_path: target.to_string_lossy().to_string(),
+        chapter_count: chapter_marks.len(),
+        unit_count,
+        duration_ms,
+        format,
+    })
+}
+
+/// The actual worker retains both its document and staging until media reap,
+/// even when its async waiter is abandoned. Only a current successful result
+/// can atomically replace the user's previous export.
+pub(crate) async fn encode_reader_output(
+    media: Arc<crate::media_runtime::MediaRuntime>,
+    args: Vec<String>,
+    document: Arc<DocumentUse>,
+    artifacts: ReaderExportArtifacts,
+    encoded_path: PathBuf,
+    target: PathBuf,
+) -> Result<(), String> {
+    // The worker owns staging until its exact child is reaped, even when the
+    // waiting HTTP/UI future is dropped. Windows must not unlink an open file.
+    let encoder_document = document.clone();
+    let (run, _artifacts) = tokio::task::spawn_blocking(move || {
+        let result = (|| {
+            encoder_document.check()?;
+            let cancellation =
+                crate::cancellation::FlagCancellation::new(encoder_document.cancelled.clone());
+            let output = media.run_ffmpeg(&args, &cancellation.token())?;
+            encoder_document.check()?;
+            Ok::<_, String>(output)
+        })();
+        drop(encoder_document);
+        (result, artifacts)
     })
     .await
-    {
-        Ok(run) => run,
-        Err(err) => {
-            let _ = fs::remove_file(&temp_wav);
-            let _ = fs::remove_file(&meta_path);
-            if let Some(cover) = cover_path {
-                let _ = fs::remove_file(cover);
-            }
-            return Err(format!("Audiobook encode task failed to join: {err}"));
-        }
-    };
-
-    let _ = fs::remove_file(&temp_wav);
-    let _ = fs::remove_file(&meta_path);
-    if let Some(cover) = cover_path {
-        let _ = fs::remove_file(cover);
-    }
-
-    let output = run.map_err(|err| format!("Failed to run ffmpeg: {err}"))?;
+    .map_err(|error| format!("Audiobook encode task failed to join: {error}"))?;
+    let output = run?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let tail = stderr.trim().lines().last().unwrap_or("").to_string();
@@ -1603,13 +1622,10 @@ async fn export_reader_audiobook_inner(
         ));
     }
 
-    Ok(ReaderAudiobookResult {
-        output_path: target.to_string_lossy().to_string(),
-        chapter_count: chapter_marks.len(),
-        unit_count,
-        duration_ms,
-        format,
-    })
+    document.check()?;
+    replace_with_completed_output(&encoded_path, &target)?;
+
+    Ok(())
 }
 
 fn decode_rendered_audio_file_mono(
@@ -1726,6 +1742,94 @@ mod tests {
     use base64::Engine as _;
 
     #[test]
+    fn reader_unit_cancel_cleans_all_intermediates_and_keeps_prior_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("unit.wav");
+        fs::write(&target, b"prior cache").unwrap();
+        let files: Vec<_> = (0..2)
+            .map(|i| {
+                let path = root.path().join(format!("render-{i}.wav"));
+                write_reader_export_wav(&vec![0.2; 2400], READER_EXPORT_SAMPLE_RATE, &path)
+                    .unwrap();
+                path
+            })
+            .collect();
+        let error = store_reader_unit_audio(files.clone().into(), &target, &AtomicBool::new(true))
+            .unwrap_err();
+        assert!(error.contains("cancelled"));
+        assert_eq!(fs::read(&target).unwrap(), b"prior cache");
+        assert!(files.iter().all(|path| !path.exists()));
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn reader_unit_decode_failure_cleans_every_file_and_preserves_prior_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("unit.wav");
+        fs::write(&target, b"prior cache").unwrap();
+        let first = root.path().join("valid.wav");
+        write_reader_export_wav(&vec![0.2; 2400], READER_EXPORT_SAMPLE_RATE, &first).unwrap();
+        let corrupt = root.path().join("corrupt.wav");
+        fs::write(&corrupt, b"not audio").unwrap();
+        let third = root.path().join("unvisited.wav");
+        fs::write(&third, b"also owned").unwrap();
+        assert!(store_reader_unit_audio(
+            vec![first, corrupt, third].into(),
+            &target,
+            &AtomicBool::new(false)
+        )
+        .is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"prior cache");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn concurrent_reader_unit_commits_are_complete_decodable_files_without_shared_staging() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("unit.wav");
+        write_reader_export_wav(&vec![0.1; 1200], READER_EXPORT_SAMPLE_RATE, &target).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let workers: Vec<_> = [2400usize, 4800]
+            .into_iter()
+            .map(|length| {
+                let source = root.path().join(format!("source-{length}.wav"));
+                write_reader_export_wav(&vec![0.2; length], READER_EXPORT_SAMPLE_RATE, &source)
+                    .unwrap();
+                let target = target.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    store_reader_unit_audio(vec![source].into(), &target, &AtomicBool::new(false))
+                        .unwrap();
+                })
+            })
+            .collect();
+        barrier.wait();
+        for _ in 0..100 {
+            let wav = hound::WavReader::open(&target).unwrap();
+            assert!([1200, 2400, 4800].contains(&wav.len()));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        let mut wav = hound::WavReader::open(&target).unwrap();
+        assert!([2400, 4800].contains(&wav.len()));
+        assert!(wav.samples::<i16>().all(|sample| sample.unwrap() > 0));
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn reader_http_disconnect_cancels_its_render_without_touching_audible_playback() {
+        let policy = Arc::new(crate::audio_policy::AudioPolicy::default());
+        let audible = policy.begin_playback().unwrap();
+        let scope = crate::tts::TtsRenderCancellation::for_policy(&policy);
+        let render_flag = scope.flag.clone();
+        drop(scope);
+        assert!(render_flag.load(Ordering::Acquire));
+        assert!(!audible.cancellation().load(Ordering::Acquire));
+    }
+
+    #[test]
     fn reader_unit_limits_reject_too_many_units() {
         let err = ensure_reader_units_within_limits(
             std::iter::repeat_n("ok", READER_MAX_UNITS + 1),
@@ -1763,6 +1867,125 @@ mod tests {
 
         assert!(write_cover_temp(Some(&data_url)).is_none());
     }
+
+    #[test]
+    fn completed_export_replaces_atomically_and_failed_activation_keeps_prior_output() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("book.wav");
+        let staged = reader_temp_sibling_path(&target, "tmp.wav");
+        fs::write(&target, b"prior usable output").unwrap();
+        assert!(replace_with_completed_output(&staged, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"prior usable output");
+        fs::write(&staged, b"completed replacement").unwrap();
+        replace_with_completed_output(&staged, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"completed replacement");
+        assert!(!staged.exists());
+    }
+
+    #[test]
+    fn export_artifacts_remove_only_their_owned_temporary_files() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("book.mp3");
+        fs::write(&target, b"keep").unwrap();
+        let temporary = reader_temp_sibling_path(&target, "tmp.mp3");
+        {
+            let mut artifacts = ReaderExportArtifacts::default();
+            artifacts.own(temporary.clone());
+            fs::write(&temporary, b"partial").unwrap();
+        }
+        assert!(!temporary.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+    }
+
+    #[test]
+    #[ignore = "requires the real speech fixture; validates MP3/M4B chapters, cover and decodable output"]
+    fn bundled_audiobook_encoder_preserves_chapters_cover_and_audio() {
+        let directory = tempfile::tempdir().unwrap();
+        let input =
+            PathBuf::from(std::env::var("VOX_JOT_TEST_FFMPEG_AUDIO").expect("speech fixture"));
+        let cover = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png");
+        let metadata = directory.path().join("chapters.ffmeta");
+        fs::write(
+            &metadata,
+            build_ffmetadata(
+                Some("Two chapters"),
+                Some("Vox Jot"),
+                &[("First".into(), 0, 4000), ("Second".into(), 4000, 23000)],
+            ),
+        )
+        .unwrap();
+        let media = crate::media_runtime::MediaRuntime::default();
+        media
+            .configure_bundle(
+                &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/media-runtime"),
+            )
+            .unwrap();
+        for format in ["mp3", "m4b"] {
+            let target = directory.path().join(format!("book.{format}"));
+            fs::write(&target, b"previous export").unwrap();
+            let staged = reader_temp_sibling_path(&target, &format!("tmp.{format}"));
+            let args =
+                reader_audiobook_codec_args(&input, &metadata, Some(&cover), format, &staged);
+            let output = media
+                .run_ffmpeg(&args, &crate::cancellation::Cancellation::default())
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(fs::read(&target).unwrap(), b"previous export");
+            let (samples, rate) = media
+                .read_file(
+                    staged.to_str().unwrap(),
+                    16000,
+                    &crate::cancellation::Cancellation::default(),
+                )
+                .unwrap();
+            assert_eq!(rate, 16000);
+            assert!(samples.len() > 320000 && samples.iter().all(|sample| sample.is_finite()));
+            let tags = media
+                .run_ffmpeg(
+                    &[
+                        "-i".into(),
+                        staged.to_string_lossy().into(),
+                        "-f".into(),
+                        "ffmetadata".into(),
+                        "pipe:1".into(),
+                    ],
+                    &crate::cancellation::Cancellation::default(),
+                )
+                .unwrap();
+            assert!(tags.status.success());
+            let text = String::from_utf8_lossy(&tags.stdout);
+            assert!(
+                text.contains("title=Two chapters")
+                    && text.matches("[CHAPTER]").count() == 2
+                    && text.contains("title=First")
+                    && text.contains("title=Second")
+            );
+            let image = media
+                .run_ffmpeg(
+                    &[
+                        "-i".into(),
+                        staged.to_string_lossy().into(),
+                        "-map".into(),
+                        "0:v:0".into(),
+                        "-c:v".into(),
+                        "copy".into(),
+                        "-f".into(),
+                        "image2pipe".into(),
+                        "pipe:1".into(),
+                    ],
+                    &crate::cancellation::Cancellation::default(),
+                )
+                .unwrap();
+            assert!(image.status.success() && image.stdout.starts_with(&[0xff, 0xd8]));
+            replace_with_completed_output(&staged, &target).unwrap();
+            assert!(fs::metadata(&target).unwrap().len() > 1000 && !staged.exists());
+        }
+        media.shutdown().unwrap();
+    }
 }
 
 #[tauri::command]
@@ -1774,101 +1997,76 @@ pub fn get_available_tts_packs(app: AppHandle) -> Result<Vec<TtsPackInfo>, Strin
 
 #[tauri::command]
 #[specta::specta]
-pub fn download_tts_pack(app: AppHandle, pack_id: String) -> Result<(), String> {
-    if pack_id.trim().is_empty() {
-        return Err("TTS pack id is required.".to_string());
-    }
-
+pub fn install_tts_model(
+    app: AppHandle,
+    provider_id: String,
+    model_id: String,
+) -> Result<(), String> {
+    let installation = crate::tts::Installation::begin(&provider_id, &model_id)?;
     let manager = app.state::<Arc<TtsManager>>().inner().clone();
-    let event_app = app.clone();
-    let event_pack_id = pack_id.clone();
-    let cancel_flag = crate::artifact_download::register_download_cancel_flag("tts", &pack_id);
-    // download_pack has a large async state machine that overflows the default 2 MB tokio
-    // worker stack on macOS ARM64. Spawn a dedicated OS thread with TTS_COMMAND_STACK_BYTES.
-    thread::Builder::new()
-        .name("tts-command-download-pack".to_string())
-        .stack_size(TTS_COMMAND_STACK_BYTES)
-        .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(rt) => rt,
-                Err(err) => {
-                    let msg = format!("Failed to start TTS download runtime: {err}");
-                    warn!("{msg}");
-                    emit_tts_pack_download_progress(
-                        &event_app,
-                        &event_pack_id,
-                        "failed",
-                        Some(&msg),
-                    );
-                    return;
-                }
-            };
-            emit_tts_pack_download_progress(&event_app, &event_pack_id, "preparing", None);
-            let result =
-                runtime.block_on(manager.download_pack(&pack_id, Some(Arc::clone(&cancel_flag))));
-            crate::artifact_download::clear_download_cancel_flag("tts", &event_pack_id);
-            match result {
-                Ok(()) => {
-                    emit_tts_pack_download_progress(&event_app, &event_pack_id, "complete", None)
-                }
-                Err(error) => {
-                    warn!("TTS pack download failed for {event_pack_id}: {error}");
-                    emit_tts_pack_download_progress(
-                        &event_app,
-                        &event_pack_id,
-                        "failed",
-                        Some(&error),
-                    );
-                }
-            }
-        })
-        .map_err(|err| format!("Failed to start TTS download thread: {err}"))?;
-    Ok(())
-}
-
-fn emit_tts_pack_download_progress(
-    app: &AppHandle,
-    pack_id: &str,
-    stage: &str,
-    error: Option<&str>,
-) {
-    let payload = serde_json::json!({
-        "repo_id": pack_id,
-        "stage": stage,
-        "file": null,
-        "file_index": null,
-        "file_count": null,
-        "downloaded_bytes": null,
-        "total_bytes": null,
-        "error": error,
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = manager.install_model(installation).await {
+            warn!("TTS model installation failed for {provider_id}/{model_id}: {error}");
+        }
     });
-    let _ = app.emit("tts-hf-download-progress", payload);
+    Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn remove_tts_pack(app: AppHandle, pack_id: String) -> Result<(), String> {
-    let manager = app.state::<Arc<TtsManager>>();
-    manager.remove_pack(&pack_id)
+pub async fn remove_tts_model(
+    app: AppHandle,
+    provider_id: String,
+    model_id: String,
+) -> Result<(), String> {
+    let manager = app.state::<Arc<TtsManager>>().inner().clone();
+    run_background("tts-remove-pack", move || async move {
+        manager.remove_model(&provider_id, &model_id)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn list_tts_voice_presets(app: AppHandle) -> Result<Vec<TtsVoicePreset>, String> {
-    let mut settings = get_settings(&app);
     let profiles = list_voice_profiles(&app)?;
-    let removed_presets = settings.delete_tts_presets_for_missing_profiles(
-        profiles.iter().map(|profile| profile.id.as_str()),
-    );
-    let removed_retired_presets =
+    Ok(crate::settings::update(&app, |settings| {
+        settings.delete_tts_presets_for_missing_profiles(
+            profiles.iter().map(|profile| profile.id.as_str()),
+        );
         settings.delete_tts_presets_for_models(crate::tts::retired_tts_model_ids().iter().copied());
-    if removed_presets > 0 || removed_retired_presets > 0 {
-        write_settings(&app, settings.clone());
-    }
-    Ok(settings.tts_voice_presets)
+        settings.tts_voice_presets.clone()
+    }))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn materialize_tts_catalog_voice(
+    app: AppHandle,
+    selection: TtsCatalogVoiceSelection,
+) -> Result<TtsVoicePreset, String> {
+    run_background("tts-materialize-catalog-voice", move || async move {
+        let prepared = PreparedCatalogVoice::new(selection)?;
+        Ok(crate::settings::update(&app, |settings| {
+            prepared.commit(settings)
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn update_default_tts_voice(
+    app: AppHandle,
+    expected: crate::settings::TtsVoiceSnapshot,
+    input: TtsVoicePresetInput,
+) -> Result<crate::settings::TtsVoiceSnapshot, String> {
+    run_background("tts-update-default-voice", move || async move {
+        crate::settings::try_update(&app, |settings| {
+            settings.update_default_tts_voice(expected, input)
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1877,12 +2075,11 @@ pub fn create_tts_voice_preset(
     app: AppHandle,
     input: TtsVoicePresetInput,
 ) -> Result<TtsVoicePreset, String> {
-    let mut settings = get_settings(&app);
     let preset = preset_from_input(input, None)?;
-    settings.upsert_tts_preset(preset.clone());
-    settings.set_active_tts_preset_id(Some(preset.id.clone()));
-    settings.sync_legacy_tts_state_from_active_preset();
-    write_settings(&app, settings);
+    crate::settings::update(&app, |settings| {
+        settings.upsert_tts_preset(preset.clone());
+        settings.set_active_tts_preset_id(Some(preset.id.clone()));
+    });
     Ok(preset)
 }
 
@@ -1893,31 +2090,26 @@ pub fn update_tts_voice_preset(
     preset_id: String,
     input: TtsVoicePresetInput,
 ) -> Result<TtsVoicePreset, String> {
-    let mut settings = get_settings(&app);
-    if settings.tts_preset(&preset_id).is_none() {
-        return Err(format!("Unknown voice preset '{}'.", preset_id));
-    }
-
     let preset = preset_from_input(input, Some(preset_id.clone()))?;
-    settings.upsert_tts_preset(preset.clone());
-    if settings.tts_active_preset_id.as_deref() == Some(preset_id.as_str()) {
-        settings.sync_legacy_tts_state_from_active_preset();
-    }
-    write_settings(&app, settings);
+    crate::settings::try_update(&app, |settings| {
+        if settings.tts_preset(&preset_id).is_none() {
+            return Err(format!("Unknown voice preset '{}'.", preset_id));
+        }
+        settings.upsert_tts_preset(preset.clone());
+        Ok(())
+    })?;
     Ok(preset)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn delete_tts_voice_preset(app: AppHandle, preset_id: String) -> Result<(), String> {
-    let mut settings = get_settings(&app);
-    if !settings.delete_tts_preset(&preset_id) {
-        return Err(format!("Unknown voice preset '{}'.", preset_id));
-    }
-    settings.set_active_tts_preset_id(settings.tts_active_preset_id.clone());
-    settings.sync_legacy_tts_state_from_active_preset();
-    write_settings(&app, settings);
-    Ok(())
+    crate::settings::try_update(&app, |settings| {
+        if !settings.delete_tts_preset(&preset_id) {
+            return Err(format!("Unknown voice preset '{}'.", preset_id));
+        }
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -1926,14 +2118,14 @@ pub fn set_active_tts_voice_preset(
     app: AppHandle,
     preset_id: String,
 ) -> Result<TtsVoicePreset, String> {
-    let mut settings = get_settings(&app);
-    let Some(preset) = settings.tts_preset(&preset_id).cloned() else {
-        return Err(format!("Unknown voice preset '{}'.", preset_id));
-    };
-    settings.set_active_tts_preset_id(Some(preset_id));
-    settings.sync_legacy_tts_state_from_active_preset();
-    write_settings(&app, settings);
-    Ok(preset)
+    crate::settings::try_update(&app, |settings| {
+        let preset = settings
+            .tts_preset(&preset_id)
+            .cloned()
+            .ok_or_else(|| format!("Unknown voice preset '{}'.", preset_id))?;
+        settings.set_active_tts_preset_id(Some(preset_id));
+        Ok(preset)
+    })
 }
 
 #[tauri::command]
@@ -1955,62 +2147,76 @@ pub fn create_tts_voice_profile(
 
 #[tauri::command]
 #[specta::specta]
-pub fn import_tts_voice_profile_sample(
+pub async fn import_tts_voice_profile_sample(
     app: AppHandle,
-    transcription_manager: State<'_, Arc<TranscriptionManager>>,
     profile_id: String,
     source_path: String,
     transcript: Option<String>,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
-    import_tts_voice_profile_sample_impl(
-        app,
-        Arc::clone(transcription_manager.inner()),
-        profile_id,
-        source_path,
-        transcript,
-    )
+    import_tts_voice_profile_sample_impl(app, profile_id, source_path, transcript).await
 }
 
-pub(crate) fn import_tts_voice_profile_sample_impl(
+pub(crate) async fn import_tts_voice_profile_sample_impl(
     app: AppHandle,
-    transcription_manager: Arc<TranscriptionManager>,
     profile_id: String,
     source_path: String,
     transcript: Option<String>,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
-    let descriptor = import_profile_reference_audio(&app, &profile_id, &source_path, transcript)?;
-    let has_transcript = descriptor
-        .transcript
-        .as_deref()
-        .is_some_and(|value| !value.trim().is_empty());
-    if has_transcript {
-        return Ok(descriptor);
-    }
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
+    let settings = crate::settings::get_settings(&app);
+    tokio::task::spawn_blocking(move || {
+        let descriptor =
+            import_profile_reference_audio(&app, &profile_id, &source_path, transcript)?;
+        let has_transcript = descriptor
+            .transcript
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty());
+        if has_transcript {
+            return Ok(descriptor);
+        }
 
-    match maybe_backfill_profile_transcript(&app, &profile_id, |reference_audio_path| {
-        transcription_manager.initiate_model_load();
-        let audio_16k = read_wav_as_mono_16k(reference_audio_path)?;
-        if audio_16k.is_empty() {
-            return Ok(None);
+        match maybe_backfill_profile_transcript(&app, &profile_id, |reference_audio_path| {
+            if cancellation.is_cancelled() {
+                return Err("Transcription cancelled.".into());
+            }
+            let transcription_manager = crate::managers::background_transcription(&app)
+                .ok_or_else(|| {
+                    "Selected background transcription engine is unavailable.".to_string()
+                })?;
+            let audio_16k = read_wav_as_mono_16k(reference_audio_path)?;
+            if audio_16k.is_empty() {
+                return Ok(None);
+            }
+            let (transcript, _) = transcription_manager
+                .transcribe_with_segments_and_settings(
+                    Arc::new(audio_16k),
+                    settings.clone(),
+                    crate::managers::TranscriptionTextPolicy::Dictation,
+                    &cancellation,
+                )
+                .map_err(|err| format!("Failed to auto-transcribe voice reference audio: {err}"))?;
+            if cancellation.is_cancelled() {
+                return Err("Transcription cancelled.".into());
+            }
+            let trimmed = transcript.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(trimmed.to_string()))
+        }) {
+            Ok(updated) => Ok(updated),
+            Err(err) => {
+                warn!(
+                    "Could not auto-transcribe reference audio for profile '{}': {}",
+                    profile_id, err
+                );
+                Ok(descriptor)
+            }
         }
-        let transcript = transcription_manager
-            .transcribe(Arc::new(audio_16k))
-            .map_err(|err| format!("Failed to auto-transcribe voice reference audio: {err}"))?;
-        let trimmed = transcript.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(trimmed.to_string()))
-    }) {
-        Ok(updated) => Ok(updated),
-        Err(err) => {
-            warn!(
-                "Could not auto-transcribe reference audio for profile '{}': {}",
-                profile_id, err
-            );
-            Ok(descriptor)
-        }
-    }
+    })
+    .await
+    .map_err(|error| format!("Voice reference import task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -2036,15 +2242,6 @@ pub fn clear_profile_collected_data(
     profile_id: String,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
     clear_collected_data(&app, &profile_id)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_voice_profile_progress(
-    app: AppHandle,
-    profile_id: String,
-) -> Result<TtsVoiceProfileDescriptor, String> {
-    get_profile_progress(&app, &profile_id)
 }
 
 #[tauri::command]
@@ -2154,48 +2351,39 @@ async fn convert_voice_source(
 
     let (provider_id, model_id) = resolve_voice_changer_model(provider_id, model_id)?;
     let profile = resolve_voice_profile(&app, &profile_id)?;
-    let _model_use_guard = app
+    let tts = app
         .try_state::<Arc<TtsManager>>()
-        .map(|manager| manager.track_model_use(Some(model_id.as_str())));
+        .ok_or_else(|| "Speech output manager is not available.".to_string())?;
+    let model = tts.acquire_managed_model(&provider_id, Some(&model_id))?;
+    tts.ensure_managed_speech_runtime_available(&provider_id)
+        .await?;
     let sidecar = app
         .try_state::<Arc<crate::sidecar::SidecarManager>>()
         .ok_or_else(|| "Speech runtime manager is not available.".to_string())?;
     let sidecar = Arc::clone(&*sidecar);
-    let sidecar_for_start = Arc::clone(&sidecar);
-    tokio::task::spawn_blocking(move || sidecar_for_start.ensure_speech_runtime())
+    let session = tokio::task::spawn_blocking(move || sidecar.ensure_speech_runtime())
         .await
         .map_err(|err| format!("Failed to start Speech runtime: {err}"))??;
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(300))
-        .build()
-        .map_err(|err| format!("Failed to create voice changer client: {err}"))?;
+    let job = tts.managed_speech_job(session.clone(), model.clone(), None)?;
     let request_payload = serde_json::json!({
+        "job_revision": job.revision(),
         "source_audio_path": source.to_string_lossy(),
+        "model_binding": model.binding(),
         "provider_id": provider_id.clone(),
         "model": model_id.clone(),
         "profile_id": profile_id,
         "tau": tau.unwrap_or(0.3).clamp(0.0, 1.0),
     });
-    let mut response = client
-        .post("http://127.0.0.1:8008/v1/audio/voice-conversion")
+    let response = session
+        .request(
+            crate::owned_speech_runtime::SpeechOperation::VoiceConversion,
+            std::time::Duration::from_secs(300),
+        )?
         .json(&request_payload)
         .send()
         .await
         .map_err(|err| format!("Voice Changer request failed: {err}"))?;
-
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        let sidecar_for_restart = Arc::clone(&sidecar);
-        tokio::task::spawn_blocking(move || sidecar_for_restart.restart_speech_runtime())
-            .await
-            .map_err(|err| format!("Failed to restart Speech runtime: {err}"))??;
-        response = client
-            .post("http://127.0.0.1:8008/v1/audio/voice-conversion")
-            .json(&request_payload)
-            .send()
-            .await
-            .map_err(|err| format!("Voice Changer request failed after runtime restart: {err}"))?;
-    }
 
     if !response.status().is_success() {
         let status = response.status();
@@ -2206,10 +2394,12 @@ async fn convert_voice_source(
         return Err(format!("Voice Changer failed ({status}): {detail}"));
     }
 
+    let proof = job.drain_proof(response.headers());
     let bytes = response
         .bytes()
         .await
         .map_err(|err| format!("Failed to read converted voice audio: {err}"))?;
+    job.confirm_drained(proof);
     if bytes.is_empty() {
         return Err("Voice Changer returned empty audio.".to_string());
     }
@@ -2234,4 +2424,169 @@ async fn convert_voice_source(
         provider_id,
         model_id,
     })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn tts_speak_with_preset(
+    app: AppHandle,
+    text: String,
+    locale: Option<String>,
+    preset_id: String,
+    trigger: Option<String>,
+    remember_last_output: Option<bool>,
+) -> Result<(), String> {
+    let normalized_preset_id = preset_id.trim().to_string();
+    if normalized_preset_id.is_empty() {
+        return Err("A voice preset is required for Reader playback.".to_string());
+    }
+
+    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
+    speak_request(
+        manager,
+        SpeakRequest {
+            text,
+            locale,
+            preferred_voice_id: None,
+            preset_id: Some(normalized_preset_id),
+            inline_preset: None,
+            trigger,
+            remember_last_output: remember_last_output.unwrap_or(false),
+        },
+        "tts-command-speak-preset",
+    )
+    .await
+    .map(|_| ())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_tts_voice(
+    app: AppHandle,
+    voice_id: Option<String>,
+    preview_text: Option<String>,
+) -> Result<(), String> {
+    let manager = Arc::clone(&*app.state::<Arc<TtsManager>>());
+    speak_request(
+        manager,
+        default_preview_request(voice_id, normalize_optional_string(preview_text)),
+        "tts-command-preview-voice",
+    )
+    .await
+    .map(|_| ())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_voice_profile_progress(
+    app: AppHandle,
+    profile_id: String,
+) -> Result<TtsVoiceProfileDescriptor, String> {
+    get_profile_progress(&app, &profile_id)
+}
+
+#[cfg(test)]
+mod reader_alignment_tests {
+    use super::*;
+    #[test]
+    fn audio_completion_distinguishes_precise_partial_failed_and_skipped_outcomes() {
+        assert!(matches!(
+            alignment_outcome(2, 2, None),
+            ReaderAlignmentOutcome::Succeeded { aligned_count: 2 }
+        ));
+        assert!(matches!(
+            alignment_outcome(2, 1, None),
+            ReaderAlignmentOutcome::Fallback {
+                aligned_count: 1,
+                pending_count: 1,
+                ..
+            }
+        ));
+        assert!(matches!(
+            alignment_outcome(2, 0, Some("model setup failed".into())),
+            ReaderAlignmentOutcome::Fallback {
+                aligned_count: 0,
+                pending_count: 2,
+                ..
+            }
+        ));
+        assert!(matches!(
+            alignment_outcome(2, 2, Some("unverified completion".into())),
+            ReaderAlignmentOutcome::Fallback {
+                pending_count: 0,
+                ..
+            }
+        ));
+        assert_eq!(
+            serde_json::to_value(ReaderAlignmentOutcome::Skipped).unwrap()["status"],
+            "skipped"
+        );
+    }
+    #[test]
+    fn process_success_requires_matching_real_word_timing_files() {
+        let root = tempfile::tempdir().unwrap();
+        let audio = root.path().join("unit.wav");
+        let jobs = vec![(audio.clone(), "Two words.".into())];
+        assert!(verify_reader_alignment_result(br#"{"aligned":1,"total":1}"#, &jobs).is_err());
+        fs::write(
+            reader_word_timings_path(&audio),
+            br#"[{"start_ms":0,"end_ms":100},{"start_ms":100,"end_ms":200}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            verify_reader_alignment_result(br#"{"aligned":1,"total":1}"#, &jobs).unwrap(),
+            1
+        );
+        assert!(verify_reader_alignment_result(br#"{"aligned":0,"total":1}"#, &jobs).is_err());
+        assert!(verify_reader_alignment_result(br#"{"aligned":1,"total":2}"#, &jobs).is_err());
+        assert!(verify_reader_alignment_result(b"not a report", &jobs).is_err());
+    }
+    #[test]
+    fn incomplete_alignment_remains_an_explicit_retryable_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let jobs = vec![
+            (root.path().join("one.wav"), "One.".into()),
+            (root.path().join("two.wav"), "Two.".into()),
+        ];
+        fs::write(
+            reader_word_timings_path(&jobs[0].0),
+            br#"[{"start_ms":0,"end_ms":100}]"#,
+        )
+        .unwrap();
+        let count = verify_reader_alignment_result(br#"{"aligned":1,"total":2}"#, &jobs).unwrap();
+        assert!(matches!(
+            alignment_outcome(2, count, None),
+            ReaderAlignmentOutcome::Fallback {
+                aligned_count: 1,
+                pending_count: 1,
+                ..
+            }
+        ));
+    }
+    #[test]
+    fn present_but_invalid_precise_sidecars_are_retryable() {
+        let root = tempfile::tempdir().unwrap();
+        let audio = root.path().join("unit.wav");
+        fs::write(
+            reader_word_timings_path(&audio),
+            br#"[{"start_ms":0,"end_ms":100}]"#,
+        )
+        .unwrap();
+        assert!(load_reader_word_timings(&audio, "Two words.").is_none());
+        assert_eq!(reader_word_timings(&audio, "Two words.", 300).0.len(), 2);
+        assert!(!reader_word_timings(&audio, "Two words.", 300).1);
+    }
+    #[test]
+    fn alignment_input_has_private_permissions_and_is_deleted_with_its_owner() {
+        let file = stage_reader_alignment_manifest(b"private reader fixture input").unwrap();
+        let path = file.path().to_path_buf();
+        assert_eq!(fs::read(&path).unwrap(), b"private reader fixture input");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+        }
+        drop(file);
+        assert!(!path.exists());
+    }
 }

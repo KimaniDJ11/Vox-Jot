@@ -7,12 +7,16 @@ import type {
   ProviderDescriptor,
 } from "@/lib/modelPlatform";
 import { VoiceCloningSection } from "./VoiceCloningSection";
+import { save } from "@tauri-apps/plugin-dialog";
+import { pcmFixture } from "@/test/pcmFixture";
 
 const commandMocks = vi.hoisted(() => ({
-  convoStartAudioCapture: vi.fn(),
-  convoStopAudioCapture: vi.fn(),
+  voiceSampleStart: vi.fn(),
+  voiceSampleStop: vi.fn(),
+  voiceSampleCancel: vi.fn().mockResolvedValue(undefined),
+  voiceSampleSave: vi.fn(),
   saveTtsVoiceProfileReferenceAudio: vi.fn(),
-  downloadTtsPack: vi.fn(),
+  installTtsModel: vi.fn(),
   cancelArtifactDownload: vi.fn(),
 }));
 
@@ -138,7 +142,7 @@ describe("VoiceCloningSection", () => {
     installLocalStorageMock();
     window.localStorage.clear();
     vi.clearAllMocks();
-    commandMocks.downloadTtsPack.mockResolvedValue({
+    commandMocks.installTtsModel.mockResolvedValue({
       status: "ok",
       data: null,
     });
@@ -224,6 +228,147 @@ describe("VoiceCloningSection", () => {
     await view.cleanup();
   });
 
+  const captureSpeech = () => ({
+    settings: { tts_enabled: true },
+    ttsEnabled: true,
+    cloneCapableModels: [cloneModel],
+    allProviders: [provider],
+    activeModel: cloneModel,
+    profiles: [],
+    busyProfileAction: null,
+    loadingPlatform: false,
+    statusMessage: null,
+    setStatusMessage: vi.fn(),
+    setBusyProfileAction: vi.fn(),
+    refreshProfiles: vi.fn(),
+    createPresetFromProfile: vi.fn(),
+  });
+
+  it("records and saves a complete native WAV through the normal reference-audio controls", async () => {
+    const speech = captureSpeech();
+    const wav = pcmFixture();
+    commandMocks.voiceSampleStart.mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+    commandMocks.voiceSampleStop.mockResolvedValue({ status: "ok", data: wav });
+    commandMocks.voiceSampleSave.mockResolvedValue({
+      status: "ok",
+      data: "/tmp/reference.wav",
+    });
+    vi.mocked(save).mockResolvedValue("/tmp/reference");
+    const view = await render(<VoiceCloningSection speech={speech as never} />);
+    await act(async () =>
+      (
+        view.container.querySelector(
+          'button[aria-label="Record from microphone"]',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    expect(view.container.textContent).toContain("Recording… tap Stop");
+    await act(async () =>
+      (
+        view.container.querySelector(
+          'button[aria-label="Stop recording"]',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    expect(commandMocks.voiceSampleStop).toHaveBeenCalledExactlyOnceWith(
+      commandMocks.voiceSampleStart.mock.calls[0][0],
+    );
+    expect(commandMocks.voiceSampleSave).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/reference.wav",
+      wav,
+    );
+    expect(speech.setStatusMessage).toHaveBeenLastCalledWith(
+      "Recording saved. Ready to generate.",
+    );
+    expect(view.container.textContent).toContain("reference.wav");
+    await view.cleanup();
+  });
+
+  it("cancels pending microphone startup visibly and never treats late readiness as a recording", async () => {
+    const speech = captureSpeech();
+    let ready!: (result: { status: "ok"; data: null }) => void;
+    commandMocks.voiceSampleStart.mockReturnValue(
+      new Promise((done) => {
+        ready = done;
+      }),
+    );
+    commandMocks.voiceSampleCancel.mockResolvedValue(undefined);
+    const view = await render(<VoiceCloningSection speech={speech as never} />);
+    await act(async () =>
+      (
+        view.container.querySelector(
+          'button[aria-label="Record from microphone"]',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    expect(speech.setStatusMessage).toHaveBeenLastCalledWith(
+      "listen.voiceCloning.startingRecording",
+    );
+    expect(
+      view.container.querySelector(
+        '[aria-label="listen.voiceCloning.recordingAudio"]',
+      ),
+    ).toBeNull();
+    await act(async () =>
+      (
+        view.container.querySelector(
+          'button[aria-label="Stop recording"]',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    expect(commandMocks.voiceSampleCancel).toHaveBeenCalledWith(
+      commandMocks.voiceSampleStart.mock.calls[0][0],
+    );
+    await act(async () => ready({ status: "ok", data: null }));
+    expect(
+      view.container.querySelector(
+        'button[aria-label="Record from microphone"]',
+      ),
+    ).not.toBeNull();
+    expect(commandMocks.voiceSampleStop).not.toHaveBeenCalled();
+    expect(commandMocks.voiceSampleSave).not.toHaveBeenCalled();
+    await view.cleanup();
+  });
+
+  it("closing a Save dialog's view prevents a late selection from writing or changing a new draft", async () => {
+    const speech = captureSpeech();
+    let choose!: (path: string | null) => void;
+    commandMocks.voiceSampleStart.mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+    commandMocks.voiceSampleStop.mockResolvedValue({
+      status: "ok",
+      data: pcmFixture(),
+    });
+    vi.mocked(save).mockReturnValue(
+      new Promise((done) => {
+        choose = done;
+      }),
+    );
+    const view = await render(<VoiceCloningSection speech={speech as never} />);
+    await act(async () =>
+      (
+        view.container.querySelector(
+          'button[aria-label="Record from microphone"]',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    await act(async () =>
+      (
+        view.container.querySelector(
+          'button[aria-label="Stop recording"]',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    await view.cleanup();
+    await act(async () => choose("/tmp/late.wav"));
+    expect(commandMocks.voiceSampleSave).not.toHaveBeenCalled();
+  });
+
   it("shows downloadable clone-capable models without marking them selected", async () => {
     const view = await render(
       <VoiceCloningSection
@@ -271,7 +416,10 @@ describe("VoiceCloningSection", () => {
       (downloadButton as HTMLButtonElement | null)?.click();
     });
 
-    expect(commandMocks.downloadTtsPack).toHaveBeenCalledWith("openvoice");
+    expect(commandMocks.installTtsModel).toHaveBeenCalledWith(
+      "openvoice",
+      "openvoice",
+    );
 
     await view.cleanup();
   });
@@ -325,7 +473,10 @@ describe("VoiceCloningSection", () => {
       downloadButton?.click();
     });
 
-    expect(commandMocks.downloadTtsPack).toHaveBeenCalledWith("openvoice");
+    expect(commandMocks.installTtsModel).toHaveBeenCalledWith(
+      "openvoice",
+      "openvoice",
+    );
 
     await view.cleanup();
   });

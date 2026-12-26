@@ -1,8 +1,8 @@
 //! Neural denoiser runtime (DeepFilterNet) — the SOTA, full-band 48 kHz engine
 //! for Enhance Audio. DeepFilterNet's only practical distribution is PyTorch, so
-//! this runs it through a Python sidecar using the same on-demand runtime
-//! bootstrap as the Reader extractor (Homebrew-first interpreter + a managed
-//! `venv` created with `--clear`). The runtime is installed lazily the first time
+//! this still uses a Homebrew-first interpreter and a managed `venv` created
+//! with `--clear`. Reader has an independent self-contained preparation owner.
+//! The denoiser runtime is installed lazily the first time
 //! the user selects this engine; RNNoise and spectral subtraction stay native and
 //! need none of this.
 
@@ -69,8 +69,8 @@ fn python_version_supported(path: &Path) -> bool {
 
 // Prefer a Homebrew/framework Python. A uv-managed standalone interpreter on PATH
 // builds a broken venv (stdlib resolves to a build-time `/install` prefix), so the
-// Reader/OCR/denoise sidecars all bootstrap from Homebrew first. (Mirrors
-// `locate_reader_python`; see the Reader runtime notes.)
+// OCR/denoise bootstrap still prefers Homebrew. Reader owns a separately
+// prepared self-contained runtime and does not use this interpreter discovery.
 fn locate_bootstrap_python() -> Option<PathBuf> {
     for variable in ["VOX_JOT_DENOISE_PYTHON", "VOX_JOT_READER_PYTHON"] {
         if let Some(path) = python_from_env(variable) {

@@ -30,6 +30,15 @@ public func processTextWithSystemPrompt(
     return responsePtr
 }
 
+@_cdecl("answer_with_system_prompt_apple")
+public func answerWithSystemPrompt(
+    _ systemPrompt: UnsafePointer<CChar>,
+    _ userContent: UnsafePointer<CChar>,
+    maxTokens: Int32
+) -> UnsafeMutablePointer<AppleLLMResponse> {
+    return processTextWithSystemPrompt(systemPrompt, userContent, maxTokens: maxTokens)
+}
+
 @_cdecl("get_frontmost_app_context_apple")
 public func getFrontmostAppContextApple() -> UnsafeMutablePointer<FrontmostAppResponse> {
     let responsePtr = FrontmostAppPointer.allocate(capacity: 1)

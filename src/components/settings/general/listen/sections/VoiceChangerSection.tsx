@@ -1,3 +1,4 @@
+import type { ArtifactProgress } from "@/bindings";
 import React, {
   useCallback,
   useEffect,
@@ -23,9 +24,9 @@ import {
 } from "lucide-react";
 
 import { commands } from "@/bindings";
+import { useVoiceSampleRecording } from "@/hooks/useVoiceSampleRecording";
 import { convertVoiceRecording, convertVoiceSample } from "@/lib/voiceChanger";
 import ModelListControls from "@/components/model-hub/ModelListControls";
-import { ActionIconButton } from "@/components/ui/ActionIconButton";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { AudioPlayer } from "@/components/ui/AudioPlayer";
@@ -62,8 +63,8 @@ import {
   voiceChangerModelKey,
 } from "../voiceChangerModels";
 import {
+  ttsModelKey,
   getModelLanguageItems,
-  huggingFaceRepoIdFromSourceUrl,
   isDraftVoiceModelAvailable,
   ttsModelSupportsLanguage,
 } from "../utils";
@@ -132,17 +133,6 @@ function writeVoiceChangerDraft(selection: VoiceChangerModelSelection) {
 
 type WaitPhase = "download" | "prepare" | "finalize" | "convert" | "loadOutput";
 
-interface TtsHfDownloadProgress {
-  repo_id: string;
-  stage: string;
-  file?: string | null;
-  file_index?: number | null;
-  file_count?: number | null;
-  downloaded_bytes?: number | null;
-  total_bytes?: number | null;
-  error?: string | null;
-}
-
 export const VoiceChangerSection: React.FC<{
   speech: ListenSpeechState;
   showTitle?: boolean;
@@ -181,9 +171,16 @@ export const VoiceChangerSection: React.FC<{
     ) ?? null;
   const [sourcePath, setSourcePath] = useState("");
   const [selectedProfileId, setSelectedProfileId] = useState("");
+  const profileInitialized = useRef(false);
   const [tau, setTau] = useState(0.3);
   const [isConverting, setIsConverting] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
+  const {
+    phase: recordingPhase,
+    isActive: isRecording,
+    start: startRecording,
+    stop: stopRecording,
+    cancel: cancelRecording,
+  } = useVoiceSampleRecording();
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [modelSearchQuery, setModelSearchQuery] = useState("");
   const [modelProviderFilter, setModelProviderFilter] = useState("all");
@@ -195,7 +192,7 @@ export const VoiceChangerSection: React.FC<{
   const [waitStartedAt, setWaitStartedAt] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [ttsDownloadProgress, setTtsDownloadProgress] = useState<
-    Record<string, TtsHfDownloadProgress>
+    Record<string, ArtifactProgress>
   >({});
   const [locallyDownloadingModelIds, setLocallyDownloadingModelIds] = useState<
     Record<string, true>
@@ -208,17 +205,18 @@ export const VoiceChangerSection: React.FC<{
   >({});
   const [outputPath, setOutputPath] = useState<string | null>(null);
   const [outputUrl, setOutputUrl] = useState<string | null>(null);
-  const isRecordingRef = useRef(false);
 
   useEffect(() => {
-    if (
-      selectedProfileId &&
-      readyProfiles.some((profile) => profile.id === selectedProfileId)
-    ) {
-      return;
-    }
-    setSelectedProfileId(readyProfiles[0]?.id ?? "");
-  }, [readyProfiles, selectedProfileId]);
+    if (speech.profileResourceStatus !== "ready") return;
+    const initialize = !profileInitialized.current;
+    profileInitialized.current = true;
+    setSelectedProfileId((current) => {
+      if (!current) return initialize ? (readyProfiles[0]?.id ?? "") : current;
+      return readyProfiles.some((profile) => profile.id === current)
+        ? current
+        : "";
+    });
+  }, [readyProfiles, speech.profileResourceStatus]);
 
   useEffect(() => {
     if (availableVoiceChangerModels.length === 0) {
@@ -239,31 +237,28 @@ export const VoiceChangerSection: React.FC<{
     selectedVoiceChangerModel,
   ]);
 
-  useTauriEvent<TtsHfDownloadProgress>("tts-hf-download-progress", (event) => {
+  useTauriEvent<ArtifactProgress>("artifact-download-progress", (event) => {
     const progress = event.payload;
-    if (!progress.repo_id) return;
+    if (progress.domain !== "tts") return;
     const matchingModel = voiceChangerModels.find(
-      (model) =>
-        model.id === progress.repo_id ||
-        huggingFaceRepoIdFromSourceUrl(model.source_url) === progress.repo_id,
+      (model) => ttsModelKey(model) === progress.artifact_id,
     );
     if (!matchingModel) return;
 
-    if (progress.stage === "complete") {
+    if (progress.phase === "complete") {
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[progress.repo_id];
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       setLocallyDownloadingModelIds((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       setLocalDownloadErrors((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       void speech.refreshAll();
@@ -272,19 +267,18 @@ export const VoiceChangerSection: React.FC<{
 
     setTtsDownloadProgress((current) => ({
       ...current,
-      [progress.repo_id]: progress,
-      [matchingModel.id]: progress,
+      [ttsModelKey(matchingModel)]: progress,
     }));
-    if (progress.stage === "failed") {
+    if (progress.phase === "failed") {
       setLocallyDownloadingModelIds((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       if (progress.error) {
         setLocalDownloadErrors((current) => ({
           ...current,
-          [matchingModel.id]: progress.error ?? "",
+          [ttsModelKey(matchingModel)]: progress.error ?? "",
         }));
       }
     }
@@ -296,10 +290,6 @@ export const VoiceChangerSection: React.FC<{
       modelId: draftModelId,
     });
   }, [draftModelId, draftProviderId]);
-
-  useEffect(() => {
-    isRecordingRef.current = isRecording;
-  }, [isRecording]);
 
   useEffect(() => {
     if (!waitPhase || waitStartedAt === null) return;
@@ -320,14 +310,6 @@ export const VoiceChangerSection: React.FC<{
       }
     };
   }, [outputUrl]);
-
-  useEffect(() => {
-    return () => {
-      if (isRecordingRef.current) {
-        void commands.convoStopAudioCapture();
-      }
-    };
-  }, []);
 
   const beginWait = useCallback((phase: WaitPhase, message: string) => {
     setWaitPhase(phase);
@@ -351,8 +333,15 @@ export const VoiceChangerSection: React.FC<{
   }, []);
 
   const applyConversionResult = useCallback(
-    async (result: Awaited<ReturnType<typeof convertVoiceSample>>) => {
+    async (
+      result: Awaited<ReturnType<typeof convertVoiceSample>>,
+      isCurrent?: () => boolean,
+    ) => {
       const nextUrl = await audioPathToBlobUrl(result.output_path);
+      if (isCurrent && !isCurrent()) {
+        URL.revokeObjectURL(nextUrl);
+        return;
+      }
       setSourcePath(result.source_path);
       setOutputPath(result.output_path);
       setOutputUrl((current) => {
@@ -472,16 +461,14 @@ export const VoiceChangerSection: React.FC<{
     try {
       clearOutput();
       setSourcePath("");
-      setStatus(
-        t("listen.voiceChanger.listening", {
-          defaultValue: "Listening. Tap stop when you are done speaking.",
-        }),
-      );
-      const result = await commands.convoStartAudioCapture();
-      if (result.status === "error") {
-        throw new Error(result.error);
+      setStatus(t("listen.voiceChanger.startingRecording"));
+      if (await startRecording()) {
+        setStatus(
+          t("listen.voiceChanger.listening", {
+            defaultValue: "Listening. Tap stop when you are done speaking.",
+          }),
+        );
       }
-      setIsRecording(true);
     } catch (error) {
       setStatus(
         errorToMessage(
@@ -498,13 +485,13 @@ export const VoiceChangerSection: React.FC<{
     isRecording,
     selectedProfileId,
     selectedVoiceChangerModel,
+    startRecording,
     t,
   ]);
 
   const stopMicCaptureAndConvert = useCallback(async () => {
-    if (!isRecording || isConverting) return;
+    if (!isRecording || recordingPhase === "stopping" || isConverting) return;
     const model = selectedVoiceChangerModel;
-    setIsRecording(false);
     setIsConverting(true);
     beginWait(
       "finalize",
@@ -512,12 +499,14 @@ export const VoiceChangerSection: React.FC<{
         defaultValue: "Finalizing microphone recording.",
       }),
     );
+    let sample: Awaited<ReturnType<typeof stopRecording>> = null;
     try {
-      const captureResult = await commands.convoStopAudioCapture();
-      if (captureResult.status === "error") {
-        throw new Error(captureResult.error);
+      sample = await stopRecording();
+      if (!sample) {
+        finishWait();
+        return;
       }
-      if (captureResult.data.length === 0) {
+      if (sample.wavBytes.length === 0) {
         throw new Error(
           t("listen.voiceChanger.noMicAudio", {
             defaultValue: "No microphone audio was captured.",
@@ -533,6 +522,7 @@ export const VoiceChangerSection: React.FC<{
         );
       }
       await ensureVoiceChangerModel();
+      if (!sample.isCurrent()) return;
       beginWait(
         "convert",
         t("listen.voiceChanger.converting", {
@@ -540,20 +530,22 @@ export const VoiceChangerSection: React.FC<{
         }),
       );
       const result = await convertVoiceRecording(
-        captureResult.data,
+        sample.wavBytes,
         selectedProfileId,
         tau,
         model.provider_id,
         model.id,
       );
+      if (!sample.isCurrent()) return;
       beginWait(
         "loadOutput",
         t("listen.voiceChanger.loadingOutput", {
           defaultValue: "Loading converted audio.",
         }),
       );
-      await applyConversionResult(result);
+      await applyConversionResult(result, sample.isCurrent);
     } catch (error) {
+      if (sample && !sample.isCurrent()) return;
       finishWait();
       setStatus(
         errorToMessage(
@@ -573,6 +565,8 @@ export const VoiceChangerSection: React.FC<{
     finishWait,
     isConverting,
     isRecording,
+    recordingPhase,
+    stopRecording,
     selectedProfileId,
     selectedVoiceChangerModel,
     t,
@@ -580,12 +574,23 @@ export const VoiceChangerSection: React.FC<{
   ]);
 
   const toggleMicCapture = useCallback(async () => {
+    if (recordingPhase === "starting") {
+      cancelRecording();
+      setStatus(null);
+      return;
+    }
     if (isRecording) {
       await stopMicCaptureAndConvert();
       return;
     }
     await startMicCapture();
-  }, [isRecording, startMicCapture, stopMicCaptureAndConvert]);
+  }, [
+    cancelRecording,
+    isRecording,
+    recordingPhase,
+    startMicCapture,
+    stopMicCaptureAndConvert,
+  ]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -776,17 +781,14 @@ export const VoiceChangerSection: React.FC<{
   );
   const clearTtsDownloadProgress = useCallback(
     (model: CatalogModelDescriptor) => {
-      const repoId =
-        huggingFaceRepoIdFromSourceUrl(model.source_url) ?? model.id;
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[model.id];
-        delete next[repoId];
+        delete next[ttsModelKey(model)];
         return next;
       });
       setLocalDownloadErrors((current) => {
         const next = { ...current };
-        delete next[model.id];
+        delete next[ttsModelKey(model)];
         return next;
       });
     },
@@ -804,15 +806,20 @@ export const VoiceChangerSection: React.FC<{
         return;
       }
       if (!model.downloadable || model.installed) return;
-      const progress = ttsDownloadProgress[model.id];
-      if (isDownloadActive(progress, locallyDownloadingModelIds[model.id])) {
+      const progress = ttsDownloadProgress[ttsModelKey(model)];
+      if (
+        isDownloadActive(
+          progress,
+          locallyDownloadingModelIds[ttsModelKey(model)],
+        )
+      ) {
         return;
       }
 
       clearTtsDownloadProgress(model);
       setLocallyDownloadingModelIds((current) => ({
         ...current,
-        [model.id]: true,
+        [ttsModelKey(model)]: true,
       }));
       setStatus(
         t("listen.voiceChanger.modelDownloadStarting", {
@@ -823,7 +830,10 @@ export const VoiceChangerSection: React.FC<{
 
       let downloadStarted = false;
       try {
-        const result = await commands.downloadTtsPack(model.id);
+        const result = await commands.installTtsModel(
+          model.provider_id,
+          model.id,
+        );
         if (result.status === "error") {
           throw new Error(result.error);
         }
@@ -837,14 +847,14 @@ export const VoiceChangerSection: React.FC<{
         );
         setLocalDownloadErrors((current) => ({
           ...current,
-          [model.id]: message,
+          [ttsModelKey(model)]: message,
         }));
         setStatus(message);
       } finally {
         if (!downloadStarted) {
           setLocallyDownloadingModelIds((current) => {
             const next = { ...current };
-            delete next[model.id];
+            delete next[ttsModelKey(model)];
             return next;
           });
         }
@@ -863,17 +873,20 @@ export const VoiceChangerSection: React.FC<{
     async (model: CatalogModelDescriptor) => {
       setCancellingDownloadModelIds((current) => ({
         ...current,
-        [model.id]: true,
+        [ttsModelKey(model)]: true,
       }));
       try {
-        const result = await commands.cancelArtifactDownload("tts", model.id);
+        const result = await commands.cancelArtifactDownload(
+          "tts",
+          ttsModelKey(model),
+        );
         if (result.status === "error") {
           setStatus(result.error);
         }
       } finally {
         setCancellingDownloadModelIds((current) => {
           const next = { ...current };
-          delete next[model.id];
+          delete next[ttsModelKey(model)];
           return next;
         });
       }
@@ -927,8 +940,8 @@ export const VoiceChangerSection: React.FC<{
       runnable: (model: CatalogModelDescriptor) => model.runnable,
       inProgress: (model: CatalogModelDescriptor) =>
         isDownloadActive(
-          ttsDownloadProgress[model.id],
-          locallyDownloadingModelIds[model.id],
+          ttsDownloadProgress[ttsModelKey(model)],
+          locallyDownloadingModelIds[ttsModelKey(model)],
         ),
       recommended: (model: CatalogModelDescriptor) =>
         isVoiceChangerCapableModel(model),
@@ -953,8 +966,8 @@ export const VoiceChangerSection: React.FC<{
       runnable: (model: CatalogModelDescriptor) => model.runnable,
       inProgress: (model: CatalogModelDescriptor) =>
         isDownloadActive(
-          ttsDownloadProgress[model.id],
-          locallyDownloadingModelIds[model.id],
+          ttsDownloadProgress[ttsModelKey(model)],
+          locallyDownloadingModelIds[ttsModelKey(model)],
         ),
       recommended: (model: CatalogModelDescriptor) =>
         isVoiceChangerCapableModel(model),
@@ -978,9 +991,11 @@ export const VoiceChangerSection: React.FC<{
   const renderModelCard = (model: CatalogModelDescriptor) => {
     const modelKey = voiceChangerModelKey(model.provider_id, model.id);
     const modelReady = isDraftVoiceModelAvailable(model);
-    const downloadProgress = ttsDownloadProgress[model.id];
-    const localDownloadError = localDownloadErrors[model.id] ?? null;
-    const locallyDownloading = Boolean(locallyDownloadingModelIds[model.id]);
+    const downloadProgress = ttsDownloadProgress[ttsModelKey(model)];
+    const localDownloadError = localDownloadErrors[ttsModelKey(model)] ?? null;
+    const locallyDownloading = Boolean(
+      locallyDownloadingModelIds[ttsModelKey(model)],
+    );
     const downloadActive = isDownloadActive(
       downloadProgress,
       locallyDownloading,
@@ -1028,7 +1043,7 @@ export const VoiceChangerSection: React.FC<{
       progressPct: byteProgress ?? fileProgress,
       indeterminate:
         !localDownloadError && byteProgress === null && fileProgress === null,
-      cancelling: Boolean(cancellingDownloadModelIds[model.id]),
+      cancelling: Boolean(cancellingDownloadModelIds[ttsModelKey(model)]),
       onCancel: downloadActive
         ? () => void cancelTtsModelDownload(model)
         : undefined,
@@ -1337,7 +1352,9 @@ export const VoiceChangerSection: React.FC<{
               variant={isRecording ? "danger" : "primary-soft"}
               size="sm"
               onClick={() => void toggleMicCapture()}
-              disabled={!canRecord && !isRecording}
+              disabled={
+                recordingPhase === "stopping" || (!canRecord && !isRecording)
+              }
               className="inline-flex items-center gap-1.5"
             >
               {isRecording ? (
@@ -1345,13 +1362,15 @@ export const VoiceChangerSection: React.FC<{
               ) : (
                 <Mic className="h-3.5 w-3.5" />
               )}
-              {isRecording
-                ? t("listen.voiceChanger.stopAndConvert", {
-                    defaultValue: "Stop & Convert",
-                  })
-                : t("listen.voiceChanger.recordMic", {
-                    defaultValue: "Record Mic",
-                  })}
+              {recordingPhase === "starting"
+                ? t("common.cancel")
+                : isRecording
+                  ? t("listen.voiceChanger.stopAndConvert", {
+                      defaultValue: "Stop & Convert",
+                    })
+                  : t("listen.voiceChanger.recordMic", {
+                      defaultValue: "Record Mic",
+                    })}
             </Button>
             <Button
               type="button"
@@ -1449,11 +1468,18 @@ export const VoiceChangerSection: React.FC<{
                 }
               >
                 {readyProfiles.length > 0 ? (
-                  readyProfiles.map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.label}
+                  <>
+                    <option value="">
+                      {t("listen.voiceChanger.chooseProfile", {
+                        defaultValue: "Choose a target profile",
+                      })}
                     </option>
-                  ))
+                    {readyProfiles.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.label}
+                      </option>
+                    ))}
+                  </>
                 ) : (
                   <option value="">
                     {t("listen.voiceChanger.noReadyProfiles", {
@@ -1520,15 +1546,12 @@ export const VoiceChangerSection: React.FC<{
             {outputUrl ? (
               <AudioPlayer
                 src={outputUrl}
-                onPlayRequest={async () => {
+                onPlayRequest={async (sessionId) => {
                   if (!outputPath) return;
-                  const result = await commands.playStoryAudio(outputPath);
-                  if (result.status === "error") {
-                    throw new Error(result.error);
-                  }
-                }}
-                onStopRequest={async () => {
-                  const result = await commands.stopStoryAudio();
+                  const result = await commands.playStoryAudio(
+                    outputPath,
+                    sessionId,
+                  );
                   if (result.status === "error") {
                     throw new Error(result.error);
                   }

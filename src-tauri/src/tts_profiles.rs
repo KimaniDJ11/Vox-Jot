@@ -1,12 +1,24 @@
 use crate::portable;
-use crate::settings::{get_settings, write_settings, TTS_PROVIDER_QWEN3_NATIVE_ID};
+use crate::settings::TTS_PROVIDER_QWEN3_NATIVE_ID;
 use crate::tts::supported_voice_profile_compatibility;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
+
+/// Cold profile controls can fail after changing files. Invalidate readers on
+/// every exit, including partial failures, without changing storage or audio
+/// algorithms. Background audio collection retains its existing progress events.
+struct ProfileMutation<'a>(&'a AppHandle);
+impl Drop for ProfileMutation<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.emit("tts-profiles-changed", ()) {
+            log::warn!("Could not notify voice profile readers: {error}");
+        }
+    }
+}
 
 const PROFILE_METADATA_FILE_NAME: &str = "profile.json";
 const REFERENCE_AUDIO_FILE_NAME: &str = "reference.wav";
@@ -178,6 +190,7 @@ pub fn create_voice_profile(
     description: Option<String>,
     transcript: Option<String>,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
+    let _mutation = ProfileMutation(app_handle);
     let trimmed_label = label.trim();
     if trimmed_label.is_empty() {
         return Err("Voice profile name cannot be empty.".to_string());
@@ -213,6 +226,7 @@ pub fn import_profile_reference_audio(
     source_path: &str,
     transcript: Option<String>,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
+    let _mutation = ProfileMutation(app_handle);
     let profile_dir = profile_dir(app_handle, profile_id)?;
     if !profile_dir.exists() {
         return Err("Voice profile not found.".to_string());
@@ -259,18 +273,16 @@ pub fn import_profile_reference_audio(
 }
 
 pub fn delete_voice_profile(app_handle: &AppHandle, profile_id: &str) -> Result<(), String> {
+    let _mutation = ProfileMutation(app_handle);
     let profile_dir = profile_dir(app_handle, profile_id)?;
     if profile_dir.exists() {
         fs::remove_dir_all(&profile_dir)
             .map_err(|err| format!("Failed to remove TTS voice profile: {err}"))?;
     }
 
-    let mut settings = get_settings(app_handle);
-    let selected_deleted_profile = settings.selected_tts_profile_id.as_deref() == Some(profile_id);
-    let removed_presets = settings.delete_tts_presets_for_profile(profile_id);
-    if removed_presets > 0 || selected_deleted_profile {
-        write_settings(app_handle, settings);
-    }
+    crate::settings::update(app_handle, |settings| {
+        settings.delete_tts_presets_for_profile(profile_id)
+    });
 
     Ok(())
 }
@@ -308,6 +320,7 @@ pub fn maybe_backfill_profile_transcript(
     profile_id: &str,
     mut transcribe_reference: impl FnMut(&Path) -> Result<Option<String>, String>,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
+    let _mutation = ProfileMutation(app_handle);
     let profile_dir = profile_dir(app_handle, profile_id)?;
     if !profile_dir.exists() {
         return Err("Voice profile not found.".to_string());
@@ -345,6 +358,7 @@ pub fn set_continuous_improvement(
     profile_id: &str,
     enabled: bool,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
+    let _mutation = ProfileMutation(app_handle);
     let profile_dir = profile_dir(app_handle, profile_id)?;
     if !profile_dir.exists() {
         return Err("Voice profile not found.".to_string());
@@ -381,6 +395,7 @@ pub fn clear_collected_data(
     app_handle: &AppHandle,
     profile_id: &str,
 ) -> Result<TtsVoiceProfileDescriptor, String> {
+    let _mutation = ProfileMutation(app_handle);
     let profile_dir = profile_dir(app_handle, profile_id)?;
     if !profile_dir.exists() {
         return Err("Voice profile not found.".to_string());

@@ -8,7 +8,6 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIcon;
 use tauri::{AppHandle, Manager, Theme};
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TrayIconState {
@@ -254,6 +253,27 @@ pub fn update_tray_menu(app: &AppHandle, state: &TrayIconState, locale: Option<&
             )?,
         };
 
+        if let Some(manager) = app.try_state::<Arc<crate::pinned_target::PinManager>>() {
+            let pin = manager.snapshot();
+            if let Some(target) = pin.target {
+                let label = MenuItem::with_id(
+                    app,
+                    "pinned_destination",
+                    format!("Pinned: {} · {}", target.app_name, target.locator.label),
+                    false,
+                    None::<&str>,
+                )?;
+                let clear = MenuItem::with_id(
+                    app,
+                    "clear_pin",
+                    "Clear pinned destination",
+                    true,
+                    None::<&str>,
+                )?;
+                menu.prepend(&label)?;
+                menu.insert(&clear, 1)?;
+            }
+        }
         tray.set_menu(Some(menu))?;
         tray.set_icon_as_template(true)?;
         Ok(())
@@ -265,8 +285,11 @@ pub fn update_tray_menu(app: &AppHandle, state: &TrayIconState, locale: Option<&
 }
 
 fn last_transcript_text(entry: &HistoryEntry) -> &str {
+    if let Some(delivery) = &entry.pinned_delivery {
+        return &delivery.text;
+    }
     entry
-        .pasted_text
+        .output_text
         .as_deref()
         .or(entry.post_processed_text.as_deref())
         .unwrap_or(&entry.transcription_text)
@@ -286,25 +309,21 @@ pub fn set_tray_visibility(app: &AppHandle, visible: bool) {
 }
 
 pub fn copy_last_transcript(app: &AppHandle) {
-    let history_manager = app.state::<Arc<HistoryManager>>();
-    let entry = match history_manager.get_latest_entry() {
-        Ok(Some(entry)) => entry,
-        Ok(None) => {
-            warn!("No transcription history entries available for tray copy.");
-            return;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let history = app.state::<Arc<HistoryManager>>().inner().clone();
+        match tauri::async_runtime::spawn_blocking(move || history.get_latest_entry()).await {
+            Ok(Ok(Some(entry))) => {
+                if let Err(error) =
+                    crate::text_output::copy(&app, last_transcript_text(&entry).to_owned()).await
+                {
+                    error!("Failed to copy last transcript: {error}");
+                }
+            }
+            Ok(Ok(None)) => warn!("No transcription history entries available for tray copy."),
+            error => error!("Failed to fetch last transcription: {error:?}"),
         }
-        Err(err) => {
-            error!("Failed to fetch last transcription entry: {}", err);
-            return;
-        }
-    };
-
-    if let Err(err) = app.clipboard().write_text(last_transcript_text(&entry)) {
-        error!("Failed to copy last transcript to clipboard: {}", err);
-        return;
-    }
-
-    info!("Copied last transcript to clipboard via tray.");
+    });
 }
 
 #[cfg(test)]
@@ -323,7 +342,9 @@ mod tests {
             post_processed_text: post_processed.map(|text| text.to_string()),
             post_process_prompt: None,
             dictionary_hits: Vec::new(),
-            pasted_text: post_processed.map(|text| text.to_string()),
+            output_text: post_processed.map(|text| text.to_string()),
+            output_report: None,
+            pinned_delivery: None,
             field_snapshot_text: None,
             field_snapshot_at: None,
             field_snapshot_status: crate::managers::history::FieldSnapshotStatus::NotRequested,

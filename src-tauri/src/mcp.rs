@@ -1,7 +1,7 @@
 use crate::helpers::subtitles::TimedSegment;
 use crate::http_api::{decode_wav_bytes, require_api_token, ApiState};
 use crate::settings::{TtsVoicePreset, TtsVoiceTuningSettings};
-use crate::tts::{speak_on_dedicated_thread, SpeakRequest, TtsManager};
+use crate::tts::{speak_request, SpeakRequest, TtsManager};
 use crate::tts_profiles::list_voice_profiles;
 use axum::{
     extract::{Json, State as AxumState},
@@ -309,7 +309,7 @@ async fn call_speak(state: &ApiState, arguments: Value) -> Result<Value, String>
         _ => None,
     };
 
-    speak_on_dedicated_thread(
+    speak_request(
         manager,
         SpeakRequest {
             text: text.to_string(),
@@ -332,9 +332,7 @@ async fn call_list_voices(state: &ApiState) -> Result<Value, String> {
         return Err("TTS manager is unavailable.".to_string());
     };
     let manager = manager.inner().clone();
-    let voices = tokio::task::spawn_blocking(move || manager.get_available_voices())
-        .await
-        .map_err(|err| format!("voice listing task failed: {err}"))??;
+    let voices = manager.get_available_voices().await?;
     json_text_result(&voices)
 }
 
@@ -356,16 +354,23 @@ async fn call_transcribe_wav(state: &ApiState, arguments: Value) -> Result<Value
         ));
     }
     let samples = decode_wav_bytes(&bytes)?;
-    // Background file engine: MCP-driven transcriptions must not block a
-    // live dictation in progress.
-    let Some(manager) = crate::managers::file_transcription_engine(&state.app) else {
+    let settings = crate::settings::get_settings(&state.app);
+    let scope = crate::cancellation::CancellationScope::default();
+    let cancellation = scope.token();
+    let Some(manager) = crate::managers::background_transcription(&state.app) else {
         return Err("TranscriptionManager is unavailable.".to_string());
     };
-    let (text, segments) =
-        tokio::task::spawn_blocking(move || manager.transcribe_with_segments(Arc::new(samples)))
-            .await
-            .map_err(|err| format!("transcription task failed: {err}"))?
-            .map_err(|err| err.to_string())?;
+    let (text, segments) = tokio::task::spawn_blocking(move || {
+        manager.transcribe_with_segments_and_settings(
+            Arc::new(samples),
+            settings,
+            crate::managers::TranscriptionTextPolicy::Dictation,
+            &cancellation,
+        )
+    })
+    .await
+    .map_err(|err| format!("transcription task failed: {err}"))?
+    .map_err(|err| err.to_string())?;
 
     #[derive(Serialize)]
     struct TranscribeResult {

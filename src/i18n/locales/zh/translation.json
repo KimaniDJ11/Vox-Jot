@@ -570,6 +570,14 @@
           "toggle_command_menu": {
             "name": "命令菜单",
             "description": "从任何地方打开命令面板。"
+          },
+          "pin_field": {
+            "name": "固定文本框",
+            "description": "点击文本框，然后使用“固定文本框”快捷键。即使您正在其他地方工作，下一次听写或会议转写也会追加到该文本框。需要辅助功能权限。消息绝不会自动发送。"
+          },
+          "clear_pin": {
+            "name": "取消固定文本框",
+            "description": "取消固定文本框"
           }
         },
         "errors": {
@@ -1637,6 +1645,10 @@
       "sidecarIdle": "辅助进程空闲",
       "app": "应用 {{count}} MB",
       "sidecar": "辅助进程 {{count}} MB"
+    },
+    "errors": {
+      "saveFailed": "无法保存你的更改：{{error}}",
+      "modelListFailed": "无法加载模型：{{error}}"
     }
   },
   "footer": {
@@ -1773,65 +1785,14 @@
     "speed": "速度"
   },
   "convo": {
-    "title": "康沃",
-    "selection": {
-      "label": "选择",
-      "title": "选择",
-      "emptyState": "突出显示任何应用程序中的文本，然后开始有关它的对话。",
-      "pastePrompt": "或者粘贴下面的文字来讨论：",
-      "refreshSelection": "刷新选择",
-      "copyLastReply": "复制上次回复",
-      "refreshFailed": "目前无法捕获选择内容或剪贴板片段。",
-      "copiedReply": "复制了上次的回复。",
-      "starterPrompts": ["总结所选文本", "重写一下更清楚", "拉出行动项目"]
-    },
     "settingsCoach": {
-      "label": "设置教练",
       "title": "设置教练",
-      "emptyState": "向我询问有关 Vox Jot 的功能和设置的任何信息。",
-      "openFailed": "无法打开该设置部分。",
-      "starterPrompts": [
-        "帮助我减少听写延迟",
-        "解释后处理设置",
-        "显示隐私相关设置"
-      ],
       "description": "询问 Vox Jot 设置的位置，然后直接跳转到推荐面板。",
       "placeholder": "如何开启按住说话？",
       "inputAriaLabel": "询问设置教练",
       "ask": "询问",
       "asking": "正在询问...",
       "failed": "设置教练执行失败。"
-    },
-    "filesContext": {
-      "label": "文件和上下文",
-      "title": "文件和上下文",
-      "emptyState": "粘贴文本、附加文件或选择要讨论的文件夹。",
-      "attachFiles": "附加文件",
-      "attachFolder": "附加文件夹",
-      "pasteText": "粘贴文本",
-      "cancel": "取消",
-      "charCount": "({{count}}k)",
-      "starterPrompts": [
-        "总结所附上下文",
-        "比较关键细节",
-        "在此背景下起草一份回应"
-      ]
-    },
-    "common": {
-      "speakReplies": "说出回复",
-      "resetConversation": "重置对话",
-      "typeMessage": "输入消息...",
-      "send": "发送",
-      "holdToSpeak": "按住说话",
-      "recording": "录音...",
-      "thinking": "想着……",
-      "unavailable": "PersonaPlex 会话需要 Apple Silicon（M1 或更高版本）。",
-      "helperNotRunning": "PersonaPlex 帮助程序未运行。在端口 8765 上启动音频服务器。",
-      "helperStarting": "启动 PersonaPlex 帮助程序...",
-      "helperStartFailed": "无法启动 PersonaPlex 音频帮助程序。",
-      "sendFailed": "助理无法回复该消息。",
-      "audioCaptureFailed": "无法开始音频捕获。检查麦克风权限。",
-      "audioTurnFailed": "音频开启失败。再试一次或改为键入。"
     }
   },
   "listen": {
@@ -1901,6 +1862,7 @@
       }
     },
     "voiceCloning": {
+      "startingRecording": "正在启动麦克风…",
       "cloneProfiles": "克隆配置文件",
       "cloneProfilesDescription": "创建可重复使用的语音克隆源配置文件，然后将任何准备好的配置文件转换为保存的语音预设。",
       "refresh": "刷新",
@@ -1942,6 +1904,7 @@
       "profiles": "型材"
     },
     "voiceChanger": {
+      "startingRecording": "正在启动麦克风…",
       "title": "变声器",
       "downloadingOpenVoice": "准备 OpenVoice 进行离线语音更改。",
       "preparing": "准备离线变声器。",
@@ -2044,6 +2007,8 @@
       "tunedVoice": "已调校",
       "unavailableVoiceModel": "模型不可用",
       "loadingVoices": "正在加载可用语音...",
+      "voiceLoadFailed": "部分语音无法加载。",
+      "retryVoiceLoad": "重试",
       "noVoiceSearchResults": "没有已安装的语音预设匹配这些筛选条件。",
       "tuning": "调校",
       "saveTunedVoice": "保存已调校语音",
@@ -2436,7 +2401,8 @@
         "playbackFailed": "阅读器播放失败。",
         "copyFailed": "无法复制文档文本。",
         "audioPrepareFailed": "无法准备阅读器音频。",
-        "audioExportFailed": "无法导出阅读器音频。"
+        "audioExportFailed": "无法导出阅读器音频。",
+        "removeFailed": "无法移除文档。"
       },
       "title": "阅读器",
       "description": "导入文档、朗读内容，并保存在本地阅读库中。",
@@ -2447,7 +2413,7 @@
       "emptyPreviewHint": "PDF、DOCX、EPUB、TXT 或 Markdown",
       "viewerEmptyTitle": "没有打开的文档",
       "viewerEmptyHint": "从你的库中选择一个文档",
-      "exportAudio": "导出 WAV",
+      "exportAudio": "导出 {{format}}",
       "exportingAudio": "正在导出",
       "libraryCardBadge": "{{kind}}，{{size}}",
       "sort": {
@@ -2639,7 +2605,8 @@
       "empty": "没有 OCR 发动机与当前的过滤器相匹配。",
       "download": {
         "preparing": "正在准备下载...",
-        "percent": "{{value}}%"
+        "percent": "{{value}}%",
+        "importing": "正在导入模型文件..."
       }
     },
     "tts": {
@@ -2671,7 +2638,8 @@
       "failed": "下载失败",
       "retry": "重试",
       "dismiss": "关闭",
-      "cancel": "取消下载"
+      "cancel": "取消下载",
+      "cancelling": "正在取消下载..."
     },
     "creativeAudio": {
       "title": "创意音频",
@@ -3749,6 +3717,34 @@
       "cancelDownload": "取消下载失败：{{detail}}",
       "deleteModel": "删除模型失败：{{detail}}",
       "extractModel": "解压模型失败：{{detail}}"
+    }
+  },
+  "pinnedTarget": {
+    "settingsTitle": "固定的目标位置",
+    "label": "保留录音的输入位置",
+    "description": "点击文本框，然后使用“固定文本框”快捷键。即使您正在其他地方工作，下一次听写或会议转写也会追加到该文本框。需要辅助功能权限。消息绝不会自动发送。",
+    "pinShortcut": "固定文本框",
+    "clearShortcut": "取消固定文本框",
+    "status": "已固定：{{app}}",
+    "bound": "已关联录音",
+    "next": "下次录音",
+    "clear": "取消固定",
+    "copied": "已复制保存的文本",
+    "copy": "复制保存的文本",
+    "working": "处理中…",
+    "retry": "重试后台插入",
+    "paste": "将应用置于前台并粘贴",
+    "dismiss": "关闭",
+    "inserted": "已插入到 {{app}}",
+    "loadError": "无法加载保存的投递记录。",
+    "delivery": {
+      "pending": "已保存 · 等待插入",
+      "delivering": "正在插入固定的文本框…",
+      "delivered": "已插入固定的文本框",
+      "deferred": "已保存 · 未插入",
+      "partial": "已部分插入 · 请检查文本框",
+      "uncertain": "插入未确认 · 请检查文本框",
+      "cancelled": "已保存 · 已取消投递"
     }
   }
 }

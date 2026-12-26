@@ -1,0 +1,17 @@
+mlx-audio[tts] @ https://github.com/Blaizzy/mlx-audio/archive/6b54ec6ecd99d0ad77dfa33dd129707e31bf051c.tar.gz
+mlx==0.32.2
+numpy==2.3.5
+transformers==5.17.0
+torch==2.13.0
+torchaudio==2.11.0
+fastapi==0.143.0
+starlette==1.7.0
+uvicorn==0.54.0
+websockets==17.2
+phonemizer-fork==3.3.2
+espeakng-loader==0.2.4
+g2p_en==2.1.0
+misaki[zh]==0.9.4
+pip==26.2.1
+setuptools==84.0.0
+wheel==0.47.0

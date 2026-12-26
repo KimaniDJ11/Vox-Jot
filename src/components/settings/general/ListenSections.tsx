@@ -1,23 +1,43 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsGroup } from "@/components/ui/SettingsGroup";
-import { useListenSpeechState } from "./listen/useListenSpeechState";
+import { VoiceInventoryStatus } from "./listen/VoiceInventoryStatus";
+import { SpeechResourceStatus } from "./listen/SpeechResourceStatus";
+import {
+  useListenSpeechState,
+  type ListenSpeechState,
+} from "./listen/useListenSpeechState";
 import { SavedVoiceProfilesSection } from "./listen/sections/SavedVoiceProfilesSection";
 import { VoiceArchitectSection } from "./listen/sections/VoiceArchitectSection";
 import { EngineLibraryPanel } from "./listen/sections/EngineLibraryPanel";
-import { SpeechPackManagerCard } from "./listen/sections/SpeechPackManagerCard";
 import { VoiceCloningSection } from "./listen/sections/VoiceCloningSection";
 import { AutoReadbackPanel } from "./listen/sections/AutoReadbackPanel";
 import { VoiceChangerSection } from "./listen/sections/VoiceChangerSection";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import type { ModelHubControlState } from "@/components/model-hub/modelHubControls";
 
+function ListenVoiceInventoryStatus({ speech }: { speech: ListenSpeechState }) {
+  return (
+    <>
+      <SpeechResourceStatus issues={speech.resourceIssues} />
+      <VoiceInventoryStatus
+        models={speech.voiceInventoryModels}
+        errors={speech.voiceInventory.errorsByModelKey}
+        onRetry={speech.voiceInventory.retryFailed}
+      />
+    </>
+  );
+}
+
 export const MyVoicesSection: React.FC<{
   showGroupTitle?: boolean;
 }> = ({ showGroupTitle = true }) => {
   const speech = useListenSpeechState();
   return (
-    <SavedVoiceProfilesSection speech={speech} showTitle={showGroupTitle} />
+    <>
+      <ListenVoiceInventoryStatus speech={speech} />
+      <SavedVoiceProfilesSection speech={speech} showTitle={showGroupTitle} />
+    </>
   );
 };
 
@@ -31,6 +51,7 @@ export const VoicesSection: React.FC<{
   const speech = useListenSpeechState();
   const content = (
     <div className="space-y-7">
+      <ListenVoiceInventoryStatus speech={speech} />
       <SegmentedControl<"profiles" | "voice-changer">
         value={view}
         onChange={setView}
@@ -81,7 +102,12 @@ export const VoiceDesignSection: React.FC<{
   showGroupTitle?: boolean;
 }> = ({ showGroupTitle = true }) => {
   const speech = useListenSpeechState();
-  return <VoiceArchitectSection speech={speech} showTitle={showGroupTitle} />;
+  return (
+    <>
+      <ListenVoiceInventoryStatus speech={speech} />
+      <VoiceArchitectSection speech={speech} showTitle={showGroupTitle} />
+    </>
+  );
 };
 
 export const EngineLibrarySection: React.FC<{
@@ -101,33 +127,18 @@ export const EngineLibrarySection: React.FC<{
 }) => {
   const speech = useListenSpeechState();
   return (
-    <EngineLibraryPanel
-      speech={speech}
-      showTitle={showGroupTitle}
-      titleActionTargetId={titleActionTargetId}
-      showActiveModelBanner={showActiveModelBanner}
-      hubSearchQuery={hubSearchQuery}
-      modelHubControls={modelHubControls}
-      hubFilterLabels={hubFilterLabels}
-    />
-  );
-};
-
-export const SpeechPackManagerSection: React.FC<{
-  showGroupTitle?: boolean;
-}> = ({ showGroupTitle = true }) => {
-  const { t } = useTranslation();
-  const speech = useListenSpeechState();
-  const content = <SpeechPackManagerCard speech={speech} />;
-
-  if (!showGroupTitle) {
-    return content;
-  }
-
-  return (
-    <SettingsGroup title={t("listen.speechPacks.title")}>
-      {content}
-    </SettingsGroup>
+    <>
+      <ListenVoiceInventoryStatus speech={speech} />
+      <EngineLibraryPanel
+        speech={speech}
+        showTitle={showGroupTitle}
+        titleActionTargetId={titleActionTargetId}
+        showActiveModelBanner={showActiveModelBanner}
+        hubSearchQuery={hubSearchQuery}
+        modelHubControls={modelHubControls}
+        hubFilterLabels={hubFilterLabels}
+      />
+    </>
   );
 };
 
@@ -135,19 +146,34 @@ export const ListenVoiceCloningSection: React.FC<{
   showGroupTitle?: boolean;
 }> = ({ showGroupTitle = true }) => {
   const speech = useListenSpeechState();
-  return <VoiceCloningSection speech={speech} showTitle={showGroupTitle} />;
+  return (
+    <>
+      <ListenVoiceInventoryStatus speech={speech} />
+      <VoiceCloningSection speech={speech} showTitle={showGroupTitle} />
+    </>
+  );
 };
 
 export const ListenVoiceChangerSection: React.FC<{
   showGroupTitle?: boolean;
 }> = ({ showGroupTitle = true }) => {
   const speech = useListenSpeechState();
-  return <VoiceChangerSection speech={speech} showTitle={showGroupTitle} />;
+  return (
+    <>
+      <ListenVoiceInventoryStatus speech={speech} />
+      <VoiceChangerSection speech={speech} showTitle={showGroupTitle} />
+    </>
+  );
 };
 
 export const AutoReadbackSection: React.FC<{
   showGroupTitle?: boolean;
 }> = ({ showGroupTitle = true }) => {
   const speech = useListenSpeechState();
-  return <AutoReadbackPanel speech={speech} showTitle={showGroupTitle} />;
+  return (
+    <>
+      <ListenVoiceInventoryStatus speech={speech} />
+      <AutoReadbackPanel speech={speech} showTitle={showGroupTitle} />
+    </>
+  );
 };

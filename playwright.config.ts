@@ -12,6 +12,10 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:1420",
     trace: "on-first-retry",
+    // Chromium's documented test stream decodes real WAVs and advances clocks
+    // without depending on the host audio device. Native/device acceptance is
+    // separate: https://chromium.googlesource.com/chromium/src.git/+/refs/heads/main/media/base/media_switches.cc
+    launchOptions: { args: ["--disable-audio-output"] },
   },
   projects: [
     {

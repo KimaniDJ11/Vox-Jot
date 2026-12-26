@@ -51,6 +51,7 @@ const model = (
   runnable: true,
   downloadable: false,
   source_label: "Test",
+  source_url: null,
   runtime: {
     id: "test",
     label: "Test",
@@ -154,4 +155,31 @@ describe("SavedVoiceProfilesSection", () => {
 
     await view.cleanup();
   });
+});
+
+it("keeps saved voices selectable when none is the explicit default", async () => {
+  const stored = preset();
+  const speech = {
+    settings: {},
+    activePreset: null,
+    allModels: [model()],
+    presets: [stored],
+    ttsEnabled: true,
+    previewingPresetId: null,
+    statusMessage: null,
+    setActivePreset: vi.fn(),
+    setStatusMessage: vi.fn(),
+    previewPreset: vi.fn(),
+    removePreset: vi.fn(),
+  } as unknown as ListenSpeechState;
+  const view = await render(
+    <SavedVoiceProfilesSection speech={speech} showTitle={false} />,
+  );
+  const button = Array.from(view.container.querySelectorAll("button")).find(
+    (node) => node.textContent?.includes("Cat"),
+  );
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+  expect(speech.setActivePreset).toHaveBeenCalledWith(stored.id);
+  await view.cleanup();
 });

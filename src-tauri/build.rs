@@ -1,4 +1,128 @@
+#[path = "src/media_runtime_manifest.rs"]
+mod media_runtime_manifest;
+#[path = "src/polyvoice_models.rs"]
+mod polyvoice_models;
+
+fn verify_native_speaker_models() {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    for asset in polyvoice_models::ASSETS {
+        let path = std::path::Path::new("resources/models/polyvoice").join(asset.name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            if std::env::var("PROFILE").as_deref() == Ok("release") {
+                panic!(
+                    "The bundled Polyvoice model {} is required for release packaging",
+                    asset.name
+                );
+            }
+            println!(
+                "cargo:warning=Missing {}; native speaker acceptance/release packaging is blocked",
+                asset.name
+            );
+            continue;
+        };
+        assert_eq!(
+            file.metadata().unwrap().len(),
+            asset.bytes,
+            "Bundled Polyvoice size mismatch: {}",
+            asset.name
+        );
+        let mut hash = Sha256::new();
+        let mut buffer = [0; 65_536];
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .expect("Readable bundled speaker model");
+            if count == 0 {
+                break;
+            }
+            hash.update(&buffer[..count]);
+        }
+        assert_eq!(
+            hash.finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            asset.sha256,
+            "Bundled Polyvoice digest mismatch: {}",
+            asset.name
+        );
+    }
+}
+
+fn verify_media_bundle() {
+    use sha2::{Digest, Sha256};
+    use std::path::Path;
+    let root = Path::new("resources/media-runtime");
+    println!("cargo:rerun-if-changed={}", root.display());
+    assert!(
+        !root.with_file_name("media-runtime.build-lock").exists(),
+        "Media runtime build is still active"
+    );
+    assert!(
+        !root.with_file_name("media-runtime.previous").exists(),
+        "Media runtime activation needs recovery"
+    );
+    let manifest = media_runtime_manifest::Manifest::parse(
+        &std::fs::read_to_string(root.join("manifest.json"))
+            .expect("Build the media runtime before compiling"),
+    )
+    .expect("Valid bundled decoder manifest");
+    let platform = media_runtime_manifest::platform_for(
+        &std::env::var("CARGO_CFG_TARGET_OS").unwrap(),
+        &std::env::var("CARGO_CFG_TARGET_ARCH").unwrap(),
+    )
+    .expect("Supported media target");
+    // Source CI may compile unbuilt platforms; packaging cannot publish them.
+    let artifact = match manifest.artifact(&platform) {
+        Ok(artifact) => artifact,
+        Err(error) if std::env::var("PROFILE").as_deref() != Ok("release") => {
+            println!("cargo:warning={error}; release packaging is blocked");
+            return;
+        }
+        Err(error) => panic!("{error}; build the target media runtime first"),
+    };
+    let path = root.join(&artifact.path);
+    assert!(!std::fs::symlink_metadata(&path)
+        .expect("Bundled decoder is required")
+        .file_type()
+        .is_symlink());
+    let bytes = std::fs::read(path).expect("Bundled decoder is readable");
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(
+        bytes.len() as u64,
+        artifact.bytes,
+        "Bundled decoder size mismatch"
+    );
+    assert_eq!(actual, artifact.sha256, "Bundled decoder digest mismatch");
+    for (name, expected) in &manifest.sources {
+        let source = std::fs::read(root.join("source").join(name))
+            .expect("Exact corresponding media sources are required");
+        let actual: String = Sha256::digest(source)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(&actual, expected, "Media source digest mismatch: {name}");
+    }
+    let recipe = std::fs::read(root.join("build-recipe.py"))
+        .expect("Corresponding build recipe is required");
+    let actual: String = Sha256::digest(recipe)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(
+        actual, manifest.recipe_sha256,
+        "Media recipe digest mismatch"
+    );
+}
+
 fn main() {
+    verify_media_bundle();
+    verify_native_speaker_models();
     println!("cargo:rerun-if-env-changed=SENTRY_DSN");
     println!("cargo:rerun-if-env-changed=VOX_JOT_DISTRIBUTION");
     println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");

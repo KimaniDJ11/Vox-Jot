@@ -2,10 +2,11 @@ use crate::screen_context::ContextImpactMetadata;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
-use tokio::sync::oneshot;
+use std::collections::BTreeSet;
+
+mod preview;
+pub(crate) use preview::PreviewError;
+pub use preview::PreviewManager;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Type)]
 pub struct DictionaryEntry {
@@ -178,63 +179,11 @@ pub struct PostProcessPreviewPayload {
     pub origin: Option<String>,
 }
 
-#[derive(Debug)]
-pub struct PreviewResolution {
-    pub accepted: bool,
-    pub final_text: Option<String>,
-}
-
-#[derive(Default)]
-pub struct PreviewManager {
-    pending: Mutex<HashMap<String, oneshot::Sender<PreviewResolution>>>,
-    counter: AtomicU64,
-}
-
 struct PreparedDictionaryEntry<'a> {
     entry: &'a DictionaryEntry,
     spoken_words: usize,
     exact_form: String,
     compact_form: String,
-}
-
-impl PreviewManager {
-    pub fn create_request(&self) -> (String, oneshot::Receiver<PreviewResolution>) {
-        let id = format!("preview-{}", self.counter.fetch_add(1, Ordering::Relaxed));
-        let (tx, rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id.clone(), tx);
-        (id, rx)
-    }
-
-    pub fn resolve_request(
-        &self,
-        request_id: &str,
-        accepted: bool,
-        final_text: Option<String>,
-    ) -> Result<(), String> {
-        let sender = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(request_id)
-            .ok_or_else(|| format!("Preview request '{}' not found", request_id))?;
-
-        sender
-            .send(PreviewResolution {
-                accepted,
-                final_text,
-            })
-            .map_err(|_| format!("Preview request '{}' is no longer active", request_id))
-    }
-
-    pub fn clear_request(&self, request_id: &str) {
-        self.pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(request_id);
-    }
 }
 
 pub fn apply_personal_dictionary(

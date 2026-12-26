@@ -4,113 +4,12 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
+	/**
+	 *  Assign a new key combination to a shortcut. The previous combination stays
+	 *  registered unless the new one is valid and registers successfully.
+	 */
 	changeBinding: (id: string, binding: string) => typedError<BindingResponse, string>(__TAURI_INVOKE("change_binding", { id, binding })),
 	resetBinding: (id: string) => typedError<BindingResponse, string>(__TAURI_INVOKE("reset_binding", { id })),
-	changePttSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_ptt_setting", { enabled })),
-	changeAudioFeedbackSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_audio_feedback_setting", { enabled })),
-	changeAudioFeedbackVolumeSetting: (volume: number | null) => typedError<null, string>(__TAURI_INVOKE("change_audio_feedback_volume_setting", { volume })),
-	changeSoundThemeSetting: (theme: string) => typedError<null, string>(__TAURI_INVOKE("change_sound_theme_setting", { theme })),
-	changeAppThemeSetting: (theme: string) => typedError<null, string>(__TAURI_INVOKE("change_app_theme_setting", { theme })),
-	changeAppFontScaleSetting: (scale: number | null) => typedError<null, string>(__TAURI_INVOKE("change_app_font_scale_setting", { scale })),
-	changeStartHiddenSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_start_hidden_setting", { enabled })),
-	changeAutostartSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_autostart_setting", { enabled })),
-	changeTranslateToEnglishSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_translate_to_english_setting", { enabled })),
-	changeSelectedLanguageSetting: (language: string) => typedError<null, string>(__TAURI_INVOKE("change_selected_language_setting", { language })),
-	changeTranslationOutputModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_output_mode_setting", { mode })),
-	changeTranslationTargetLanguageSetting: (language: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_target_language_setting", { language })),
-	changeTranslationRoutePreferenceSetting: (route: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_route_preference_setting", { route })),
-	changeTranslationBilingualLayoutSetting: (layout: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_bilingual_layout_setting", { layout })),
-	changeTranslationTranslateSnippetsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_translation_translate_snippets_setting", { enabled })),
-	changeTranslationDestinationModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_destination_mode_setting", { mode })),
-	changeSelectionTranslationDestinationModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_selection_translation_destination_mode_setting", { mode })),
-	changeTtsEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_tts_enabled_setting", { enabled })),
-	changeTtsEnginePreferenceSetting: (preference: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_engine_preference_setting", { preference })),
-	changeTtsAutoReadbackModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_auto_readback_mode_setting", { mode })),
-	changeTtsAutoReadbackScopeSetting: (scope: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_auto_readback_scope_setting", { scope })),
-	changeTtsReadbackTextModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_readback_text_mode_setting", { mode })),
-	changeTtsDefaultVoiceIdSetting: (voiceId: string | null) => typedError<null, string>(__TAURI_INVOKE("change_tts_default_voice_id_setting", { voiceId })),
-	changeTtsRateSetting: (rate: number | null) => typedError<null, string>(__TAURI_INVOKE("change_tts_rate_setting", { rate })),
-	changeTtsVolumeSetting: (volume: number | null) => typedError<null, string>(__TAURI_INVOKE("change_tts_volume_setting", { volume })),
-	changeTtsStopOnRecordSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_tts_stop_on_record_setting", { enabled })),
-	changeAudioEnhancementEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_audio_enhancement_enabled_setting", { enabled })),
-	changeAudioEnhancementModelSetting: (model: string) => typedError<null, string>(__TAURI_INVOKE("change_audio_enhancement_model_setting", { model })),
-	changeAcousticProfileSetting: (profile: string) => typedError<null, string>(__TAURI_INVOKE("change_acoustic_profile_setting", { profile })),
-	changeTtsModelStorePathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_tts_model_store_path_setting", { path })),
-	changeExternalModelStorageEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_external_model_storage_enabled_setting", { enabled })),
-	changeExternalModelStorageAutoDetectSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_external_model_storage_auto_detect_setting", { enabled })),
-	changeExternalModelStoragePathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_external_model_storage_path_setting", { path })),
-	changeSpeechRuntimePathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_speech_runtime_path_setting", { path })),
-	changeOverlayPositionSetting: (position: string) => typedError<null, string>(__TAURI_INVOKE("change_overlay_position_setting", { position })),
-	changeRecordingOverlayStyleSetting: (style: string) => typedError<null, string>(__TAURI_INVOKE("change_recording_overlay_style_setting", { style })),
-	changeDebugModeSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_debug_mode_setting", { enabled })),
-	changeShowTechnicalFeaturesSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_technical_features_setting", { enabled })),
-	changeWordCorrectionThresholdSetting: (threshold: number | null) => typedError<null, string>(__TAURI_INVOKE("change_word_correction_threshold_setting", { threshold })),
-	changePasteMethodSetting: (method: string) => typedError<null, string>(__TAURI_INVOKE("change_paste_method_setting", { method })),
-	getAvailableTypingTools: () => __TAURI_INVOKE<string[]>("get_available_typing_tools"),
-	changeTypingToolSetting: (tool: string) => typedError<null, string>(__TAURI_INVOKE("change_typing_tool_setting", { tool })),
-	changeExternalScriptPathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_external_script_path_setting", { path })),
-	changeClipboardHandlingSetting: (handling: string) => typedError<null, string>(__TAURI_INVOKE("change_clipboard_handling_setting", { handling })),
-	changeAutoSubmitSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_auto_submit_setting", { enabled })),
-	changeAutoSubmitKeySetting: (key: string) => typedError<null, string>(__TAURI_INVOKE("change_auto_submit_key_setting", { key })),
-	changePostProcessEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_post_process_enabled_setting", { enabled })),
-	changeAdaptiveSelectionRewriteEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_adaptive_selection_rewrite_enabled_setting", { enabled })),
-	changeCloudSelectionRewriteAllowedSetting: (allowed: boolean) => typedError<null, string>(__TAURI_INVOKE("change_cloud_selection_rewrite_allowed_setting", { allowed })),
-	changeMarkdownExportEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_enabled_setting", { enabled })),
-	changeMarkdownExportDirSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_dir_setting", { path })),
-	changeMarkdownExportMinWordsSetting: (minWords: number) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_min_words_setting", { minWords })),
-	changeMarkdownExportContentSourceSetting: (source: string) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_content_source_setting", { source })),
-	changeMarkdownExportFrontmatterSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_frontmatter_setting", { enabled })),
-	changeMarkdownExportIncludeRewriteSelectionSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_include_rewrite_selection_setting", { enabled })),
-	changeMarkdownExportIncludeFailedPasteSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_include_failed_paste_setting", { enabled })),
-	testMarkdownExportWrite: () => typedError<string, string>(__TAURI_INVOKE("test_markdown_export_write")),
-	changeSuggestMeetingAppsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_suggest_meeting_apps_setting", { enabled })),
-	changeShowLivePartialsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_live_partials_setting", { enabled })),
-	changeLocalPrivacyModeSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_local_privacy_mode_setting", { enabled })),
-	/**
-	 *  Persist whether the first-run onboarding wizard has been completed. The
-	 *  frontend calls this when the wizard finishes so subsequent launches skip
-	 *  straight to the app, while a fresh install (no stored flag) always shows
-	 *  onboarding regardless of which speech models happen to be available.
-	 */
-	setOnboardingCompleted: (completed: boolean) => typedError<null, string>(__TAURI_INVOKE("set_onboarding_completed", { completed })),
-	changeScreenContextEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_enabled_setting", { enabled })),
-	changeScreenContextExcludedBundleIdsSetting: (bundleIds: string[]) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_excluded_bundle_ids_setting", { bundleIds })),
-	changeScreenContextPauseOnIdleSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_pause_on_idle_setting", { enabled })),
-	changeScreenContextIdleThresholdMsSetting: (thresholdMs: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_idle_threshold_ms_setting", { thresholdMs })),
-	changeContextCaptureModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_context_capture_mode_setting", { mode })),
-	changeScreenContextOcrQualitySetting: (quality: string) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_ocr_quality_setting", { quality })),
-	changeScreenContextOcrEngineSetting: (engine: string) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_ocr_engine_setting", { engine })),
-	changeScreenContextOcrTimeoutMsSetting: (timeoutMs: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_ocr_timeout_ms_setting", { timeoutMs })),
-	changeScreenContextTokenBudgetSetting: (tokenBudget: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_token_budget_setting", { tokenBudget })),
-	changeScreenContextStaleThresholdMsSetting: (staleThresholdMs: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_stale_threshold_ms_setting", { staleThresholdMs })),
-	changePostProcessModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_mode_setting", { mode })),
-	changePostProcessCleanupLevelSetting: (level: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_cleanup_level_setting", { level })),
-	changeExperimentalEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_experimental_enabled_setting", { enabled })),
-	changePostProcessBaseUrlSetting: (providerId: string, baseUrl: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_base_url_setting", { providerId, baseUrl })),
-	changePostProcessApiKeySetting: (providerId: string, apiKey: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_api_key_setting", { providerId, apiKey })),
-	changePostProcessModelSetting: (providerId: string, model: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_model_setting", { providerId, model })),
-	changeTranslationModelSetting: (providerId: string, model: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_model_setting", { providerId, model })),
-	changeTranslationModelIdsSetting: (modelIds: { [key in string]: string }) => typedError<null, string>(__TAURI_INVOKE("change_translation_model_ids_setting", { modelIds })),
-	setPostProcessProvider: (providerId: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_provider", { providerId })),
-	setTranslationProvider: (providerId: string) => typedError<null, string>(__TAURI_INVOKE("set_translation_provider", { providerId })),
-	fetchPostProcessModels: (providerId: string) => typedError<string[], string>(__TAURI_INVOKE("fetch_post_process_models", { providerId })),
-	addPostProcessPrompt: (name: string, prompt: string) => typedError<LLMPrompt, string>(__TAURI_INVOKE("add_post_process_prompt", { name, prompt })),
-	updatePostProcessPrompt: (id: string, name: string, prompt: string) => typedError<null, string>(__TAURI_INVOKE("update_post_process_prompt", { id, name, prompt })),
-	deletePostProcessPrompt: (id: string) => typedError<null, string>(__TAURI_INVOKE("delete_post_process_prompt", { id })),
-	setPostProcessSelectedPrompt: (id: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_selected_prompt", { id })),
-	updateCustomWords: (words: string[]) => typedError<null, string>(__TAURI_INVOKE("update_custom_words", { words })),
-	changeCustomFillerWordsSetting: (words: string[] | null) => typedError<null, string>(__TAURI_INVOKE("change_custom_filler_words_setting", { words })),
-	updatePersonalDictionary: (entries: DictionaryEntry[]) => typedError<null, string>(__TAURI_INVOKE("update_personal_dictionary", { entries })),
-	changeMaxRewriteStrengthSetting: (strength: number) => typedError<null, string>(__TAURI_INVOKE("change_max_rewrite_strength_setting", { strength })),
-	changeShowPreviewBeforePasteSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_preview_before_paste_setting", { enabled })),
-	changeFallbackToRawOnFailureSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_fallback_to_raw_on_failure_setting", { enabled })),
-	changeAppAwareToneEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_app_aware_tone_enabled_setting", { enabled })),
-	/**
-	 *  Set the explicit Write-Profiles master toggle. Pass `null` to
-	 *  clear the override and inherit from `app_aware_tone_enabled`.
-	 */
-	changeWriteRulesEnabledSetting: (enabled: boolean | null) => typedError<null, string>(__TAURI_INVOKE("change_write_rules_enabled_setting", { enabled })),
-	updateToneDefinitions: (definitions: ToneDefinition[]) => typedError<null, string>(__TAURI_INVOKE("update_tone_definitions", { definitions })),
 	/**
 	 *  Temporarily unregister a binding while the user is editing it in the UI.
 	 *  This avoids firing the action while keys are being recorded.
@@ -118,58 +17,73 @@ export const commands = {
 	suspendBinding: (id: string) => typedError<null, string>(__TAURI_INVOKE("suspend_binding", { id })),
 	/**  Re-register the binding after the user has finished editing. */
 	resumeBinding: (id: string) => typedError<null, string>(__TAURI_INVOKE("resume_binding", { id })),
-	changeMuteWhileRecordingSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_mute_while_recording_setting", { enabled })),
-	changeAudioDuckingSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_audio_ducking_setting", { enabled })),
-	changeAppendTrailingSpaceSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_append_trailing_space_setting", { enabled })),
-	changeAppLanguageSetting: (language: string) => typedError<null, string>(__TAURI_INVOKE("change_app_language_setting", { language })),
-	changeGlobalLanguageSyncEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_global_language_sync_enabled_setting", { enabled })),
-	changeUpdateChecksSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_update_checks_setting", { enabled })),
-	changeCrashReportingSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_crash_reporting_setting", { enabled })),
-	changeUsageAnalyticsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_usage_analytics_setting", { enabled })),
 	/**
 	 *  Change the keyboard implementation with runtime switching.
 	 *  This will unregister all shortcuts from the old implementation,
 	 *  validate shortcuts for the new implementation (resetting invalid ones to defaults),
 	 *  and register them with the new implementation.
 	 */
-	changeKeyboardImplementationSetting: (implementation: string) => typedError<ImplementationChangeResult, string>(__TAURI_INVOKE("change_keyboard_implementation_setting", { implementation })),
-	/**  Get the current keyboard implementation */
-	getKeyboardImplementation: () => __TAURI_INVOKE<string>("get_keyboard_implementation"),
-	changeShowTrayIconSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_tray_icon_setting", { enabled })),
-	changeCorrectionTrackingEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_correction_tracking_enabled_setting", { enabled })),
-	changeFileTranscriptionApplyDictionarySetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_file_transcription_apply_dictionary_setting", { enabled })),
-	changeSnippetsEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_snippets_enabled_setting", { enabled })),
-	updateSnippets: (snippets: Snippet[]) => typedError<null, string>(__TAURI_INVOKE("update_snippets", { snippets })),
-	importSnippets: (json: string) => typedError<number, string>(__TAURI_INVOKE("import_snippets", { json })),
-	exportSnippets: () => typedError<string, string>(__TAURI_INVOKE("export_snippets")),
+	changeKeyboardImplementation: (implementation: KeyboardImplementation) => typedError<ImplementationChangeResult, string>(__TAURI_INVOKE("change_keyboard_implementation", { implementation })),
 	/**  Start key recording mode */
 	startHandyKeysRecording: (bindingId: string) => typedError<null, string>(__TAURI_INVOKE("start_handy_keys_recording", { bindingId })),
 	/**  Stop key recording mode */
 	stopHandyKeysRecording: () => typedError<null, string>(__TAURI_INVOKE("stop_handy_keys_recording")),
-	triggerUpdateCheck: () => typedError<null, string>(__TAURI_INVOKE("trigger_update_check")),
+	getAppSettings: () => typedError<AppSettings_Serialize, string>(__TAURI_INVOKE("get_app_settings")),
+	getSettingsSnapshot: () => __TAURI_INVOKE<SettingsSnapshot_Serialize>("get_settings_snapshot"),
+	getDefaultSettings: () => typedError<AppSettings_Serialize, string>(__TAURI_INVOKE("get_default_settings")),
+	/**
+	 *  Validate, persist, and apply one preference change. Return the same
+	 *  revisioned state that other windows receive through `settings-snapshot`.
+	 */
+	updateSetting: (update: SettingUpdate_Deserialize) => typedError<SettingsSnapshot_Serialize, string>(__TAURI_INVOKE("update_setting", { update })),
+	getAvailableTypingTools: () => __TAURI_INVOKE<string[]>("get_available_typing_tools"),
+	testMarkdownExportWrite: () => typedError<string, string>(__TAURI_INVOKE("test_markdown_export_write")),
+	/**
+	 *  Point the custom provider at a new endpoint. The saved model is cleared
+	 *  because it belongs to the previous endpoint.
+	 */
+	setPostProcessBaseUrl: (providerId: string, baseUrl: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_base_url", { providerId, baseUrl })),
+	/**  Store or clear a provider's API key in the OS credential store. */
+	setPostProcessApiKey: (providerId: string, apiKey: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_api_key", { providerId, apiKey })),
+	setPostProcessModel: (providerId: string, model: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_model", { providerId, model })),
+	setTranslationModel: (providerId: string, model: string) => typedError<null, string>(__TAURI_INVOKE("set_translation_model", { providerId, model })),
+	fetchPostProcessModels: (providerId: string) => typedError<string[], string>(__TAURI_INVOKE("fetch_post_process_models", { providerId })),
+	/**
+	 *  Background projection of cached UI metadata. No settings lock, credential
+	 *  read, provider probe or runtime preparation; execution admission stays native.
+	 */
+	getPostProcessConfiguration: (input: PostProcessConfigurationInput) => typedError<PostProcessProviderConfiguration[], string>(__TAURI_INVOKE("get_post_process_configuration", { input })),
+	addPostProcessPrompt: (name: string, prompt: string) => typedError<LLMPrompt, string>(__TAURI_INVOKE("add_post_process_prompt", { name, prompt })),
+	updatePostProcessPrompt: (id: string, name: string, prompt: string) => typedError<null, string>(__TAURI_INVOKE("update_post_process_prompt", { id, name, prompt })),
+	deletePostProcessPrompt: (id: string) => typedError<null, string>(__TAURI_INVOKE("delete_post_process_prompt", { id })),
+	/**
+	 *  Add Phrase Keys from a JSON export, skipping triggers that already exist.
+	 *  Returns how many were added.
+	 */
+	importSnippets: (json: string) => typedError<number, string>(__TAURI_INVOKE("import_snippets", { json })),
+	exportSnippets: () => typedError<string, string>(__TAURI_INVOKE("export_snippets")),
 	showMainWindowCommand: () => typedError<null, string>(__TAURI_INVOKE("show_main_window_command")),
+	getAppShutdownStatus: () => __TAURI_INVOKE<ShutdownPhase>("get_app_shutdown_status"),
 	cancelOperation: () => __TAURI_INVOKE<void>("cancel_operation"),
+	getPinState: () => __TAURI_INVOKE<PinState>("get_pin_state"),
+	pinField: () => typedError<PinState, string>(__TAURI_INVOKE("pin_field")),
+	clearPin: () => __TAURI_INVOKE<void>("clear_pin"),
+	copyPinnedDelivery: (id: string) => typedError<null, string>(__TAURI_INVOKE("copy_pinned_delivery", { id })),
+	copyTextOutput: (text: string) => typedError<OutputReport, string>(__TAURI_INVOKE("copy_text_output", { text })),
+	getPinnedDelivery: (id: string) => typedError<DeliveryRecord, string>(__TAURI_INVOKE("get_pinned_delivery", { id })),
+	getUnsavedPinnedDeliveries: () => __TAURI_INVOKE<DeliveryRecord[]>("get_unsaved_pinned_deliveries"),
+	getUnresolvedPinnedDeliveries: () => typedError<DeliveryRecord[], string>(__TAURI_INVOKE("get_unresolved_pinned_deliveries")),
+	retryDelivery: (id: string) => typedError<DeliveryRecord, string>(__TAURI_INVOKE("retry_delivery", { id })),
+	deliverViaPaste: (id: string) => typedError<DeliveryRecord, string>(__TAURI_INVOKE("deliver_via_paste", { id })),
+	openPinnedDeliveryTarget: (id: string) => typedError<null, string>(__TAURI_INVOKE("open_pinned_delivery_target", { id })),
 	getAppDirPath: () => typedError<string, string>(__TAURI_INVOKE("get_app_dir_path")),
 	getExternalModelStorageStatus: () => typedError<ExternalModelStorageStatus, string>(__TAURI_INVOKE("get_external_model_storage_status")),
-	getExternalModelStorageDisconnectEvent: () => __TAURI_INVOKE<{
-	volume_name: string | null,
-	fell_back: boolean,
-} | null>("get_external_model_storage_disconnect_event"),
-	refreshExternalModelStorage: () => typedError<ExternalModelStorageStatus, string>(__TAURI_INVOKE("refresh_external_model_storage")),
 	pickExternalModelStorageDir: () => typedError<ExternalModelStorageStatus, string>(__TAURI_INVOKE("pick_external_model_storage_dir")),
 	openExternalModelStorageDir: () => typedError<null, string>(__TAURI_INVOKE("open_external_model_storage_dir")),
-	getAppSettings: () => typedError<AppSettings_Serialize, string>(__TAURI_INVOKE("get_app_settings")),
-	getDefaultSettings: () => typedError<AppSettings_Serialize, string>(__TAURI_INVOKE("get_default_settings")),
 	getLogDirPath: () => typedError<string, string>(__TAURI_INVOKE("get_log_dir_path")),
-	setLogLevel: (level: LogLevel) => typedError<null, string>(__TAURI_INVOKE("set_log_level", { level })),
 	openRecordingsFolder: () => typedError<null, string>(__TAURI_INVOKE("open_recordings_folder")),
 	openLogDir: () => typedError<null, string>(__TAURI_INVOKE("open_log_dir")),
 	openAppDataDir: () => typedError<null, string>(__TAURI_INVOKE("open_app_data_dir")),
-	/**
-	 *  Check if Apple Intelligence is available on this device.
-	 *  Called by the frontend when the user selects Apple Intelligence provider.
-	 */
-	checkAppleIntelligenceAvailable: () => __TAURI_INVOKE<boolean>("check_apple_intelligence_available"),
 	previewPostProcessText: (text: string, appBundleIdOverride: string | null) => typedError<PostProcessResult, string>(__TAURI_INVOKE("preview_post_process_text", { text, appBundleIdOverride })),
 	resolvePostProcessPreview: (requestId: string, accepted: boolean, finalText: string | null) => typedError<null, string>(__TAURI_INVOKE("resolve_post_process_preview", { requestId, accepted, finalText })),
 	debugAnalyzePostProcessRoute: (text: string) => typedError<PostProcessRouteDebug, string>(__TAURI_INVOKE("debug_analyze_post_process_route", { text })),
@@ -178,19 +92,22 @@ export const commands = {
 	prepareMacosPermissionRelaunch: (reason: string) => typedError<null, string>(__TAURI_INVOKE("prepare_macos_permission_relaunch", { reason })),
 	openScreenRecordingSettings: () => typedError<null, string>(__TAURI_INVOKE("open_screen_recording_settings")),
 	ttsSpeak: (text: string, locale: string | null, preferredVoiceId: string | null, trigger: string | null, rememberLastOutput: boolean | null) => typedError<null, string>(__TAURI_INVOKE("tts_speak", { text, locale, preferredVoiceId, trigger, rememberLastOutput })),
-	ttsSpeakWithPreset: (text: string, locale: string | null, presetId: string, trigger: string | null, rememberLastOutput: boolean | null) => typedError<null, string>(__TAURI_INVOKE("tts_speak_with_preset", { text, locale, presetId, trigger, rememberLastOutput })),
 	ttsSpeakReader: (text: string, locale: string | null, presetId: string | null, playbackRate: number | null, trigger: string | null, rememberLastOutput: boolean | null) => typedError<null, string>(__TAURI_INVOKE("tts_speak_reader", { text, locale, presetId, playbackRate, trigger, rememberLastOutput })),
-	exportReaderAudio: (units: ReaderAudioExportUnit[], outputPath: string, playbackRate: number | null) => typedError<ReaderAudioExportResult, string>(__TAURI_INVOKE("export_reader_audio", { units, outputPath, playbackRate })),
+	/**
+	 *  Reader's transformed result retains its document through native worker drain
+	 *  and shares one flag with the audible playback owner. File readback remains
+	 *  an independent request through `tts_speak_reader`.
+	 */
+	ttsSpeakReaderDocument: (work: ReaderWorkIntent, document: string, text: string, presetId: string | null, playbackRate: number | null, locale: string | null) => typedError<null, string>(__TAURI_INVOKE("tts_speak_reader_document", { work, document, text, presetId, playbackRate, locale })),
 	/**
 	 *  Export a full audiobook (chaptered) from the document's reading units. WAV is
 	 *  written directly; `mp3` and `m4b` are encoded via ffmpeg with embedded
 	 *  chapter markers (and cover art when provided). Reuses the per-unit audio
 	 *  cache so a prepared document exports without re-synthesizing.
 	 */
-	exportReaderAudiobook: (documentId: string, chapters: ReaderAudiobookChapter[], outputPath: string, format: string, playbackRate: number | null, language: string | null, title: string | null, author: string | null, coverDataUrl: string | null) => typedError<ReaderAudiobookResult, string>(__TAURI_INVOKE("export_reader_audiobook", { documentId, chapters, outputPath, format, playbackRate, language, title, author, coverDataUrl })),
-	getReaderAudioCacheStatus: (documentId: string, units: ReaderAudioCacheUnit[], playbackRate: number | null, language: string | null) => typedError<ReaderAudioCacheStatus, string>(__TAURI_INVOKE("get_reader_audio_cache_status", { documentId, units, playbackRate, language })),
-	prepareReaderAudioCache: (documentId: string, units: ReaderAudioCacheUnit[], playbackRate: number | null, language: string | null) => typedError<ReaderAudioCachePrepareResult, string>(__TAURI_INVOKE("prepare_reader_audio_cache", { documentId, units, playbackRate, language })),
-	playReaderAudioUnit: (documentId: string, unit: ReaderAudioCacheUnit, playbackRate: number | null, language: string | null) => typedError<ReaderAudioCachePlayResult, string>(__TAURI_INVOKE("play_reader_audio_unit", { documentId, unit, playbackRate, language })),
+	exportReaderAudiobook: (request: ReaderAudiobookRequest) => typedError<ReaderAudiobookResult, string>(__TAURI_INVOKE("export_reader_audiobook", { request })),
+	getReaderAudioCacheStatus: (document: string, units: ReaderAudioCacheUnit[], playbackRate: number | null, language: string | null) => typedError<ReaderAudioCacheStatus, string>(__TAURI_INVOKE("get_reader_audio_cache_status", { document, units, playbackRate, language })),
+	prepareReaderAudioCache: (work: ReaderWorkIntent, document: string, units: ReaderAudioCacheUnit[], playbackRate: number | null, language: string | null) => typedError<ReaderAudioCachePrepareResult, string>(__TAURI_INVOKE("prepare_reader_audio_cache", { work, document, units, playbackRate, language })),
 	/**
 	 *  Ensure a reader unit is synthesized to its cache WAV and return the on-disk
 	 *  path plus per-word timings, WITHOUT playing it. The frontend `<audio>`
@@ -200,20 +117,22 @@ export const commands = {
 	 *  sidecar exists (produced by `prepare_reader_audio_cache`), otherwise a
 	 *  deterministic proportional fallback derived from the audio duration.
 	 */
-	synthesizeReaderAudioUnit: (documentId: string, unit: ReaderAudioCacheUnit, playbackRate: number | null, language: string | null) => typedError<ReaderAudioUnitRender, string>(__TAURI_INVOKE("synthesize_reader_audio_unit", { documentId, unit, playbackRate, language })),
+	synthesizeReaderAudioUnit: (intent: WebPlaybackIntent, document: string, unit: ReaderAudioCacheUnit, playbackRate: number | null, language: string | null) => typedError<ReaderScopedAudioUnitRender, string>(__TAURI_INVOKE("synthesize_reader_audio_unit", { intent, document, unit, playbackRate, language })),
 	ttsStop: () => typedError<null, string>(__TAURI_INVOKE("tts_stop")),
+	getAudioPolicy: () => __TAURI_INVOKE<WebAudioPolicy>("get_audio_policy"),
+	beginAudioPlayback: (intent: WebPlaybackIntent) => typedError<WebPlaybackSession, string>(__TAURI_INVOKE("begin_audio_playback", { intent })),
+	endAudioPlayback: (intent: WebPlaybackIntent) => __TAURI_INVOKE<void>("end_audio_playback", { intent }),
 	getAvailableTtsVoices: () => typedError<VoiceInfo[], string>(__TAURI_INVOKE("get_available_tts_voices")),
-	getTtsVoicesForSelection: (providerId: string, modelId: string | null) => typedError<VoiceInfo[], string>(__TAURI_INVOKE("get_tts_voices_for_selection", { providerId, modelId })),
-	refreshTtsVoices: () => typedError<VoiceInfo[], string>(__TAURI_INVOKE("refresh_tts_voices")),
-	previewTtsVoice: (voiceId: string | null, previewText: string | null) => typedError<null, string>(__TAURI_INVOKE("preview_tts_voice", { voiceId, previewText })),
+	getTtsVoicesForSelection: (providerId: string, modelId: string | null, refresh: boolean) => typedError<VoiceInfo[], string>(__TAURI_INVOKE("get_tts_voices_for_selection", { providerId, modelId, refresh })),
 	previewTtsVoicePreset: (presetId: string, previewText: string | null) => typedError<null, string>(__TAURI_INVOKE("preview_tts_voice_preset", { presetId, previewText })),
 	previewTtsVoicePresetDraft: (input: TtsVoicePresetInput_Deserialize, previewText: string | null) => typedError<null, string>(__TAURI_INVOKE("preview_tts_voice_preset_draft", { input, previewText })),
-	prepareSidecarEngine: (providerId: string) => typedError<null, string>(__TAURI_INVOKE("prepare_sidecar_engine", { providerId })),
 	getAvailableTtsPacks: () => typedError<TtsPackInfo[], string>(__TAURI_INVOKE("get_available_tts_packs")),
-	downloadTtsPack: (packId: string) => typedError<null, string>(__TAURI_INVOKE("download_tts_pack", { packId })),
-	removeTtsPack: (packId: string) => typedError<null, string>(__TAURI_INVOKE("remove_tts_pack", { packId })),
+	installTtsModel: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("install_tts_model", { providerId, modelId })),
+	removeTtsModel: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("remove_tts_model", { providerId, modelId })),
 	listTtsVoicePresets: () => typedError<TtsVoicePreset_Serialize[], string>(__TAURI_INVOKE("list_tts_voice_presets")),
 	createTtsVoicePreset: (input: TtsVoicePresetInput_Deserialize) => typedError<TtsVoicePreset_Serialize, string>(__TAURI_INVOKE("create_tts_voice_preset", { input })),
+	materializeTtsCatalogVoice: (selection: TtsCatalogVoiceSelection) => typedError<TtsVoicePreset_Serialize, string>(__TAURI_INVOKE("materialize_tts_catalog_voice", { selection })),
+	updateDefaultTtsVoice: (expected: TtsVoiceSnapshot_Deserialize, input: TtsVoicePresetInput_Deserialize) => typedError<TtsVoiceSnapshot_Serialize, string>(__TAURI_INVOKE("update_default_tts_voice", { expected, input })),
 	updateTtsVoicePreset: (presetId: string, input: TtsVoicePresetInput_Deserialize) => typedError<TtsVoicePreset_Serialize, string>(__TAURI_INVOKE("update_tts_voice_preset", { presetId, input })),
 	deleteTtsVoicePreset: (presetId: string) => typedError<null, string>(__TAURI_INVOKE("delete_tts_voice_preset", { presetId })),
 	setActiveTtsVoicePreset: (presetId: string) => typedError<TtsVoicePreset_Serialize, string>(__TAURI_INVOKE("set_active_tts_voice_preset", { presetId })),
@@ -223,7 +142,6 @@ export const commands = {
 	deleteTtsVoiceProfile: (profileId: string) => typedError<null, string>(__TAURI_INVOKE("delete_tts_voice_profile", { profileId })),
 	setActiveImprovementProfile: (profileId: string, enabled: boolean) => typedError<TtsVoiceProfileDescriptor, string>(__TAURI_INVOKE("set_active_improvement_profile", { profileId, enabled })),
 	clearProfileCollectedData: (profileId: string) => typedError<TtsVoiceProfileDescriptor, string>(__TAURI_INVOKE("clear_profile_collected_data", { profileId })),
-	getVoiceProfileProgress: (profileId: string) => typedError<TtsVoiceProfileDescriptor, string>(__TAURI_INVOKE("get_voice_profile_progress", { profileId })),
 	convertVoiceSample: (sourcePath: string, profileId: string, tau: number | null, providerId: string | null, modelId: string | null) => typedError<VoiceChangerResult, string>(__TAURI_INVOKE("convert_voice_sample", { sourcePath, profileId, tau, providerId, modelId })),
 	convertVoiceRecording: (wavBytes: number[], profileId: string, tau: number | null, providerId: string | null, modelId: string | null) => typedError<VoiceChangerResult, string>(__TAURI_INVOKE("convert_voice_recording", { wavBytes, profileId, tau, providerId, modelId })),
 	/**
@@ -248,7 +166,6 @@ export const commands = {
 	size_mb: number,
 	is_downloaded: boolean,
 	is_downloading: boolean,
-	partial_size: number,
 	is_directory: boolean,
 	engine_type: EngineType,
 	accuracy_score: number | null,
@@ -259,43 +176,27 @@ export const commands = {
 	is_custom: boolean,
 	storage_location?: ModelStorageLocation | null,
 } | null, string>(__TAURI_INVOKE("get_model_info", { modelId })),
+	getModelCatalog: (domain: ModelDomain) => typedError<DomainCatalog, string>(__TAURI_INVOKE("get_model_catalog", { domain })),
 	getModelPlatformOverview: () => typedError<ModelPlatformOverview, string>(__TAURI_INVOKE("get_model_platform_overview")),
-	getModelPlatformOverviewJson: () => typedError<string, string>(__TAURI_INVOKE("get_model_platform_overview_json")),
 	downloadModel: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("download_model", { modelId })),
 	deleteModel: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("delete_model", { modelId })),
 	cancelDownload: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_download", { modelId })),
-	setSttPlatformSelection: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("set_stt_platform_selection", { providerId, modelId })),
-	setTtsPlatformSelection: (providerId: string, modelId: string | null) => typedError<null, string>(__TAURI_INVOKE("set_tts_platform_selection", { providerId, modelId })),
-	downloadTtsHfModel: (repoId: string) => typedError<null, string>(__TAURI_INVOKE("download_tts_hf_model", { repoId })),
+	setTtsPlatformSelection: (providerId: string, modelId: string | null) => typedError<TtsVoiceSnapshot_Serialize, string>(__TAURI_INVOKE("set_tts_platform_selection", { providerId, modelId })),
 	cancelArtifactDownload: (domain: string, artifactId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_artifact_download", { domain, artifactId })),
-	deleteTtsHfModel: (repoId: string) => typedError<null, string>(__TAURI_INVOKE("delete_tts_hf_model", { repoId })),
 	setActiveModel: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("set_active_model", { modelId })),
 	getCurrentModel: () => typedError<string, string>(__TAURI_INVOKE("get_current_model")),
 	getTranscriptionModelStatus: () => typedError<string | null, string>(__TAURI_INVOKE("get_transcription_model_status")),
-	isModelLoading: () => typedError<boolean, string>(__TAURI_INVOKE("is_model_loading")),
 	hasAnyModelsAvailable: () => typedError<boolean, string>(__TAURI_INVOKE("has_any_models_available")),
-	hasAnyModelsOrDownloads: () => typedError<boolean, string>(__TAURI_INVOKE("has_any_models_or_downloads")),
-	updateMicrophoneMode: (alwaysOn: boolean) => typedError<null, string>(__TAURI_INVOKE("update_microphone_mode", { alwaysOn })),
-	getMicrophoneMode: () => typedError<boolean, string>(__TAURI_INVOKE("get_microphone_mode")),
 	startMicrophoneLevelPreview: () => typedError<null, string>(__TAURI_INVOKE("start_microphone_level_preview")),
 	stopMicrophoneLevelPreview: () => typedError<null, string>(__TAURI_INVOKE("stop_microphone_level_preview")),
 	getWindowsMicrophonePermissionStatus: () => __TAURI_INVOKE<WindowsMicrophonePermissionStatus>("get_windows_microphone_permission_status"),
 	openMicrophonePrivacySettings: () => typedError<null, string>(__TAURI_INVOKE("open_microphone_privacy_settings")),
 	getAvailableMicrophones: () => typedError<AudioDevice[], string>(__TAURI_INVOKE("get_available_microphones")),
-	setSelectedMicrophone: (deviceName: string) => typedError<null, string>(__TAURI_INVOKE("set_selected_microphone", { deviceName })),
-	getSelectedMicrophone: () => typedError<string, string>(__TAURI_INVOKE("get_selected_microphone")),
 	getAvailableOutputDevices: () => typedError<AudioDevice[], string>(__TAURI_INVOKE("get_available_output_devices")),
-	setSelectedOutputDevice: (deviceName: string) => typedError<null, string>(__TAURI_INVOKE("set_selected_output_device", { deviceName })),
-	getSelectedOutputDevice: () => typedError<string, string>(__TAURI_INVOKE("get_selected_output_device")),
 	playTestSound: (soundType: string) => __TAURI_INVOKE<void>("play_test_sound", { soundType }),
 	checkCustomSounds: () => __TAURI_INVOKE<CustomSounds>("check_custom_sounds"),
-	setClamshellMicrophone: (deviceName: string) => typedError<null, string>(__TAURI_INVOKE("set_clamshell_microphone", { deviceName })),
-	getClamshellMicrophone: () => typedError<string, string>(__TAURI_INVOKE("get_clamshell_microphone")),
 	isRecording: () => __TAURI_INVOKE<boolean>("is_recording"),
-	setModelUnloadTimeout: (timeout: ModelUnloadTimeout) => typedError<null, string>(__TAURI_INVOKE("set_model_unload_timeout", { timeout })),
-	getModelLoadStatus: () => typedError<ModelLoadStatus, string>(__TAURI_INVOKE("get_model_load_status")),
 	getRuntimeMemoryStatus: () => typedError<RuntimeMemoryStatus, string>(__TAURI_INVOKE("get_runtime_memory_status")),
-	unloadModelManually: () => typedError<null, string>(__TAURI_INVOKE("unload_model_manually")),
 	cleanAudioFile: (path: string, outputPath: string | null) => typedError<CleanAudioFileResult, string>(__TAURI_INVOKE("clean_audio_file", { path, outputPath })),
 	enhanceAudioFile: (path: string, outputPath: string | null, options: {
 	/**  Engine id: "rnnoise" (default), "spectral", or "deepfilternet". */
@@ -367,49 +268,22 @@ export const commands = {
 	 */
 	transcribeWatchFolderFiles: (id: string, paths: string[]) => typedError<number, string>(__TAURI_INVOKE("transcribe_watch_folder_files", { id, paths })),
 	removeWatchFolder: (id: string) => typedError<null, string>(__TAURI_INVOKE("remove_watch_folder", { id })),
-	setWatchFolderEnabled: (id: string, enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("set_watch_folder_enabled", { id, enabled })),
 	updateWatchFolderFormat: (id: string, outputFormat: WatchFolderOutputFormat) => typedError<null, string>(__TAURI_INVOKE("update_watch_folder_format", { id, outputFormat })),
 	listReaderDocuments: () => typedError<ReaderStoredDocument[], string>(__TAURI_INVOKE("list_reader_documents")),
-	readReaderDocument: (sourcePath: string) => typedError<ReaderDocument, string>(__TAURI_INVOKE("read_reader_document", { sourcePath })),
+	reserveReaderVisit: () => typedError<string, string>(__TAURI_INVOKE("reserve_reader_visit")),
+	readReaderDocument: (sourcePath: string, visit: string) => typedError<ReaderOpenedVisit, string>(__TAURI_INVOKE("read_reader_document", { sourcePath, visit })),
+	closeReaderVisit: (visit: string) => __TAURI_INVOKE<void>("close_reader_visit", { visit }),
+	advanceReaderAudioContext: (visit: string, revision: number) => typedError<null, string>(__TAURI_INVOKE("advance_reader_audio_context", { visit, revision })),
+	cancelReaderWork: (work: ReaderWorkIntent) => typedError<null, string>(__TAURI_INVOKE("cancel_reader_work", { work })),
 	removeReaderDocument: (id: string) => typedError<null, string>(__TAURI_INVOKE("remove_reader_document", { id })),
-	/**
-	 *  Run an AI transform (summarize / clean up / notes / action items) over the
-	 *  document text using the user's configured post-processing provider — the
-	 *  same provider/model/key resolution as dictation post-processing, so it
-	 *  reuses Ollama, Apple Intelligence, OpenAI, ModelScope, etc.
-	 */
-	readerTransformText: (text: string, task: string) => typedError<string, string>(__TAURI_INVOKE("reader_transform_text", { text, task })),
+	readerTransformText: (work: ReaderWorkIntent, document: string, text: string, task: string) => typedError<string, string>(__TAURI_INVOKE("reader_transform_text", { work, document, text, task })),
 	/**
 	 *  Render a single PDF page to a PNG (data URL) with per-word bounding boxes for
 	 *  the reader's page view (geometry-based highlighting). Reads the original file
 	 *  recorded in the cached document envelope.
 	 */
-	renderReaderPage: (documentId: string, pageIndex: number, scale: number | null) => typedError<ReaderRenderedPage, string>(__TAURI_INVOKE("render_reader_page", { documentId, pageIndex, scale })),
+	renderReaderPage: (work: ReaderWorkIntent, document: string, pageIndex: number, scale: number | null) => typedError<ReaderRenderedPage, string>(__TAURI_INVOKE("render_reader_page", { work, document, pageIndex, scale })),
 	getSpeechAnalysisCatalog: () => typedError<SpeechAnalysisCatalog, string>(__TAURI_INVOKE("get_speech_analysis_catalog")),
-	getSpeechAnalysisModel: (modelId: string) => typedError<{
-	id: string,
-	label: string,
-	provider: string,
-	repo_id: string | null,
-	source_kind: SpeechAnalysisSourceKind,
-	source_url: string | null,
-	license_label: string | null,
-	gated: boolean,
-	downloadable: boolean,
-	installed: boolean,
-	storage_location?: ModelStorageLocation | null,
-	local_path: string | null,
-	size_hint_label: string | null,
-	task: SpeechAnalysisTask,
-	engine: SpeechAnalysisEngine,
-	runtime: SpeechAnalysisRuntime,
-	description: string,
-	readiness: SpeechAnalysisReadiness,
-	supported_languages: string[],
-	output_contract: string[],
-	capabilities: SpeechAnalysisCapabilityFlags,
-} | null, string>(__TAURI_INVOKE("get_speech_analysis_model", { modelId })),
-	getSpeechAnalysisSelection: () => typedError<SpeechAnalysisSelection, string>(__TAURI_INVOKE("get_speech_analysis_selection")),
 	setSpeechAnalysisSelection: (asrModelId: string, diarizationModelId: string, emotionModelId: string) => typedError<SpeechAnalysisSelection, string>(__TAURI_INVOKE("set_speech_analysis_selection", { asrModelId, diarizationModelId, emotionModelId })),
 	downloadSpeechAnalysisModel: (modelId: string) => typedError<SpeechAnalysisModelDescriptor, string>(__TAURI_INVOKE("download_speech_analysis_model", { modelId })),
 	cancelSpeechAnalysisDownload: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_speech_analysis_download", { modelId })),
@@ -434,7 +308,6 @@ export const commands = {
 	overrides: WriteRuleOverrides,
 } | null, string>(__TAURI_INVOKE("test_resolve_write_rule", { bundleId, appName, url })),
 	getFrontmostUrlForWriteRules: (bundleId: string | null) => typedError<string | null, string>(__TAURI_INVOKE("get_frontmost_url_for_write_rules", { bundleId })),
-	changeWriteRulesUrlCaptureEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_write_rules_url_capture_enabled_setting", { enabled })),
 	setHttpApiEnabled: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("set_http_api_enabled", { enabled })),
 	setHttpApiPort: (port: number) => typedError<null, string>(__TAURI_INVOKE("set_http_api_port", { port })),
 	getHttpApiStatus: () => typedError<HttpApiStatus, string>(__TAURI_INVOKE("get_http_api_status")),
@@ -453,7 +326,9 @@ export const commands = {
 	post_processed_text: string | null,
 	post_process_prompt: string | null,
 	dictionary_hits: string[],
-	pasted_text: string | null,
+	output_text: string | null,
+	output_report: OutputReport | null,
+	pinned_delivery: DeliveryRecord | null,
 	field_snapshot_text: string | null,
 	field_snapshot_at: number | null,
 	field_snapshot_status: FieldSnapshotStatus,
@@ -497,10 +372,6 @@ export const commands = {
 	retryHistoryMarkdownExport: (id: number) => typedError<null, string>(__TAURI_INVOKE("retry_history_markdown_export", { id })),
 	revealHistoryMarkdownExport: (id: number) => typedError<null, string>(__TAURI_INVOKE("reveal_history_markdown_export", { id })),
 	deleteHistoryEntry: (id: number) => typedError<null, string>(__TAURI_INVOKE("delete_history_entry", { id })),
-	updateHistoryLimit: (limit: number) => typedError<null, string>(__TAURI_INVOKE("update_history_limit", { limit })),
-	updateHistoryAutoAnalyzeSpeakersLongRecordingsEnabled: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("update_history_auto_analyze_speakers_long_recordings_enabled", { enabled })),
-	updateHistoryAutoAnalyzeSpeakersMinDurationMs: (minDurationMs: number) => typedError<null, string>(__TAURI_INVOKE("update_history_auto_analyze_speakers_min_duration_ms", { minDurationMs })),
-	updateRecordingRetentionPeriod: (period: string) => typedError<null, string>(__TAURI_INVOKE("update_recording_retention_period", { period })),
 	/**
 	 *  Called by the frontend (or internally) to store what was observed in the
 	 *  text field ~30 seconds after Vox Jot pasted text into it.
@@ -512,7 +383,6 @@ export const commands = {
 	 */
 	updateHistoryEntryTranscription: (id: number, text: string) => typedError<null, string>(__TAURI_INVOKE("update_history_entry_transcription", { id, text })),
 	updateHistoryEntryDisplayTitle: (id: number, title: string) => typedError<null, string>(__TAURI_INVOKE("update_history_entry_display_title", { id, title })),
-	updateHistoryEntrySpeakerLabelsVisible: (id: number, visible: boolean) => typedError<null, string>(__TAURI_INVOKE("update_history_entry_speaker_labels_visible", { id, visible })),
 	updateHistoryEntrySpeakerDisplayNames: (id: number, names: { [key in string]: string }) => typedError<HistoryEntry, string>(__TAURI_INVOKE("update_history_entry_speaker_display_names", { id, names })),
 	/**
 	 *  Re-run file transcription with the currently selected speaker isolation model
@@ -528,19 +398,18 @@ export const commands = {
 	 */
 	isLaptop: () => typedError<boolean, string>(__TAURI_INVOKE("is_laptop")),
 	checkOllamaStatus: () => __TAURI_INVOKE<OllamaStatus>("check_ollama_status"),
-	installOllama: () => typedError<null, string>(__TAURI_INVOKE("install_ollama")),
-	pullOllamaModel: (modelName: string) => typedError<null, string>(__TAURI_INVOKE("pull_ollama_model", { modelName })),
+	pullOllamaModel: (modelName: string) => typedError<RefineInstallOutcome, string>(__TAURI_INVOKE("pull_ollama_model", { modelName })),
 	deleteOllamaModel: (modelName: string) => typedError<null, string>(__TAURI_INVOKE("delete_ollama_model", { modelName })),
 	getRecommendedOllamaModels: () => __TAURI_INVOKE<OllamaModelInfo[]>("get_recommended_ollama_models"),
-	startOllamaServe: () => typedError<null, string>(__TAURI_INVOKE("start_ollama_serve")),
 	getRefineModelCatalog: () => typedError<RefineModelCatalog, string>(__TAURI_INVOKE("get_refine_model_catalog")),
+	getRefineModelReadiness: (queries: RefineReadinessQuery[]) => typedError<RefineReadinessSnapshot, string>(__TAURI_INVOKE("get_refine_model_readiness", { queries })),
 	setRefineModelSelection: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("set_refine_model_selection", { providerId, modelId })),
-	installRefineModel: (providerId: string, modelId: string, sourceRepoId: string | null, sourceFileName: string | null) => typedError<null, string>(__TAURI_INVOKE("install_refine_model", { providerId, modelId, sourceRepoId, sourceFileName })),
+	installRefineModel: (providerId: string, modelId: string, sourceRepoId: string | null, sourceFileName: string | null) => typedError<RefineInstallOutcome, string>(__TAURI_INVOKE("install_refine_model", { providerId, modelId, sourceRepoId, sourceFileName })),
 	deleteRefineModel: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("delete_refine_model", { providerId, modelId })),
 	getActiveRefineInstalls: () => __TAURI_INVOKE<string[]>("get_active_refine_installs"),
-	cancelRefineModelInstall: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_refine_model_install", { modelId })),
+	cancelRefineModelInstall: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_refine_model_install", { providerId, modelId })),
 	getOcrModelCatalog: () => typedError<OcrModelCatalog, string>(__TAURI_INVOKE("get_ocr_model_catalog")),
-	importOcrModelFromDisk: (catalogId: string, sourceDir: string) => typedError<OcrModelDescriptor, string>(__TAURI_INVOKE("import_ocr_model_from_disk", { catalogId, sourceDir })),
+	importOcrModelFromDisk: (catalogId: string, sourceDir: string, replaceExisting: boolean) => typedError<OcrModelDescriptor, string>(__TAURI_INVOKE("import_ocr_model_from_disk", { catalogId, sourceDir, replaceExisting })),
 	prepareOcrRuntime: (catalogId: string) => typedError<OcrModelDescriptor, string>(__TAURI_INVOKE("prepare_ocr_runtime", { catalogId })),
 	deleteOcrModel: (catalogId: string) => typedError<OcrModelDescriptor, string>(__TAURI_INVOKE("delete_ocr_model", { catalogId })),
 	setOcrModelSelection: (neuralModelId: string | null) => typedError<null, string>(__TAURI_INVOKE("set_ocr_model_selection", { neuralModelId })),
@@ -581,9 +450,6 @@ export const commands = {
 	addTranscriptWordCorrection: (original: string, corrected: string) => typedError<boolean, string>(__TAURI_INVOKE("add_transcript_word_correction", { original, corrected })),
 	getDictationStats: () => typedError<DictationStats, string>(__TAURI_INVOKE("get_dictation_stats")),
 	renderStoryAudio: (request: StoryRenderRequest) => typedError<StoryRenderEnqueueResult, string>(__TAURI_INVOKE("render_story_audio", { request })),
-	generateCreateSpeechAudio: (request: CreateSpeechAudioRequest_Deserialize) => typedError<StoryRenderEnqueueResult, string>(__TAURI_INVOKE("generate_create_speech_audio", { request })),
-	getStableAudio3Status: () => typedError<StableAudio3Status, string>(__TAURI_INVOKE("get_stable_audio3_status")),
-	prepareStableAudio3: (request: PrepareStableAudio3Request) => typedError<StableAudio3Status, string>(__TAURI_INVOKE("prepare_stable_audio3", { request })),
 	getCreativeAudioModelCatalog: () => typedError<CreativeAudioModelCatalog, string>(__TAURI_INVOKE("get_creative_audio_model_catalog")),
 	setCreativeAudioModelSelection: (modelId: string) => typedError<CreativeAudioModelCatalog, string>(__TAURI_INVOKE("set_creative_audio_model_selection", { modelId })),
 	downloadCreativeAudioModel: (modelId: string) => typedError<CreativeAudioModelDescriptor, string>(__TAURI_INVOKE("download_creative_audio_model", { modelId })),
@@ -594,13 +460,11 @@ export const commands = {
 	cancelStorySoundGeneration: (renderId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_story_sound_generation", { renderId })),
 	cancelStoryRender: (renderId: string) => typedError<null, string>(__TAURI_INVOKE("cancel_story_render", { renderId })),
 	listStoryRenderJobs: () => typedError<StoryRenderJobSummary[], string>(__TAURI_INVOKE("list_story_render_jobs")),
-	playStoryAudio: (path: string) => typedError<null, string>(__TAURI_INVOKE("play_story_audio", { path })),
-	stopStoryAudio: () => typedError<null, string>(__TAURI_INVOKE("stop_story_audio")),
+	playStoryAudio: (path: string, sessionId: number) => typedError<null, string>(__TAURI_INVOKE("play_story_audio", { path, sessionId })),
 	revealStoryAudio: (path: string) => typedError<null, string>(__TAURI_INVOKE("reveal_story_audio", { path })),
 	listStoryAudio: () => typedError<StoryAudioItem[], string>(__TAURI_INVOKE("list_story_audio")),
 	toggleStoryAudioStarred: (id: string) => typedError<StoryAudioItem, string>(__TAURI_INVOKE("toggle_story_audio_starred", { id })),
 	renameStoryAudio: (id: string, title: string) => typedError<StoryAudioItem, string>(__TAURI_INVOKE("rename_story_audio", { id, title })),
-	updateStoryAudioTitle: (id: string, title: string) => typedError<StoryAudioItem, string>(__TAURI_INVOKE("update_story_audio_title", { id, title })),
 	deleteStoryAudio: (id: string) => typedError<null, string>(__TAURI_INVOKE("delete_story_audio", { id })),
 	createProcessedStoryAudio: (request: ProcessStoryAudioRequest) => typedError<StoryAudioItem, string>(__TAURI_INVOKE("create_processed_story_audio", { request })),
 	showDetailView: (section: string) => typedError<null, string>(__TAURI_INVOKE("show_detail_view", { section })),
@@ -635,27 +499,173 @@ export const commands = {
 	 *  them. Other platforms return `None` and the frontend uses its folder glyph.
 	 */
 	getFileIcon: (path: string) => typedError<string | null, string>(__TAURI_INVOKE("get_file_icon", { path })),
-	convoCheckAvailability: () => typedError<ConvoAvailability, string>(__TAURI_INVOKE("convo_check_availability")),
-	convoPrepareSession: (mode: ConvoMode, voiceId: string | null, context: string | null) => typedError<ConvoSessionState, string>(__TAURI_INVOKE("convo_prepare_session", { mode, voiceId, context })),
-	convoSendTextTurn: (sessionId: string, text: string, context: string | null) => typedError<ConvoTurnResponse, string>(__TAURI_INVOKE("convo_send_text_turn", { sessionId, text, context })),
-	convoResetSession: (sessionId: string) => typedError<ConvoSessionState, string>(__TAURI_INVOKE("convo_reset_session", { sessionId })),
-	convoGetSession: (sessionId: string) => typedError<ConvoSessionState, string>(__TAURI_INVOKE("convo_get_session", { sessionId })),
-	convoUpdateSpeakReplies: (sessionId: string, enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("convo_update_speak_replies", { sessionId, enabled })),
-	convoCaptureSelection: () => typedError<string | null, string>(__TAURI_INVOKE("convo_capture_selection")),
-	convoGetClipboardText: () => typedError<string | null, string>(__TAURI_INVOKE("convo_get_clipboard_text")),
-	convoAddContextItem: (sessionId: string, label: string, sourceType: string, content: string) => typedError<ConvoContextItem, string>(__TAURI_INVOKE("convo_add_context_item", { sessionId, label, sourceType, content })),
-	convoRemoveContextItem: (sessionId: string, itemId: string) => typedError<null, string>(__TAURI_INVOKE("convo_remove_context_item", { sessionId, itemId })),
-	convoListContextItems: (sessionId: string) => typedError<ConvoContextItem[], string>(__TAURI_INVOKE("convo_list_context_items", { sessionId })),
-	convoPickFilesContext: (sessionId: string) => typedError<ConvoContextItem[], string>(__TAURI_INVOKE("convo_pick_files_context", { sessionId })),
-	convoPickFolderContext: (sessionId: string) => typedError<ConvoContextItem[], string>(__TAURI_INVOKE("convo_pick_folder_context", { sessionId })),
-	convoGetSettingsCatalog: () => typedError<SettingsCatalogEntry[], string>(__TAURI_INVOKE("convo_get_settings_catalog")),
-	convoStartAudioCapture: () => typedError<ConvoAudioCaptureStatus, string>(__TAURI_INVOKE("convo_start_audio_capture")),
-	convoStopAudioCapture: () => typedError<number[], string>(__TAURI_INVOKE("convo_stop_audio_capture")),
-	convoSaveAudioCapture: (filePath: string, wavBytes: number[]) => typedError<string, string>(__TAURI_INVOKE("convo_save_audio_capture", { filePath, wavBytes })),
-	convoSendAudioTurn: (sessionId: string, wavBytes: number[], context: string | null) => typedError<ConvoTurnResponse, string>(__TAURI_INVOKE("convo_send_audio_turn", { sessionId, wavBytes, context })),
-	convoPlayAudioReply: (audioBase64: string) => typedError<null, string>(__TAURI_INVOKE("convo_play_audio_reply", { audioBase64 })),
-	convoEnsureHelperRunning: () => typedError<null, string>(__TAURI_INVOKE("convo_ensure_helper_running")),
-	convoIsAudioCapturing: () => typedError<ConvoAudioCaptureStatus, string>(__TAURI_INVOKE("convo_is_audio_capturing")),
+	settingsCoachOpen: () => typedError<string, string>(__TAURI_INVOKE("settings_coach_open")),
+	settingsCoachAsk: (sessionId: string, question: string) => typedError<SettingsCoachReply, string>(__TAURI_INVOKE("settings_coach_ask", { sessionId, question })),
+	settingsCoachClose: (sessionId: string) => __TAURI_INVOKE<void>("settings_coach_close", { sessionId }),
+	voiceSampleStart: (recordingId: string) => typedError<null, string>(__TAURI_INVOKE("voice_sample_start", { recordingId })),
+	voiceSampleStop: (recordingId: string) => typedError<number[], string>(__TAURI_INVOKE("voice_sample_stop", { recordingId })),
+	voiceSampleCancel: (recordingId: string) => __TAURI_INVOKE<void>("voice_sample_cancel", { recordingId }),
+	voiceSampleSave: (filePath: string, wavBytes: number[]) => typedError<string, string>(__TAURI_INVOKE("voice_sample_save", { filePath, wavBytes })),
+	changePttSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_ptt_setting", { enabled })),
+	changeAudioFeedbackSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_audio_feedback_setting", { enabled })),
+	changeAudioFeedbackVolumeSetting: (volume: number | null) => typedError<null, string>(__TAURI_INVOKE("change_audio_feedback_volume_setting", { volume })),
+	changeSoundThemeSetting: (theme: string) => typedError<null, string>(__TAURI_INVOKE("change_sound_theme_setting", { theme })),
+	changeAppThemeSetting: (theme: string) => typedError<null, string>(__TAURI_INVOKE("change_app_theme_setting", { theme })),
+	changeAppFontScaleSetting: (scale: number | null) => typedError<null, string>(__TAURI_INVOKE("change_app_font_scale_setting", { scale })),
+	changeStartHiddenSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_start_hidden_setting", { enabled })),
+	changeAutostartSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_autostart_setting", { enabled })),
+	changeTranslateToEnglishSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_translate_to_english_setting", { enabled })),
+	changeSelectedLanguageSetting: (language: string) => typedError<null, string>(__TAURI_INVOKE("change_selected_language_setting", { language })),
+	changeTranslationOutputModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_output_mode_setting", { mode })),
+	changeTranslationTargetLanguageSetting: (language: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_target_language_setting", { language })),
+	changeTranslationRoutePreferenceSetting: (route: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_route_preference_setting", { route })),
+	changeTranslationBilingualLayoutSetting: (layout: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_bilingual_layout_setting", { layout })),
+	changeTranslationTranslateSnippetsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_translation_translate_snippets_setting", { enabled })),
+	changeTranslationDestinationModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_destination_mode_setting", { mode })),
+	changeSelectionTranslationDestinationModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_selection_translation_destination_mode_setting", { mode })),
+	changeTtsEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_tts_enabled_setting", { enabled })),
+	changeTtsAutoReadbackModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_auto_readback_mode_setting", { mode })),
+	changeTtsAutoReadbackScopeSetting: (scope: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_auto_readback_scope_setting", { scope })),
+	changeTtsReadbackTextModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_tts_readback_text_mode_setting", { mode })),
+	changeTtsVolumeSetting: (volume: number | null) => typedError<null, string>(__TAURI_INVOKE("change_tts_volume_setting", { volume })),
+	changeTtsStopOnRecordSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_tts_stop_on_record_setting", { enabled })),
+	changeAudioEnhancementEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_audio_enhancement_enabled_setting", { enabled })),
+	changeAudioEnhancementModelSetting: (model: string) => typedError<null, string>(__TAURI_INVOKE("change_audio_enhancement_model_setting", { model })),
+	changeAcousticProfileSetting: (profile: string) => typedError<null, string>(__TAURI_INVOKE("change_acoustic_profile_setting", { profile })),
+	changeTtsModelStorePathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_tts_model_store_path_setting", { path })),
+	changeExternalModelStorageEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_external_model_storage_enabled_setting", { enabled })),
+	changeExternalModelStorageAutoDetectSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_external_model_storage_auto_detect_setting", { enabled })),
+	changeExternalModelStoragePathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_external_model_storage_path_setting", { path })),
+	changeSpeechRuntimePathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_speech_runtime_path_setting", { path })),
+	changeOverlayPositionSetting: (position: string) => typedError<null, string>(__TAURI_INVOKE("change_overlay_position_setting", { position })),
+	changeRecordingOverlayStyleSetting: (style: string) => typedError<null, string>(__TAURI_INVOKE("change_recording_overlay_style_setting", { style })),
+	changeDebugModeSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_debug_mode_setting", { enabled })),
+	changeShowTechnicalFeaturesSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_technical_features_setting", { enabled })),
+	changeWordCorrectionThresholdSetting: (threshold: number | null) => typedError<null, string>(__TAURI_INVOKE("change_word_correction_threshold_setting", { threshold })),
+	changePasteMethodSetting: (method: string) => typedError<null, string>(__TAURI_INVOKE("change_paste_method_setting", { method })),
+	changeTypingToolSetting: (tool: string) => typedError<null, string>(__TAURI_INVOKE("change_typing_tool_setting", { tool })),
+	changeExternalScriptPathSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_external_script_path_setting", { path })),
+	changeClipboardHandlingSetting: (handling: string) => typedError<null, string>(__TAURI_INVOKE("change_clipboard_handling_setting", { handling })),
+	changeAutoSubmitSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_auto_submit_setting", { enabled })),
+	changeAutoSubmitKeySetting: (key: string) => typedError<null, string>(__TAURI_INVOKE("change_auto_submit_key_setting", { key })),
+	changePostProcessEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_post_process_enabled_setting", { enabled })),
+	changeAdaptiveSelectionRewriteEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_adaptive_selection_rewrite_enabled_setting", { enabled })),
+	changeCloudSelectionRewriteAllowedSetting: (allowed: boolean) => typedError<null, string>(__TAURI_INVOKE("change_cloud_selection_rewrite_allowed_setting", { allowed })),
+	changeMarkdownExportEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_enabled_setting", { enabled })),
+	changeMarkdownExportDirSetting: (path: string | null) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_dir_setting", { path })),
+	changeMarkdownExportMinWordsSetting: (minWords: number) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_min_words_setting", { minWords })),
+	changeMarkdownExportContentSourceSetting: (source: string) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_content_source_setting", { source })),
+	changeMarkdownExportFrontmatterSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_frontmatter_setting", { enabled })),
+	changeMarkdownExportIncludeRewriteSelectionSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_include_rewrite_selection_setting", { enabled })),
+	changeMarkdownExportIncludeFailedPasteSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_markdown_export_include_failed_paste_setting", { enabled })),
+	changeSuggestMeetingAppsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_suggest_meeting_apps_setting", { enabled })),
+	changeShowLivePartialsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_live_partials_setting", { enabled })),
+	changeLocalPrivacyModeSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_local_privacy_mode_setting", { enabled })),
+	setOnboardingCompleted: (completed: boolean) => typedError<null, string>(__TAURI_INVOKE("set_onboarding_completed", { completed })),
+	changeScreenContextEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_enabled_setting", { enabled })),
+	changeScreenContextExcludedBundleIdsSetting: (bundleIds: string[]) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_excluded_bundle_ids_setting", { bundleIds })),
+	changeScreenContextPauseOnIdleSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_pause_on_idle_setting", { enabled })),
+	changeScreenContextIdleThresholdMsSetting: (thresholdMs: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_idle_threshold_ms_setting", { thresholdMs })),
+	changeContextCaptureModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_context_capture_mode_setting", { mode })),
+	changeScreenContextOcrQualitySetting: (quality: string) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_ocr_quality_setting", { quality })),
+	changeScreenContextOcrEngineSetting: (engine: string) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_ocr_engine_setting", { engine })),
+	changeScreenContextOcrTimeoutMsSetting: (timeoutMs: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_ocr_timeout_ms_setting", { timeoutMs })),
+	changeScreenContextTokenBudgetSetting: (tokenBudget: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_token_budget_setting", { tokenBudget })),
+	changeScreenContextStaleThresholdMsSetting: (staleThresholdMs: number) => typedError<null, string>(__TAURI_INVOKE("change_screen_context_stale_threshold_ms_setting", { staleThresholdMs })),
+	changePostProcessModeSetting: (mode: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_mode_setting", { mode })),
+	changePostProcessCleanupLevelSetting: (level: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_cleanup_level_setting", { level })),
+	changeExperimentalEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_experimental_enabled_setting", { enabled })),
+	changePostProcessBaseUrlSetting: (providerId: string, baseUrl: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_base_url_setting", { providerId, baseUrl })),
+	changePostProcessApiKeySetting: (providerId: string, apiKey: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_api_key_setting", { providerId, apiKey })),
+	changePostProcessModelSetting: (providerId: string, model: string) => typedError<null, string>(__TAURI_INVOKE("change_post_process_model_setting", { providerId, model })),
+	changeTranslationModelSetting: (providerId: string, model: string) => typedError<null, string>(__TAURI_INVOKE("change_translation_model_setting", { providerId, model })),
+	changeTranslationModelIdsSetting: (modelIds: { [key in string]: string }) => typedError<null, string>(__TAURI_INVOKE("change_translation_model_ids_setting", { modelIds })),
+	setPostProcessProvider: (providerId: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_provider", { providerId })),
+	setTranslationProvider: (providerId: string) => typedError<null, string>(__TAURI_INVOKE("set_translation_provider", { providerId })),
+	setPostProcessSelectedPrompt: (id: string) => typedError<null, string>(__TAURI_INVOKE("set_post_process_selected_prompt", { id })),
+	updateCustomWords: (words: string[]) => typedError<null, string>(__TAURI_INVOKE("update_custom_words", { words })),
+	changeCustomFillerWordsSetting: (words: string[] | null) => typedError<null, string>(__TAURI_INVOKE("change_custom_filler_words_setting", { words })),
+	updatePersonalDictionary: (entries: DictionaryEntry[]) => typedError<null, string>(__TAURI_INVOKE("update_personal_dictionary", { entries })),
+	changeMaxRewriteStrengthSetting: (strength: number) => typedError<null, string>(__TAURI_INVOKE("change_max_rewrite_strength_setting", { strength })),
+	changeShowPreviewBeforePasteSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_preview_before_paste_setting", { enabled })),
+	changeFallbackToRawOnFailureSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_fallback_to_raw_on_failure_setting", { enabled })),
+	changeAppAwareToneEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_app_aware_tone_enabled_setting", { enabled })),
+	changeWriteRulesEnabledSetting: (enabled: boolean | null) => typedError<null, string>(__TAURI_INVOKE("change_write_rules_enabled_setting", { enabled })),
+	updateToneDefinitions: (definitions: ToneDefinition[]) => typedError<null, string>(__TAURI_INVOKE("update_tone_definitions", { definitions })),
+	changeMuteWhileRecordingSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_mute_while_recording_setting", { enabled })),
+	changeAudioDuckingSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_audio_ducking_setting", { enabled })),
+	changeAppendTrailingSpaceSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_append_trailing_space_setting", { enabled })),
+	changeAppLanguageSetting: (language: string) => typedError<null, string>(__TAURI_INVOKE("change_app_language_setting", { language })),
+	changeGlobalLanguageSyncEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_global_language_sync_enabled_setting", { enabled })),
+	changeUpdateChecksSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_update_checks_setting", { enabled })),
+	changeCrashReportingSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_crash_reporting_setting", { enabled })),
+	changeUsageAnalyticsSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_usage_analytics_setting", { enabled })),
+	changeKeyboardImplementationSetting: (implementation: string) => typedError<ImplementationChangeResult, string>(__TAURI_INVOKE("change_keyboard_implementation_setting", { implementation })),
+	getKeyboardImplementation: () => __TAURI_INVOKE<string>("get_keyboard_implementation"),
+	changeShowTrayIconSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_show_tray_icon_setting", { enabled })),
+	changeCorrectionTrackingEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_correction_tracking_enabled_setting", { enabled })),
+	changeFileTranscriptionApplyDictionarySetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_file_transcription_apply_dictionary_setting", { enabled })),
+	changeSnippetsEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_snippets_enabled_setting", { enabled })),
+	updateSnippets: (snippets: Snippet[]) => typedError<null, string>(__TAURI_INVOKE("update_snippets", { snippets })),
+	triggerUpdateCheck: () => typedError<null, string>(__TAURI_INVOKE("trigger_update_check")),
+	getExternalModelStorageDisconnectEvent: () => __TAURI_INVOKE<{
+	volume_name: string | null,
+	fell_back: boolean,
+} | null>("get_external_model_storage_disconnect_event"),
+	refreshExternalModelStorage: () => typedError<ExternalModelStorageStatus, string>(__TAURI_INVOKE("refresh_external_model_storage")),
+	setLogLevel: (level: LogLevel) => typedError<null, string>(__TAURI_INVOKE("set_log_level", { level })),
+	ttsSpeakWithPreset: (text: string, locale: string | null, presetId: string, trigger: string | null, rememberLastOutput: boolean | null) => typedError<null, string>(__TAURI_INVOKE("tts_speak_with_preset", { text, locale, presetId, trigger, rememberLastOutput })),
+	previewTtsVoice: (voiceId: string | null, previewText: string | null) => typedError<null, string>(__TAURI_INVOKE("preview_tts_voice", { voiceId, previewText })),
+	getVoiceProfileProgress: (profileId: string) => typedError<TtsVoiceProfileDescriptor, string>(__TAURI_INVOKE("get_voice_profile_progress", { profileId })),
+	setSttPlatformSelection: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("set_stt_platform_selection", { providerId, modelId })),
+	isModelLoading: () => typedError<boolean, string>(__TAURI_INVOKE("is_model_loading")),
+	hasAnyModelsOrDownloads: () => typedError<boolean, string>(__TAURI_INVOKE("has_any_models_or_downloads")),
+	updateMicrophoneMode: (alwaysOn: boolean) => typedError<null, string>(__TAURI_INVOKE("update_microphone_mode", { alwaysOn })),
+	getMicrophoneMode: () => typedError<boolean, string>(__TAURI_INVOKE("get_microphone_mode")),
+	setSelectedMicrophone: (deviceName: string) => typedError<null, string>(__TAURI_INVOKE("set_selected_microphone", { deviceName })),
+	getSelectedMicrophone: () => typedError<string, string>(__TAURI_INVOKE("get_selected_microphone")),
+	setSelectedOutputDevice: (deviceName: string) => typedError<null, string>(__TAURI_INVOKE("set_selected_output_device", { deviceName })),
+	getSelectedOutputDevice: () => typedError<string, string>(__TAURI_INVOKE("get_selected_output_device")),
+	setClamshellMicrophone: (deviceName: string) => typedError<null, string>(__TAURI_INVOKE("set_clamshell_microphone", { deviceName })),
+	getClamshellMicrophone: () => typedError<string, string>(__TAURI_INVOKE("get_clamshell_microphone")),
+	setModelUnloadTimeout: (timeout: ModelUnloadTimeout) => typedError<null, string>(__TAURI_INVOKE("set_model_unload_timeout", { timeout })),
+	getModelLoadStatus: () => typedError<ModelLoadStatus, string>(__TAURI_INVOKE("get_model_load_status")),
+	unloadModelManually: () => typedError<null, string>(__TAURI_INVOKE("unload_model_manually")),
+	setWatchFolderEnabled: (id: string, enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("set_watch_folder_enabled", { id, enabled })),
+	getSpeechAnalysisModel: (modelId: string) => typedError<{
+	id: string,
+	label: string,
+	provider: string,
+	repo_id: string | null,
+	source_kind: SpeechAnalysisSourceKind,
+	source_url: string | null,
+	license_label: string | null,
+	gated: boolean,
+	downloadable: boolean,
+	installed: boolean,
+	storage_location?: ModelStorageLocation | null,
+	local_path: string | null,
+	size_hint_label: string | null,
+	task: SpeechAnalysisTask,
+	engine: SpeechAnalysisEngine,
+	runtime: SpeechAnalysisRuntime,
+	description: string,
+	readiness: SpeechAnalysisReadiness,
+	supported_languages: string[],
+	output_contract: string[],
+	capabilities: SpeechAnalysisCapabilityFlags,
+} | null, string>(__TAURI_INVOKE("get_speech_analysis_model", { modelId })),
+	getSpeechAnalysisSelection: () => typedError<SpeechAnalysisSelection, string>(__TAURI_INVOKE("get_speech_analysis_selection")),
+	changeWriteRulesUrlCaptureEnabledSetting: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("change_write_rules_url_capture_enabled_setting", { enabled })),
+	updateHistoryLimit: (limit: number) => typedError<null, string>(__TAURI_INVOKE("update_history_limit", { limit })),
+	updateHistoryAutoAnalyzeSpeakersLongRecordingsEnabled: (enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("update_history_auto_analyze_speakers_long_recordings_enabled", { enabled })),
+	updateHistoryAutoAnalyzeSpeakersMinDurationMs: (minDurationMs: number) => typedError<null, string>(__TAURI_INVOKE("update_history_auto_analyze_speakers_min_duration_ms", { minDurationMs })),
+	updateRecordingRetentionPeriod: (period: string) => typedError<null, string>(__TAURI_INVOKE("update_recording_retention_period", { period })),
+	updateHistoryEntrySpeakerLabelsVisible: (id: number, visible: boolean) => typedError<null, string>(__TAURI_INVOKE("update_history_entry_speaker_labels_visible", { id, visible })),
+	generateCreateSpeechAudio: (request: CreateSpeechAudioRequest_Deserialize) => typedError<StoryRenderEnqueueResult, string>(__TAURI_INVOKE("generate_create_speech_audio", { request })),
+	getStableAudio3Status: () => typedError<StableAudio3Status, string>(__TAURI_INVOKE("get_stable_audio3_status")),
+	prepareStableAudio3: (request: PrepareStableAudio3Request) => typedError<StableAudio3Status, string>(__TAURI_INVOKE("prepare_stable_audio3", { request })),
+	updateStoryAudioTitle: (id: string, title: string) => typedError<StoryAudioItem, string>(__TAURI_INVOKE("update_story_audio_title", { id, title })),
 };
 
 /* Types */
@@ -680,8 +690,6 @@ export type AppSettings_Deserialize = {
 	enable_crash_reporting?: boolean,
 	enable_usage_analytics?: boolean,
 	selected_model?: string,
-	selected_stt_provider_id?: string,
-	selected_stt_model_id?: string,
 	always_on_microphone?: boolean,
 	selected_microphone?: string | null,
 	acoustic_profile?: AcousticProfile,
@@ -699,19 +707,12 @@ export type AppSettings_Deserialize = {
 	translation_destination_mode?: TranslationDestinationMode,
 	selection_translation_destination_mode?: SelectionTranslationDestinationMode,
 	tts_enabled?: boolean,
-	tts_engine_preference?: TtsEnginePreference,
 	tts_auto_readback_mode?: TtsAutoReadbackMode,
 	tts_auto_readback_scope?: TtsAutoReadbackScope,
 	tts_readback_text_mode?: TtsReadbackTextMode,
-	tts_default_voice_id?: string | null,
-	selected_tts_provider_id?: string,
-	selected_tts_model_id?: string | null,
-	selected_tts_voice_id?: string | null,
-	selected_tts_profile_id?: string | null,
 	selected_creative_audio_model_id?: string | null,
-	tts_active_preset_id?: string | null,
 	tts_voice_presets?: TtsVoicePreset_Deserialize[],
-	tts_rate?: number | null,
+	tts_voice_selection?: TtsVoiceSelection_Deserialize,
 	tts_volume?: number | null,
 	tts_stop_on_record?: boolean,
 	speech_runtime_path?: string | null,
@@ -773,14 +774,13 @@ export type AppSettings_Deserialize = {
 	post_process_providers?: PostProcessProvider[],
 	post_process_api_key_status?: { [key in string]: boolean },
 	post_process_models?: { [key in string]: string },
-	selected_llm_provider_id?: string,
-	selected_llm_model_id?: string,
 	post_process_prompts?: LLMPrompt[],
 	post_process_selected_prompt_id?: string | null,
 	post_process_prompt_policy_version?: number,
 	mute_while_recording?: boolean,
 	audio_ducking_enabled?: boolean,
 	append_trailing_space?: boolean,
+	pinned_paste_enabled?: boolean,
 	app_language?: string,
 	global_language_sync_enabled?: boolean,
 	experimental_enabled?: boolean,
@@ -878,8 +878,6 @@ export type AppSettings_Serialize = {
 	enable_crash_reporting: boolean,
 	enable_usage_analytics: boolean,
 	selected_model: string,
-	selected_stt_provider_id: string,
-	selected_stt_model_id: string,
 	always_on_microphone: boolean,
 	selected_microphone: string | null,
 	acoustic_profile: AcousticProfile,
@@ -897,19 +895,12 @@ export type AppSettings_Serialize = {
 	translation_destination_mode: TranslationDestinationMode,
 	selection_translation_destination_mode: SelectionTranslationDestinationMode,
 	tts_enabled: boolean,
-	tts_engine_preference: TtsEnginePreference,
 	tts_auto_readback_mode: TtsAutoReadbackMode,
 	tts_auto_readback_scope: TtsAutoReadbackScope,
 	tts_readback_text_mode: TtsReadbackTextMode,
-	tts_default_voice_id: string | null,
-	selected_tts_provider_id: string,
-	selected_tts_model_id: string | null,
-	selected_tts_voice_id: string | null,
-	selected_tts_profile_id: string | null,
 	selected_creative_audio_model_id: string | null,
-	tts_active_preset_id: string | null,
 	tts_voice_presets: TtsVoicePreset_Serialize[],
-	tts_rate: number | null,
+	tts_voice_selection: TtsVoiceSelection_Serialize,
 	tts_volume: number | null,
 	tts_stop_on_record: boolean,
 	speech_runtime_path: string | null,
@@ -971,14 +962,13 @@ export type AppSettings_Serialize = {
 	post_process_providers: PostProcessProvider[],
 	post_process_api_key_status: { [key in string]: boolean },
 	post_process_models: { [key in string]: string },
-	selected_llm_provider_id: string,
-	selected_llm_model_id: string,
 	post_process_prompts: LLMPrompt[],
 	post_process_selected_prompt_id: string | null,
 	post_process_prompt_policy_version: number,
 	mute_while_recording: boolean,
 	audio_ducking_enabled: boolean,
 	append_trailing_space: boolean,
+	pinned_paste_enabled: boolean,
 	app_language: string,
 	global_language_sync_enabled: boolean,
 	experimental_enabled: boolean,
@@ -1064,10 +1054,31 @@ export type AppSettings_Serialize = {
 	show_live_partials: boolean,
 };
 
+export type ArtifactProgress = {
+	domain: string,
+	artifact_id: string,
+	phase: string,
+	file: string | null,
+	file_index: number | null,
+	file_count: number | null,
+	downloaded_bytes: number,
+	total_bytes: number,
+	percentage: number | null,
+	error: string | null,
+};
+
 export type AudioDevice = {
 	index: string,
 	name: string,
 	is_default: boolean,
+};
+
+export type AudioPolicySnapshot = {
+	revision: number,
+	interruption_epoch: number,
+	recording: boolean,
+	active_session_id: number | null,
+	closed: boolean,
 };
 
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter";
@@ -1107,7 +1118,7 @@ export type CatalogModelDescriptor = {
 	license_label: string | null,
 	locale: string | null,
 	supported_languages: string[],
-	readiness_status: string | null,
+	readiness_status: ModelReadinessState | null,
 	readiness_issues: string[],
 	capabilities: CapabilityFlags,
 	delivery_support: TtsDeliverySupport,
@@ -1132,60 +1143,6 @@ export type ContextImpactMetadata = {
 	snippet_context_hits: string[],
 	context_changed_output: boolean,
 	context_sent_externally: boolean,
-};
-
-export type ConvoActionSuggestion = {
-	action_type: string,
-	label: string,
-	payload: string,
-};
-
-/**  Status of the convo audio capture. */
-export type ConvoAudioCaptureStatus = {
-	capturing: boolean,
-};
-
-export type ConvoAvailability = {
-	available: boolean,
-	reason: string | null,
-	helper_running: boolean,
-};
-
-export type ConvoContextItem = {
-	id: string,
-	label: string,
-	source_type: string,
-	content: string,
-	char_count: number,
-};
-
-export type ConvoMode = "selection" | "settings_coach" | "files_context";
-
-export type ConvoSessionState = {
-	session_id: string,
-	mode: ConvoMode,
-	transcript: ConvoTranscriptItem[],
-	context_description: string,
-	voice_id: string,
-	speak_replies: boolean,
-	context_items: ConvoContextItem[],
-	suggested_actions: ConvoActionSuggestion[],
-};
-
-export type ConvoTranscriptItem = {
-	id: string,
-	role: string,
-	text: string,
-	timestamp_ms: number,
-	has_audio: boolean,
-};
-
-export type ConvoTurnResponse = {
-	user_text: string | null,
-	assistant_text: string,
-	audio_base64: string | null,
-	session_id: string,
-	suggested_actions: ConvoActionSuggestion[],
 };
 
 export type CorrectionAutoApply = {
@@ -1255,6 +1212,25 @@ export type CustomSounds = {
 	start: boolean,
 	stop: boolean,
 };
+
+export type DeliveryRecord = {
+	id: string,
+	source: DeliverySource,
+	source_id: string,
+	target: PinnedTarget,
+	text: string,
+	state: DeliveryState,
+	reason: PinFailure | null,
+	message: string | null,
+	confirmed_utf16: number,
+	may_have_written: boolean,
+	copied?: boolean,
+	updated_at: number,
+};
+
+export type DeliverySource = "history" | "meeting";
+
+export type DeliveryState = "pending" | "delivering" | "delivered" | "deferred" | "partial" | "uncertain" | "cancelled";
 
 export type DemucsRuntimeStatus = {
 	/**  The Swift+MLX separation binary (+ co-located metallib) is present. */
@@ -1351,6 +1327,15 @@ export type ExternalModelStorageStatus = {
 	model_count: number,
 };
 
+export type FieldLocator = {
+	role: string,
+	subrole: string | null,
+	identifier: string | null,
+	label: string,
+	document: string | null,
+	window_title: string | null,
+};
+
 export type FieldSnapshotStatus = "not_requested" | "pending" | "captured" | "skipped" | "failed";
 
 export type GenerateStorySoundRequest = {
@@ -1380,7 +1365,9 @@ export type HistoryEntry = {
 	post_processed_text: string | null,
 	post_process_prompt: string | null,
 	dictionary_hits: string[],
-	pasted_text: string | null,
+	output_text: string | null,
+	output_report: OutputReport | null,
+	pinned_delivery: DeliveryRecord | null,
 	field_snapshot_text: string | null,
 	field_snapshot_at: number | null,
 	field_snapshot_status: FieldSnapshotStatus,
@@ -1525,6 +1512,8 @@ export type MeetingSession_Deserialize = {
 	audio_source?: string | null,
 	fallback_reason?: string | null,
 	speaker_names?: { [key in string]: string },
+	pinned_target?: PinnedTarget | null,
+	pinned_delivery_id?: string | null,
 };
 
 export type MeetingSession_Serialize = {
@@ -1550,6 +1539,8 @@ export type MeetingSession_Serialize = {
 	audio_source?: string | null,
 	fallback_reason?: string | null,
 	speaker_names: { [key in string]: string },
+	pinned_target: PinnedTarget | null,
+	pinned_delivery_id: string | null,
 };
 
 export type MeetingSource = {
@@ -1576,7 +1567,6 @@ export type ModelInfo = {
 	size_mb: number,
 	is_downloaded: boolean,
 	is_downloading: boolean,
-	partial_size: number,
 	is_directory: boolean,
 	engine_type: EngineType,
 	accuracy_score: number | null,
@@ -1613,6 +1603,15 @@ export type ModelPlatformSelectionState = {
 	active_tts_model_id: string | null,
 };
 
+export type ModelReadiness = {
+	state: ModelReadinessState,
+	issues: string[],
+	active: boolean,
+};
+
+/**  Installed assets and a prepared execution lease are distinct facts. */
+export type ModelReadinessState = "missing" | "installed" | "preparing" | "ready" | "blocked" | "failed";
+
 export type ModelStorageLocation = "local" | "external";
 
 export type ModelUnloadTimeout = "never" | "immediately" | "min2" | "min5" | "min10" | "min15" | "hour1" | "sec5";
@@ -1644,10 +1643,7 @@ export type OcrBackendKind =
 
 /**  How the catalog entry expects to be imported. */
 export type OcrCatalogSourceKind =
-/**
- *  Copied from a folder the user picks (or auto-migrated from a known
- *  developer staging path on first launch).
- */
+/**  Copied as a snapshot from a folder the user picks. */
 "local_directory" |
 /**  Downloaded by the app from Hugging Face. */
 "hugging_face";
@@ -1687,6 +1683,21 @@ export type OcrModelDescriptor = {
 	hf_repo_url: string,
 };
 
+export type OcrPreparationKind = "import" | "download" | "runtime";
+
+export type OcrPreparationProgress = {
+	catalog_id: string,
+	stage: string,
+	downloaded: number,
+	total: number,
+	percentage: number | null,
+	file: string | null,
+	file_index: number | null,
+	file_count: number | null,
+	error: string | null,
+	operation: OcrPreparationKind | null,
+};
+
 export type OcrQualityMode = "fast" | "balanced" | "accurate";
 
 export type OllamaModelInfo = {
@@ -1697,9 +1708,23 @@ export type OllamaModelInfo = {
 };
 
 export type OllamaStatus = {
+	setup_download_bytes: number,
+	can_install: boolean,
+	can_start: boolean,
+	local_only: boolean,
+	issue: string | null,
 	installed: boolean,
 	running: boolean,
 	models: string[],
+};
+
+export type OutputOutcome = "skipped" | "saved" | "copied" | "dispatched" | "confirmed" | "uncertain" | "failed" | "cancelled";
+
+export type OutputReport = {
+	outcome: OutputOutcome,
+	copied: boolean,
+	submitted: boolean,
+	message: string | null,
 };
 
 export type OverlayPosition = "none" | "top" | "bottom";
@@ -1708,7 +1733,34 @@ export type PasteMethod = "ctrl_v" | "direct" | "none" | "shift_insert" | "ctrl_
 
 export type PermissionAccess = "allowed" | "denied" | "unknown";
 
+export type PinFailure = "unsupported" | "no_permission" | "app_gone" | "not_found" | "ambiguous" | "not_settable" | "value_changed" | "verify_failed" | "cancelled" | "too_large" | "timed_out" | "history_save_failed" | "interrupted" | "focus_changed" | "output_disabled" | "status_save_failed";
+
+export type PinState = {
+	available: boolean,
+	revision: number,
+	target: PinnedTarget | null,
+	bound: boolean,
+	error: string | null,
+};
+
+export type PinnedTarget = {
+	id: string,
+	generation: number,
+	pid: number,
+	bundle_id: string,
+	app_name: string,
+	pinned_at: number,
+	locator: FieldLocator,
+};
+
 export type PostProcessCleanupLevel = "raw" | "light" | "medium" | "high";
+
+export type PostProcessConfigurationInput = {
+	providers: PostProcessProvider[],
+	models: { [key in string]: string },
+	api_key_status: { [key in string]: boolean },
+	local_privacy_mode: boolean,
+};
 
 export type PostProcessEdits = {
 	removed_false_starts: boolean,
@@ -1719,6 +1771,15 @@ export type PostProcessEdits = {
 
 export type PostProcessMode = "literal" | "intent";
 
+export type PostProcessPreviewPayload = {
+	request_id: string,
+	source_text: string,
+	preview_text: string,
+	translated_text?: string | null,
+	destination_label?: string | null,
+	origin?: string | null,
+};
+
 export type PostProcessProvider = {
 	id: string,
 	label: string,
@@ -1726,6 +1787,20 @@ export type PostProcessProvider = {
 	allow_base_url_edit?: boolean,
 	models_endpoint?: string | null,
 	supports_structured_output?: boolean,
+};
+
+export type PostProcessProviderConfiguration = {
+	provider_id: string,
+	model_id: string,
+	default_model_id: string,
+	builtin_system: boolean,
+	local_only: boolean,
+	requires_api_key: boolean,
+	missing_api_key: boolean,
+	can_list_models: boolean,
+	listing_issues: string[],
+	can_select: boolean,
+	readiness: ModelReadiness,
 };
 
 export type PostProcessResult = {
@@ -1779,15 +1854,14 @@ export type ProviderDescriptor = {
 	capabilities: CapabilityFlags,
 };
 
-export type ReaderAudioCachePlayResult = {
-	cache_hit: boolean,
-};
+export type ReaderAlignmentOutcome = { status: "skipped" } | { status: "succeeded"; aligned_count: number } | { status: "fallback"; aligned_count: number; pending_count: number; reason: string };
 
 export type ReaderAudioCachePrepareResult = {
 	total_count: number,
 	reused_count: number,
 	generated_count: number,
 	cache_bytes: number,
+	alignment: ReaderAlignmentOutcome,
 };
 
 export type ReaderAudioCacheStatus = {
@@ -1799,17 +1873,6 @@ export type ReaderAudioCacheStatus = {
 
 export type ReaderAudioCacheUnit = {
 	id: string,
-	text: string,
-	preset_id: string | null,
-};
-
-export type ReaderAudioExportResult = {
-	output_path: string,
-	unit_count: number,
-	duration_ms: number,
-};
-
-export type ReaderAudioExportUnit = {
 	text: string,
 	preset_id: string | null,
 };
@@ -1838,6 +1901,19 @@ export type ReaderAudiobookChapter = {
 	 *  export reuses the per-unit audio cache instead of re-synthesizing.
 	 */
 	units: ReaderAudioCacheUnit[],
+};
+
+export type ReaderAudiobookRequest = {
+	work: ReaderWorkIntent,
+	document: string,
+	chapters: ReaderAudiobookChapter[],
+	outputPath: string,
+	format: string,
+	playbackRate: number | null,
+	language: string | null,
+	title: string | null,
+	author: string | null,
+	coverDataUrl: string | null,
 };
 
 export type ReaderAudiobookResult = {
@@ -1893,6 +1969,18 @@ export type ReaderDocumentSection = {
 	text: string,
 };
 
+export type ReaderOpenedDocument = {
+	handle: string,
+} & ReaderDocument;
+
+/**
+ *  A webview visit is separate from the durable content generation. Closing it
+ *  cancels that visit's background batches without retiring the stored book.
+ */
+export type ReaderOpenedVisit = {
+	visit: string,
+} & ReaderOpenedDocument;
+
 export type ReaderRenderedPage = {
 	index: number,
 	/**
@@ -1912,6 +2000,11 @@ export type ReaderRenderedWord = {
 	y0: number | null,
 	x1: number | null,
 	y1: number | null,
+};
+
+export type ReaderScopedAudioUnitRender = {
+	render: ReaderAudioUnitRender,
+	session: WebPlaybackSession,
 };
 
 export type ReaderStoredDocument = {
@@ -1942,6 +2035,15 @@ export type ReaderWordTiming = {
 	end_ms: number,
 };
 
+export type ReaderWorkIntent = {
+	visit: string,
+	kind: ReaderWorkKind,
+	revision: number,
+	audio_revision: number,
+};
+
+export type ReaderWorkKind = "prepare" | "export" | "transform" | "listen" | { page: number };
+
 export type RecordingOverlayStyle =
 /**
  *  Pill-shaped overlay with a small waveform — the historical
@@ -1966,6 +2068,8 @@ export type RecordingOverlayStyle =
 
 export type RecordingRetentionPeriod = "never" | "preserve_limit" | "days3" | "weeks2" | "months3";
 
+export type RefineInstallOutcome = "succeeded" | "cancelled";
+
 export type RefineModelCatalog = {
 	providers: RefineProviderStatus[],
 	models: RefineModelDescriptor[],
@@ -1981,8 +2085,11 @@ export type RefineModelDescriptor = {
 	runtime_model_id: string,
 	runtime_label: string,
 	installed: boolean,
-	active: boolean,
-	runnable: boolean,
+	selected: boolean,
+	can_select: boolean,
+	can_prepare: boolean,
+	readiness_status: ModelReadinessState | null,
+	readiness_issues: string[],
 	downloadable: boolean,
 	requires_api_key: boolean,
 	source_repo_id: string | null,
@@ -2000,7 +2107,28 @@ export type RefineProviderStatus = {
 	local_only: boolean,
 	installed: boolean,
 	running: boolean,
+	can_install: boolean,
+	can_start: boolean,
 	detail: string,
+};
+
+export type RefineReadinessObservation = {
+	readiness: ModelReadiness,
+	selected: boolean,
+};
+
+export type RefineReadinessQuery = {
+	id: string,
+	provider_id: string,
+	model_id: string,
+	/**  Last native catalog observation, advisory only; never authorizes execution. */
+	listed: boolean,
+};
+
+export type RefineReadinessSnapshot = {
+	selected_provider_id: string,
+	selected_model_id: string,
+	models: { [key in string]: RefineReadinessObservation },
 };
 
 export type ResolvedWriteRule = {
@@ -2067,13 +2195,71 @@ export type ScreenContextOcrEngine = "auto" | "native_only" | "backup_only" | "n
 
 export type SelectionTranslationDestinationMode = "preview_then_replace" | "replace_selection";
 
-export type SettingsCatalogEntry = {
-	key: string,
+/**
+ *  One preference and its new value, serialized as
+ *  `{ "key": <AppSettings field>, "value": <field value> }`.
+ */
+export type SettingUpdate = SettingUpdate_Serialize | SettingUpdate_Deserialize;
+
+/**
+ *  One preference and its new value, serialized as
+ *  `{ "key": <AppSettings field>, "value": <field value> }`.
+ */
+export type SettingUpdate_Deserialize = { key: "push_to_talk"; value: boolean } | { key: "audio_feedback"; value: boolean } | { key: "audio_feedback_volume"; value: number | null } | { key: "sound_theme"; value: SoundTheme } | { key: "app_theme"; value: string } | { key: "app_font_scale"; value: number | null } | { key: "start_hidden"; value: boolean } | { key: "autostart_enabled"; value: boolean } | { key: "update_checks_enabled"; value: boolean } | { key: "enable_crash_reporting"; value: boolean } | { key: "enable_usage_analytics"; value: boolean } | { key: "always_on_microphone"; value: boolean } | { key: "selected_microphone"; value: string | null } | { key: "clamshell_microphone"; value: string | null } | { key: "selected_output_device"; value: string | null } | { key: "acoustic_profile"; value: AcousticProfile } | { key: "audio_enhancement_enabled"; value: boolean } | { key: "audio_enhancement_model"; value: string } | { key: "mute_while_recording"; value: boolean } | { key: "audio_ducking_enabled"; value: boolean } | { key: "translate_to_english"; value: boolean } | { key: "selected_language"; value: string } | { key: "translation_output_mode"; value: TranslationOutputMode } | { key: "translation_target_language"; value: string } | { key: "translation_route_preference"; value: TranslationRoutePreference } | { key: "translation_provider_id"; value: string } | { key: "translation_bilingual_layout"; value: TranslationBilingualLayout } | { key: "translation_translate_snippets"; value: boolean } | { key: "translation_destination_mode"; value: TranslationDestinationMode } | { key: "selection_translation_destination_mode"; value: SelectionTranslationDestinationMode } | { key: "tts_enabled"; value: boolean } | { key: "tts_auto_readback_mode"; value: TtsAutoReadbackMode } | { key: "tts_auto_readback_scope"; value: TtsAutoReadbackScope } | { key: "tts_readback_text_mode"; value: TtsReadbackTextMode } | { key: "tts_voice_selection"; value: TtsVoiceSelection_Deserialize } | { key: "tts_volume"; value: number | null } | { key: "tts_stop_on_record"; value: boolean } | { key: "speech_runtime_path"; value: string | null } | { key: "speech_backend_override"; value: string | null } | { key: "continuous_improvement_hq_capture"; value: boolean } | { key: "tts_model_store_path"; value: string | null } | { key: "external_model_storage_enabled"; value: boolean } | { key: "external_model_storage_auto_detect"; value: boolean } | { key: "external_model_storage_path"; value: string | null } | { key: "overlay_position"; value: OverlayPosition } | { key: "recording_overlay_style"; value: RecordingOverlayStyle } | { key: "show_live_partials"; value: boolean } | { key: "suggest_meeting_apps"; value: boolean } | { key: "debug_mode"; value: boolean } | { key: "show_technical_features"; value: boolean } | { key: "log_level"; value: LogLevel } | { key: "custom_words"; value: string[] } | { key: "custom_filler_words"; value: string[] | null } | { key: "word_correction_threshold"; value: number | null } | { key: "paste_method"; value: PasteMethod } | { key: "paste_delay_ms"; value: number } | { key: "typing_tool"; value: TypingTool } | { key: "external_script_path"; value: string | null } | { key: "clipboard_handling"; value: ClipboardHandling } | { key: "auto_submit"; value: boolean } | { key: "auto_submit_key"; value: AutoSubmitKey } | { key: "append_trailing_space"; value: boolean } | { key: "pinned_paste_enabled"; value: boolean } | { key: "history_limit"; value: number } | { key: "history_auto_analyze_speakers_long_recordings_enabled"; value: boolean } | { key: "history_auto_analyze_speakers_min_duration_ms"; value: number } | { key: "recording_retention_period"; value: RecordingRetentionPeriod } | { key: "post_process_enabled"; value: boolean } | { key: "post_process_provider_id"; value: string } | { key: "post_process_mode"; value: PostProcessMode } | { key: "post_process_cleanup_level"; value: PostProcessCleanupLevel } | { key: "post_process_selected_prompt_id"; value: string | null } | { key: "max_rewrite_strength"; value: number } | { key: "show_preview_before_paste"; value: boolean } | { key: "fallback_to_raw_on_failure"; value: boolean } | { key: "adaptive_selection_rewrite_enabled"; value: boolean } | { key: "cloud_selection_rewrite_allowed"; value: boolean } | { key: "personal_dictionary"; value: DictionaryEntry[] } | { key: "app_aware_tone_enabled"; value: boolean } | { key: "tone_definitions"; value: ToneDefinition[] } | { key: "write_rules_enabled_override"; value: boolean | null } | { key: "write_rules_url_capture_enabled"; value: boolean } | { key: "markdown_export_enabled"; value: boolean } | { key: "markdown_export_dir"; value: string | null } | { key: "markdown_export_min_words"; value: number } | { key: "markdown_export_content_source"; value: MarkdownExportContentSource } | { key: "markdown_export_frontmatter"; value: boolean } | { key: "markdown_export_include_rewrite_selection"; value: boolean } | { key: "markdown_export_include_failed_paste"; value: boolean } | { key: "local_privacy_mode"; value: boolean } | { key: "screen_context_enabled"; value: boolean } | { key: "screen_context_excluded_bundle_ids"; value: string[] } | { key: "screen_context_pause_on_idle"; value: boolean } | { key: "screen_context_idle_threshold_ms"; value: number } | { key: "context_capture_mode"; value: ContextCaptureMode } | { key: "screen_context_ocr_quality"; value: OcrQualityMode } | { key: "screen_context_ocr_engine"; value: ScreenContextOcrEngine } | { key: "screen_context_ocr_timeout_ms"; value: number } | { key: "screen_context_token_budget"; value: number } | { key: "screen_context_stale_threshold_ms"; value: number } | { key: "app_language"; value: string } | { key: "global_language_sync_enabled"; value: boolean } | { key: "experimental_enabled"; value: boolean } | { key: "show_tray_icon"; value: boolean } | { key: "correction_tracking_enabled"; value: boolean } | { key: "file_transcription_apply_dictionary"; value: boolean } | { key: "snippets_enabled"; value: boolean } | { key: "snippets"; value: Snippet[] } | { key: "model_unload_timeout"; value: ModelUnloadTimeout } | { key: "onboarding_completed"; value: boolean } | { key: "tts_voice_presets"; value: TtsVoicePreset_Deserialize[] } | { key: "post_process_prompts"; value: LLMPrompt[] } | { key: "post_process_prompt_policy_version"; value: number } | { key: "screen_context_ocr_timeout_policy_version"; value: number } | { key: "file_transcription_asr_model_id"; value: string } | { key: "file_transcription_diarization_model_id"; value: string } | { key: "file_transcription_emotion_model_id"; value: string } | { key: "watch_folders"; value: WatchFolderConfig[] };
+
+/**
+ *  One preference and its new value, serialized as
+ *  `{ "key": <AppSettings field>, "value": <field value> }`.
+ */
+export type SettingUpdate_Serialize = { key: "push_to_talk"; value: boolean } | { key: "audio_feedback"; value: boolean } | { key: "audio_feedback_volume"; value: number | null } | { key: "sound_theme"; value: SoundTheme } | { key: "app_theme"; value: string } | { key: "app_font_scale"; value: number | null } | { key: "start_hidden"; value: boolean } | { key: "autostart_enabled"; value: boolean } | { key: "update_checks_enabled"; value: boolean } | { key: "enable_crash_reporting"; value: boolean } | { key: "enable_usage_analytics"; value: boolean } | { key: "always_on_microphone"; value: boolean } | { key: "selected_microphone"; value: string | null } | { key: "clamshell_microphone"; value: string | null } | { key: "selected_output_device"; value: string | null } | { key: "acoustic_profile"; value: AcousticProfile } | { key: "audio_enhancement_enabled"; value: boolean } | { key: "audio_enhancement_model"; value: string } | { key: "mute_while_recording"; value: boolean } | { key: "audio_ducking_enabled"; value: boolean } | { key: "translate_to_english"; value: boolean } | { key: "selected_language"; value: string } | { key: "translation_output_mode"; value: TranslationOutputMode } | { key: "translation_target_language"; value: string } | { key: "translation_route_preference"; value: TranslationRoutePreference } | { key: "translation_provider_id"; value: string } | { key: "translation_bilingual_layout"; value: TranslationBilingualLayout } | { key: "translation_translate_snippets"; value: boolean } | { key: "translation_destination_mode"; value: TranslationDestinationMode } | { key: "selection_translation_destination_mode"; value: SelectionTranslationDestinationMode } | { key: "tts_enabled"; value: boolean } | { key: "tts_auto_readback_mode"; value: TtsAutoReadbackMode } | { key: "tts_auto_readback_scope"; value: TtsAutoReadbackScope } | { key: "tts_readback_text_mode"; value: TtsReadbackTextMode } | { key: "tts_voice_selection"; value: TtsVoiceSelection_Serialize } | { key: "tts_volume"; value: number | null } | { key: "tts_stop_on_record"; value: boolean } | { key: "speech_runtime_path"; value: string | null } | { key: "speech_backend_override"; value: string | null } | { key: "continuous_improvement_hq_capture"; value: boolean } | { key: "tts_model_store_path"; value: string | null } | { key: "external_model_storage_enabled"; value: boolean } | { key: "external_model_storage_auto_detect"; value: boolean } | { key: "external_model_storage_path"; value: string | null } | { key: "overlay_position"; value: OverlayPosition } | { key: "recording_overlay_style"; value: RecordingOverlayStyle } | { key: "show_live_partials"; value: boolean } | { key: "suggest_meeting_apps"; value: boolean } | { key: "debug_mode"; value: boolean } | { key: "show_technical_features"; value: boolean } | { key: "log_level"; value: LogLevel } | { key: "custom_words"; value: string[] } | { key: "custom_filler_words"; value: string[] | null } | { key: "word_correction_threshold"; value: number | null } | { key: "paste_method"; value: PasteMethod } | { key: "paste_delay_ms"; value: number } | { key: "typing_tool"; value: TypingTool } | { key: "external_script_path"; value: string | null } | { key: "clipboard_handling"; value: ClipboardHandling } | { key: "auto_submit"; value: boolean } | { key: "auto_submit_key"; value: AutoSubmitKey } | { key: "append_trailing_space"; value: boolean } | { key: "pinned_paste_enabled"; value: boolean } | { key: "history_limit"; value: number } | { key: "history_auto_analyze_speakers_long_recordings_enabled"; value: boolean } | { key: "history_auto_analyze_speakers_min_duration_ms"; value: number } | { key: "recording_retention_period"; value: RecordingRetentionPeriod } | { key: "post_process_enabled"; value: boolean } | { key: "post_process_provider_id"; value: string } | { key: "post_process_mode"; value: PostProcessMode } | { key: "post_process_cleanup_level"; value: PostProcessCleanupLevel } | { key: "post_process_selected_prompt_id"; value: string | null } | { key: "max_rewrite_strength"; value: number } | { key: "show_preview_before_paste"; value: boolean } | { key: "fallback_to_raw_on_failure"; value: boolean } | { key: "adaptive_selection_rewrite_enabled"; value: boolean } | { key: "cloud_selection_rewrite_allowed"; value: boolean } | { key: "personal_dictionary"; value: DictionaryEntry[] } | { key: "app_aware_tone_enabled"; value: boolean } | { key: "tone_definitions"; value: ToneDefinition[] } | { key: "write_rules_enabled_override"; value: boolean | null } | { key: "write_rules_url_capture_enabled"; value: boolean } | { key: "markdown_export_enabled"; value: boolean } | { key: "markdown_export_dir"; value: string | null } | { key: "markdown_export_min_words"; value: number } | { key: "markdown_export_content_source"; value: MarkdownExportContentSource } | { key: "markdown_export_frontmatter"; value: boolean } | { key: "markdown_export_include_rewrite_selection"; value: boolean } | { key: "markdown_export_include_failed_paste"; value: boolean } | { key: "local_privacy_mode"; value: boolean } | { key: "screen_context_enabled"; value: boolean } | { key: "screen_context_excluded_bundle_ids"; value: string[] } | { key: "screen_context_pause_on_idle"; value: boolean } | { key: "screen_context_idle_threshold_ms"; value: number } | { key: "context_capture_mode"; value: ContextCaptureMode } | { key: "screen_context_ocr_quality"; value: OcrQualityMode } | { key: "screen_context_ocr_engine"; value: ScreenContextOcrEngine } | { key: "screen_context_ocr_timeout_ms"; value: number } | { key: "screen_context_token_budget"; value: number } | { key: "screen_context_stale_threshold_ms"; value: number } | { key: "app_language"; value: string } | { key: "global_language_sync_enabled"; value: boolean } | { key: "experimental_enabled"; value: boolean } | { key: "show_tray_icon"; value: boolean } | { key: "correction_tracking_enabled"; value: boolean } | { key: "file_transcription_apply_dictionary"; value: boolean } | { key: "snippets_enabled"; value: boolean } | { key: "snippets"; value: Snippet[] } | { key: "model_unload_timeout"; value: ModelUnloadTimeout } | { key: "onboarding_completed"; value: boolean } | { key: "tts_voice_presets"; value: TtsVoicePreset_Serialize[] } | { key: "post_process_prompts"; value: LLMPrompt[] } | { key: "post_process_prompt_policy_version"; value: number } | { key: "screen_context_ocr_timeout_policy_version"; value: number } | { key: "file_transcription_asr_model_id"; value: string } | { key: "file_transcription_diarization_model_id"; value: string } | { key: "file_transcription_emotion_model_id"; value: string } | { key: "watch_folders"; value: WatchFolderConfig[] };
+
+export type SettingsCoachAction = {
 	label: string,
-	description: string,
-	current_value: string,
-	category: string,
-	setting_section: string,
+	section_id: string,
+};
+
+export type SettingsCoachReply = {
+	answer: string,
+	actions: SettingsCoachAction[],
+};
+
+/**
+ *  Parsed, normalized settings shared by every reader.
+ *
+ *  `get_settings` sits on the dictation hot path (every shortcut press, plus
+ *  the transcribe action, mic start, and mute), so re-parsing the whole
+ *  settings JSON and re-running the `ensure_*_defaults` passes per call is
+ *  wasted work. Every write goes through `write_settings`, which refreshes
+ *  this snapshot, so readers can serve a clone instead.
+ */
+export type SettingsSnapshot = SettingsSnapshot_Serialize | SettingsSnapshot_Deserialize;
+
+/**
+ *  Parsed, normalized settings shared by every reader.
+ *
+ *  `get_settings` sits on the dictation hot path (every shortcut press, plus
+ *  the transcribe action, mic start, and mute), so re-parsing the whole
+ *  settings JSON and re-running the `ensure_*_defaults` passes per call is
+ *  wasted work. Every write goes through `write_settings`, which refreshes
+ *  this snapshot, so readers can serve a clone instead.
+ */
+export type SettingsSnapshot_Deserialize = {
+	revision: number,
+	settings: AppSettings_Deserialize,
+};
+
+/**
+ *  Parsed, normalized settings shared by every reader.
+ *
+ *  `get_settings` sits on the dictation hot path (every shortcut press, plus
+ *  the transcribe action, mic start, and mute), so re-parsing the whole
+ *  settings JSON and re-running the `ensure_*_defaults` passes per call is
+ *  wasted work. Every write goes through `write_settings`, which refreshes
+ *  this snapshot, so readers can serve a clone instead.
+ */
+export type SettingsSnapshot_Serialize = {
+	revision: number,
+	settings: AppSettings_Serialize,
 };
 
 export type ShortcutBinding = {
@@ -2083,6 +2269,8 @@ export type ShortcutBinding = {
 	default_binding: string,
 	current_binding: string,
 };
+
+export type ShutdownPhase = "running" | "draining" | "ready" | "failed";
 
 /**
  *  A text expansion snippet: when the trigger phrase is spoken,
@@ -2126,7 +2314,7 @@ export type SpeechAnalysisCatalog = {
 	selection: SpeechAnalysisSelection,
 };
 
-export type SpeechAnalysisEngine = "current_dictation" | "transformers" | "onnx_runtime" | "pyannote" | "diarizen" | "nemo" | "reverb" | "whisper_diarization" | "core_ml" | "mlx" | "funasr";
+export type SpeechAnalysisEngine = "current_dictation" | "transformers" | "onnx_runtime" | "pyannote" | "nemo" | "reverb" | "whisper_diarization" | "core_ml" | "mlx" | "funasr";
 
 export type SpeechAnalysisModelDescriptor = {
 	id: string,
@@ -2299,10 +2487,9 @@ export type TrackStats = {
 };
 
 /**
- *  Return type for `transcribe_file`. `segments` is empty when the
- *  underlying engine did not expose timestamps (Moonshine/GigaAM/MLX
- *  today). The frontend uses an empty list as the signal to disable
- *  SRT/WebVTT export buttons.
+ *  File text and timed segments for subtitle export. Provider timestamps are
+ *  retained; text-only output may use whole-file timing when speaker labeling
+ *  is inactive. Synthetic whole-file timing is never fed into diarization.
  */
 export type TranscriptionFileResult = {
 	text: string,
@@ -2330,7 +2517,7 @@ export type TtsAdvancedControlDescriptor = {
 	step: number | null,
 	unit: string | null,
 	options: TtsAdvancedControlOption[],
-	default_value: TtsStyleControlValue | null,
+	default_value: TtsControlDefaultValue | null,
 };
 
 export type TtsAdvancedControlKind = "slider" | "toggle" | "select" | "text";
@@ -2344,6 +2531,22 @@ export type TtsAutoReadbackMode = "off" | "after_output" | "after_preview_confir
 
 export type TtsAutoReadbackScope = "dictation_only" | "dictation_and_selection";
 
+/**  Display snapshots name a catalog choice; they grant no readiness or controls. */
+export type TtsCatalogVoiceSelection = {
+	provider_id: string,
+	model_id: string,
+	voice_id?: string | null,
+	model_label_snapshot?: string | null,
+	voice_label_snapshot?: string | null,
+	locale_snapshot?: string | null,
+};
+
+/**
+ *  UI metadata retains decimal precision independently of float32 inference
+ *  settings. Binary float32 step values misalign native HTML range keyboards.
+ */
+export type TtsControlDefaultValue = { kind: "number"; value: number | null } | { kind: "boolean"; value: boolean } | { kind: "text"; value: string };
+
 export type TtsControlGroup = "identity" | "tempo" | "style" | "sampler" | "guidance" | "steering";
 
 export type TtsDeliverySupport = {
@@ -2353,12 +2556,11 @@ export type TtsDeliverySupport = {
 
 export type TtsEngineKind = "system" | "sherpa_onnx" | "sidecar" | "mlx_native" | "qwen3_native" | "lfm_audio_gguf" | "vibe_voice";
 
-export type TtsEnginePreference = "auto" | "system" | "sherpa_onnx" | "sidecar";
-
 export type TtsExpressivenessMode = "native" | "mapped" | "unsupported";
 
 export type TtsPackInfo = {
 	id: string,
+	provider_id: string,
 	label: string,
 	locale: string,
 	voice_id: string,
@@ -2438,6 +2640,39 @@ export type TtsVoiceProfileDescriptor = {
 	collected_audio_duration_secs: number | null,
 	satisfactory_threshold_secs: number | null,
 	fully_optimized: boolean,
+};
+
+export type TtsVoiceSelection = TtsVoiceSelection_Serialize | TtsVoiceSelection_Deserialize;
+
+export type TtsVoiceSelection_Deserialize = ({ kind: "preset"; preset_id: string }) & { voice?: never } | ({ kind: "configured"; voice: TtsVoicePreset_Deserialize }) & { preset_id?: never };
+
+export type TtsVoiceSelection_Serialize = ({ kind: "preset"; preset_id: string }) & { voice?: never } | ({ kind: "configured"; voice: TtsVoicePreset_Serialize }) & { preset_id?: never };
+
+/**
+ *  A conditional mutation token for asynchronous voice recommendations. Library
+ *  additions or unrelated settings do not invalidate it; changing the selected
+ *  voice, its tuning, or its saved reference does.
+ */
+export type TtsVoiceSnapshot = TtsVoiceSnapshot_Serialize | TtsVoiceSnapshot_Deserialize;
+
+/**
+ *  A conditional mutation token for asynchronous voice recommendations. Library
+ *  additions or unrelated settings do not invalidate it; changing the selected
+ *  voice, its tuning, or its saved reference does.
+ */
+export type TtsVoiceSnapshot_Deserialize = {
+	selection: TtsVoiceSelection_Deserialize,
+	voice: TtsVoicePreset_Deserialize,
+};
+
+/**
+ *  A conditional mutation token for asynchronous voice recommendations. Library
+ *  additions or unrelated settings do not invalidate it; changing the selected
+ *  voice, its tuning, or its saved reference does.
+ */
+export type TtsVoiceSnapshot_Serialize = {
+	selection: TtsVoiceSelection_Serialize,
+	voice: TtsVoicePreset_Serialize,
 };
 
 export type TtsVoiceTuningSettings = {
@@ -2536,6 +2771,23 @@ export type WatchFolderOutputFormat =
 
 /**  Existing transcript state for a source file in a watched folder. */
 export type WatchFolderTranscriptStatus = "missing" | "present" | "needs_review";
+
+export type WebAudioPolicy = {
+	policy: AudioPolicySnapshot,
+	window_epoch: number,
+	request_sequence: number,
+};
+
+export type WebPlaybackIntent = {
+	window_epoch: number,
+	request_sequence: number,
+	interruption_epoch: number,
+};
+
+export type WebPlaybackSession = {
+	session_id: number,
+	policy: AudioPolicySnapshot,
+};
 
 export type WindowsMicrophonePermissionStatus = {
 	supported: boolean,

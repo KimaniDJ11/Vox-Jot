@@ -36,7 +36,7 @@ export const SavedVoiceProfilesSection: React.FC<{
     return () => window.clearTimeout(timeoutId);
   }, [speech.previewingPresetId]);
 
-  if (!speech.settings || !speech.activePreset) return null;
+  if (!speech.settings) return null;
 
   const previewLabel = t("listen.myVoices.preview");
   const stopLabel = t("listen.myVoices.stop");
@@ -56,7 +56,10 @@ export const SavedVoiceProfilesSection: React.FC<{
   const content = (
     <div className={`space-y-3 ${showTitle ? "px-4 py-3" : ""}`}>
       {speech.statusMessage ? (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--muted)]">
+        <div
+          role="status"
+          className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--muted)]"
+        >
           {speech.statusMessage}
         </div>
       ) : null}

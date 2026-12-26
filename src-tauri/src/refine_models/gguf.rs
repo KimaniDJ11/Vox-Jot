@@ -9,7 +9,7 @@ use std::{
 
 pub(crate) const INSTALL_DIRECTORY: &str = "gguf";
 
-pub(super) fn storage_key(id: &str) -> Result<String, String> {
+pub(crate) fn storage_key(id: &str) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     if id.trim().is_empty()
         || id != id.trim()
@@ -171,6 +171,43 @@ fn validate_header(path: &Path) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Preserve the installed publisher's entire split layout during server import.
+/// The entry alone is not the model when its manifest selected multiple shards.
+pub(crate) fn files_for_entry(entry: &Path) -> Result<Vec<PathBuf>, String> {
+    let name = entry
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Invalid GGUF entry filename.")?;
+    let parent = entry.parent().ok_or("Invalid GGUF import folder.")?;
+    let files = if let Some(part) = split(name) {
+        if part.index != 1 || part.total == 0 || part.total > 4096 {
+            return Err("The GGUF import must start with the first shard of a valid model.".into());
+        }
+        (1..=part.total)
+            .map(|index| {
+                parent.join(format!(
+                    "{}-{index:05}-of-{:05}.gguf",
+                    part.prefix, part.total
+                ))
+            })
+            .collect()
+    } else {
+        if !usable(name) {
+            return Err("Choose a usable GGUF entry file for import.".into());
+        }
+        vec![entry.to_path_buf()]
+    };
+    for file in &files {
+        let metadata = std::fs::symlink_metadata(file)
+            .map_err(|_| "A required GGUF import shard is missing.")?;
+        if !metadata.is_file() {
+            return Err("GGUF import files must be regular files, without symlinks.".into());
+        }
+        validate_header(file)?;
+    }
+    Ok(files)
 }
 
 pub(crate) async fn install(

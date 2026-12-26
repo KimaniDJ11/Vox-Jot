@@ -1,4 +1,5 @@
 import importlib
+import itertools
 import os
 import tempfile
 import unittest
@@ -8,8 +9,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from runtime.selection import RuntimeSelection
-from runtime.session import RuntimeSession, SESSION_HEADER
+from vox_jot_speech.session import RuntimeSession, SESSION_HEADER
 
 
 _runtime_root = tempfile.TemporaryDirectory(prefix="vox-jot-runtime-api-tests-")
@@ -21,7 +21,7 @@ with mock.patch.dict(
         "SPEECH_VOICE_PROFILES_DIR": "",
     },
 ):
-    runtime_app = importlib.import_module("runtime.app")
+    runtime_app = importlib.import_module("vox_jot_speech.app")
 
 
 TEST_SESSION = RuntimeSession("550e8400-e29b-41d4-a716-446655440000", "b" * 64)
@@ -33,48 +33,36 @@ def authenticated_client():
     return TestClient(runtime_app.app, headers={"authorization": f"Bearer {TEST_SESSION.token}", SESSION_HEADER: TEST_SESSION.session_id})
 
 
+_preparation_revisions = itertools.count(1)
+
+def next_preparation_revision():
+    return next(_preparation_revisions)
+
+def model_binding_payload(spec, root):
+    return {"provider_id": spec.provider_id, "model_id": spec.model_id,
+            "preparation_revision": next_preparation_revision(), "model_path": str(root), "model_root": str(root), "model_generation": "observed:test"}
+
+
 def tearDownModule():
     _runtime_root.cleanup()
 
 
 class ProfileRequestTest(unittest.TestCase):
-    def test_selection_rejects_invalid_profile_id_without_persisting_it(self):
-        with tempfile.TemporaryDirectory() as temporary_dir:
-            selection_path = Path(temporary_dir) / "selection.json"
-            original = '{"provider_id":"existing","profile_id":null}'
-            selection_path.write_text(original, encoding="utf-8")
-
-            with mock.patch.object(runtime_app, "selection_file", selection_path):
+    def test_retired_selection_route_and_file_cannot_choose_a_model_or_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state"
+            state.mkdir()
+            selection = state / "selection.json"
+            original = '{"provider_id":"openvoice","model_id":"openvoice","profile_id":"../invalid"}'
+            selection.write_text(original)
+            test_config = replace(runtime_app.config, state_dir=state, model_store=root / "models")
+            with mock.patch.object(runtime_app, "config", test_config):
                 client = authenticated_client()
-                for invalid_profile_id in (
-                    "../outside",
-                    " 550e8400-e29b-41d4-a716-446655440000 ",
-                ):
-                    with self.subTest(profile_id=invalid_profile_id):
-                        response = client.post(
-                            "/listen/selection",
-                            json={"profile_id": invalid_profile_id},
-                        )
-                        self.assertEqual(response.status_code, 400)
-                        self.assertIn("canonical UUID", response.json()["detail"])
-
-            self.assertEqual(selection_path.read_text(encoding="utf-8"), original)
-
-    def test_selection_rejects_mismatched_provider_model_without_persisting_it(self):
-        with tempfile.TemporaryDirectory() as temporary_dir:
-            selection_path = Path(temporary_dir) / "selection.json"
-            original = '{"provider_id":"existing","model_id":"existing"}'
-            selection_path.write_text(original, encoding="utf-8")
-
-            with mock.patch.object(runtime_app, "selection_file", selection_path):
-                response = authenticated_client().post(
-                    "/listen/selection",
-                    json={"provider_id": "openvoice", "model_id": "chatterbox"},
-                )
-
-            self.assertEqual(response.status_code, 400)
-            self.assertIn("mismatched", response.json()["detail"])
-            self.assertEqual(selection_path.read_text(encoding="utf-8"), original)
+                self.assertEqual(client.post("/listen/selection", json={"provider_id":"openvoice"}).status_code, 404)
+                self.assertNotIn("selection", client.get("/listen/catalog").json())
+                self.assertEqual(client.post("/v1/audio/speech", json={"input":"hello"}).status_code, 422)
+            self.assertEqual(selection.read_text(), original)
 
     def test_catalog_ignores_model_candidate_that_is_a_file(self):
         spec = next(
@@ -97,14 +85,14 @@ class ProfileRequestTest(unittest.TestCase):
     def test_speech_rejects_invalid_profile_id_before_synthesis(self):
         spec = runtime_app.ENGINE_SPECS[0]
         with tempfile.TemporaryDirectory() as temporary_dir:
-            resolved = (spec, Path(temporary_dir), RuntimeSelection())
+            resolved = (spec, Path(temporary_dir), )
             with (
                 mock.patch.object(runtime_app, "resolve_target", return_value=resolved),
                 mock.patch.object(runtime_app.host, "synthesize") as synthesize,
             ):
                 response = authenticated_client().post(
                     "/v1/audio/speech",
-                    json={"input": "hello", "profile_id": "/tmp/outside"},
+                    json={"job_revision": next_preparation_revision(), "input": "hello", "profile_id": "/tmp/outside", "model_binding": model_binding_payload(spec, Path(temporary_dir))},
                 )
 
             self.assertEqual(response.status_code, 400)
@@ -127,8 +115,10 @@ class ProfileRequestTest(unittest.TestCase):
                 response = authenticated_client().post(
                     "/v1/audio/voice-conversion",
                     json={
+                        "job_revision": next_preparation_revision(),
                         "source_audio_path": str(source_audio),
                         "profile_id": "../outside",
+                        "model_binding": model_binding_payload(spec, root),
                     },
                 )
 

@@ -57,11 +57,11 @@ sha1 = "0.11"
 rdev = { git = "https://github.com/rustdesk-org/rdev" }
 cpal = "0.16.0"
 anyhow = "1.0.95"
-rubato = "4.0.0"
+rubato = "5.0.1"
 hound = "3.5.1"
 log = "0.4.25"
 env_filter = "2.0.0"
-tokio = { version = "1.43.0", features = ["process", "rt-multi-thread", "time", "macros", "sync"] }
+tokio = { version = "1.43.0", features = ["process", "signal", "rt-multi-thread", "time", "macros", "sync"] }
 vad-rs = { git = "https://github.com/cjpais/vad-rs", default-features = false }
 enigo = "0.6.1"
 rodio = { git = "https://github.com/cjpais/rodio.git" }
@@ -86,6 +86,7 @@ quick-xml = "0.42.0"
 tar = "0.4.46"
 flate2 = "1.0"
 bzip2 = "0.6"
+zstd = "=0.14.3"
 zip = "9.0.4"
 handy-keys = "0.3.1"
 ferrous-opencc = "0.4.0"

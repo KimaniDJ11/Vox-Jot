@@ -2,6 +2,33 @@ use super::*;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+#[test]
+fn default_speech_borrows_its_single_snapshot_and_only_explicit_overrides_copy_settings() {
+    let mut settings = crate::settings::get_default_settings();
+    settings.tts_voice_mut().unwrap().tuning.tempo_rate = 1.6;
+    let snapshot = SpeechSettings::from_settings(settings.clone(), None);
+    assert!(snapshot.effective_override.is_none());
+    assert!(std::ptr::eq(snapshot.effective(), &snapshot.settings));
+    settings.tts_voice_mut().unwrap().tuning.tempo_rate = 0.7;
+    assert_eq!(
+        snapshot.effective().tts_voice().unwrap().tuning.tempo_rate,
+        1.6
+    );
+    let mut preview = crate::settings::default_tts_preset(&settings, None);
+    preview.provider_id = "mlx_chatterbox".into();
+    preview.model_id = "chatterbox".into();
+    let override_snapshot = SpeechSettings::from_settings(settings, Some(preview));
+    assert!(override_snapshot.effective_override.is_some());
+    assert_eq!(
+        override_snapshot.effective().tts_provider_id(),
+        "mlx_chatterbox"
+    );
+    assert_ne!(
+        override_snapshot.settings.tts_provider_id(),
+        "mlx_chatterbox"
+    );
+}
+
 fn jobs() -> Arc<SpeechJobs> {
     Arc::new(SpeechJobs::with_capacity(
         Arc::new(crate::audio_policy::AudioPolicy::default()),
@@ -33,7 +60,7 @@ async fn busy(
     let (started, began) = tokio::sync::oneshot::channel();
     let jobs = jobs.clone();
     let task = tokio::spawn(async move {
-        jobs.run(kind, flag(), move |_| {
+        jobs.run(kind, flag(), None, move |_, _lease| {
             started.send(()).unwrap();
             hold.recv_timeout(Duration::from_secs(5)).unwrap();
             Ok(())
@@ -55,7 +82,7 @@ async fn a_queued_cancelled_reader_exits_without_starting_a_worker_or_waiting_fo
         let cancelled = cancelled.clone();
         let ran = ran.clone();
         tokio::spawn(async move {
-            jobs.run(TtsEngineKind::System, cancelled, move |_| {
+            jobs.run(TtsEngineKind::System, cancelled, None, move |_, _lease| {
                 ran.store(true, Ordering::Release);
                 Ok(())
             })
@@ -88,7 +115,7 @@ async fn cancelled_waiting_client_cannot_release_its_running_workers_slot_or_mod
     let task = {
         let jobs = jobs.clone();
         tokio::spawn(async move {
-            jobs.run(TtsEngineKind::System, flag(), move |_| {
+            jobs.run(TtsEngineKind::System, flag(), None, move |_, _lease| {
                 let _model_guard = model;
                 started.send(()).unwrap();
                 hold.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -121,7 +148,7 @@ async fn occupied_runtime_does_not_serialize_unrelated_inference_or_catalog_cont
     let jobs = jobs();
     let (release, active) = busy(&jobs, TtsEngineKind::MlxNative).await;
     let output = jobs
-        .run(TtsEngineKind::System, flag(), |_| Ok(42))
+        .run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(42))
         .await
         .unwrap();
     assert_eq!(output, 42);
@@ -146,7 +173,7 @@ async fn shutdown_closes_queues_and_signals_running_work_while_retaining_drain_o
         let jobs = jobs.clone();
         let cancelled = cancelled.clone();
         tokio::spawn(async move {
-            jobs.run(TtsEngineKind::System, cancelled, move |_| {
+            jobs.run(TtsEngineKind::System, cancelled, None, move |_, _lease| {
                 started.send(()).unwrap();
                 hold.recv_timeout(Duration::from_secs(5)).unwrap();
                 Ok(())
@@ -158,8 +185,10 @@ async fn shutdown_closes_queues_and_signals_running_work_while_retaining_drain_o
     let queued = {
         let jobs = jobs.clone();
         tokio::spawn(async move {
-            jobs.run::<(), _>(TtsEngineKind::System, flag(), |_| panic!("closed job ran"))
-                .await
+            jobs.run::<(), _>(TtsEngineKind::System, flag(), None, |_, _lease| {
+                panic!("closed job ran")
+            })
+            .await
         })
     };
     wait_for_outstanding(&jobs, TtsEngineKind::System, 2).await;
@@ -171,7 +200,7 @@ async fn shutdown_closes_queues_and_signals_running_work_while_retaining_drain_o
     release.send(()).unwrap();
     active.await.unwrap().unwrap();
     assert!(jobs
-        .run(TtsEngineKind::System, flag(), |_| Ok(()))
+        .run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(()))
         .await
         .unwrap_err()
         .contains("shutting down"));
@@ -181,20 +210,25 @@ async fn shutdown_closes_queues_and_signals_running_work_while_retaining_drain_o
 async fn worker_error_and_panic_release_only_their_own_resource_and_allow_retry() {
     let jobs = jobs();
     assert_eq!(
-        jobs.run(TtsEngineKind::System, flag(), |_| Err::<(), _>(
-            "fixture error".into()
-        ))
+        jobs.run(
+            TtsEngineKind::System,
+            flag(),
+            None,
+            |_, _lease| Err::<(), _>("fixture error".into())
+        )
         .await
         .unwrap_err(),
         "fixture error"
     );
     assert!(jobs
-        .run::<(), _>(TtsEngineKind::System, flag(), |_| panic!("fixture panic"))
+        .run::<(), _>(TtsEngineKind::System, flag(), None, |_, _lease| panic!(
+            "fixture panic"
+        ))
         .await
         .is_err());
     assert_eq!(jobs.slots[0].available_permits(), 1);
     assert_eq!(
-        jobs.run(TtsEngineKind::System, flag(), |_| Ok(7))
+        jobs.run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(7))
             .await
             .unwrap(),
         7
@@ -209,16 +243,16 @@ async fn overload_has_a_finite_backlog_and_cancelling_waiters_restores_capacity(
         guards.push(jobs.register(TtsEngineKind::System, flag()).unwrap());
     }
     assert!(jobs
-        .run(TtsEngineKind::System, flag(), |_| Ok(()))
+        .run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(()))
         .await
         .unwrap_err()
         .contains("busy"));
     // A different runtime has its independent budget.
-    jobs.run(TtsEngineKind::SherpaOnnx, flag(), |_| Ok(()))
+    jobs.run(TtsEngineKind::SherpaOnnx, flag(), None, |_, _lease| Ok(()))
         .await
         .unwrap();
     drop(guards);
-    jobs.run(TtsEngineKind::System, flag(), |_| Ok(()))
+    jobs.run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(()))
         .await
         .unwrap();
 }
@@ -230,7 +264,7 @@ async fn cancelled_request_never_enters_preparation_and_stale_native_client_cann
     let cancelled = flag();
     cancelled.store(true, Ordering::Release);
     assert!(jobs
-        .run::<(), _>(TtsEngineKind::System, cancelled, |_| panic!(
+        .run::<(), _>(TtsEngineKind::System, cancelled, None, |_, _lease| panic!(
             "cancelled job ran"
         ))
         .await
@@ -248,13 +282,13 @@ async fn speech_execution_timing() {
     let jobs = jobs();
     let mut samples = Vec::new();
     for _ in 0..100 {
-        jobs.run(TtsEngineKind::System, flag(), |_| Ok(()))
+        jobs.run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(()))
             .await
             .unwrap();
     }
     for _ in 0..1000 {
         let begin = Instant::now();
-        jobs.run(TtsEngineKind::System, flag(), |_| Ok(()))
+        jobs.run(TtsEngineKind::System, flag(), None, |_, _lease| Ok(()))
             .await
             .unwrap();
         samples.push(begin.elapsed().as_nanos());
@@ -274,7 +308,7 @@ async fn synchronous_inference_can_use_owned_http_after_async_preparation_withou
 ) {
     let jobs = jobs();
     let value = jobs
-        .run(TtsEngineKind::Sidecar, flag(), |handle| {
+        .run(TtsEngineKind::Sidecar, flag(), None, |handle, _lease| {
             let prepared = handle.block_on(async {
                 tokio::task::yield_now().await;
                 40
@@ -301,11 +335,49 @@ async fn real_system_provider_uses_standard_workers_and_returns_decodable_owned_
         .find(|v| v.installed && v.available && v.locale.as_deref() == Some("en-US"))
         .expect("installed English system voice");
     let cancelled = flag();
-    let tuning = crate::settings::build_tts_preset_from_legacy(
-        &crate::settings::get_default_settings(),
-        None,
-    )
-    .tuning;
+    let selection = crate::tts::TtsCatalogVoiceSelection {
+        provider_id: crate::settings::TTS_PROVIDER_SYSTEM_BUILTIN_ID.into(),
+        model_id: crate::settings::TTS_MODEL_SYSTEM_DEFAULT_ID.into(),
+        voice_id: Some(voice.id.clone()),
+        model_label_snapshot: Some("System Voices".into()),
+        voice_label_snapshot: Some(voice.label.clone()),
+        locale_snapshot: voice.locale.clone(),
+    };
+    let mut library = crate::settings::get_default_settings();
+    let preset = crate::tts::PreparedCatalogVoice::new(selection.clone())
+        .unwrap()
+        .commit(&mut library);
+    let reused = crate::tts::PreparedCatalogVoice::new(selection)
+        .unwrap()
+        .commit(&mut library);
+    assert_eq!(preset.id, reused.id);
+    assert_eq!(preset.voice_id.as_deref(), Some(voice.id.as_str()));
+    assert!(library.active_tts_preset().is_none());
+    assert_eq!(library.tts_voice_presets.len(), 1);
+    println!("real_builtin_speech catalog_materialization=true reused=true explicit_default_preserved=true");
+    library
+        .select_tts_voice(crate::settings::TtsVoiceSelection::Preset {
+            preset_id: preset.id.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        library.tts_voice().unwrap().voice_id.as_deref(),
+        Some(voice.id.as_str())
+    );
+    library
+        .select_tts_voice(crate::settings::TtsVoiceSelection::configured(preset))
+        .unwrap();
+    assert!(library.active_tts_preset().is_none());
+    assert_eq!(
+        library.tts_provider_id(),
+        crate::settings::TTS_PROVIDER_SYSTEM_BUILTIN_ID
+    );
+    assert_eq!(
+        library.tts_model_id(),
+        Some(crate::settings::TTS_MODEL_SYSTEM_DEFAULT_ID)
+    );
+    println!("real_builtin_speech canonical_selection=saved_then_configured=true");
+    let tuning = library.tts_voice().unwrap().tuning.clone();
     let make_plan = |chunks, cancelled: Arc<AtomicBool>| PreparedSynthesis {
         engine: PreparedEngine::System(runtime::SystemSpeechContext {
             directory: root.path().to_path_buf(),
@@ -319,10 +391,10 @@ async fn real_system_provider_uses_standard_workers_and_returns_decodable_owned_
         profile: None,
         tuning: tuning.clone(),
         cancelled,
-        _model_use: TtsModelUseGuard {
+        _model_use: Arc::new(TtsModelUseGuard {
             active_model_uses: Arc::new(Mutex::new(HashMap::new())),
-            model_id: None,
-        },
+            identity: None,
+        }),
     };
     let plan = make_plan(
         vec![
@@ -334,7 +406,7 @@ async fn real_system_provider_uses_standard_workers_and_returns_decodable_owned_
     let jobs = jobs();
     let started = Instant::now();
     let files = jobs
-        .run(TtsEngineKind::System, cancelled, |_| {
+        .run(TtsEngineKind::System, cancelled, None, |_, _lease| {
             plan.execute(Delivery::Files)
         })
         .await
@@ -374,7 +446,7 @@ async fn real_system_provider_uses_standard_workers_and_returns_decodable_owned_
         directory: blocked_directory.clone(),
     });
     assert!(jobs
-        .run(TtsEngineKind::System, failed, |_| plan
+        .run(TtsEngineKind::System, failed, None, |_, _lease| plan
             .execute(Delivery::Files))
         .await
         .is_err());
@@ -397,7 +469,7 @@ async fn real_system_provider_uses_standard_workers_and_returns_decodable_owned_
         let jobs = jobs.clone();
         let cancelled = cancelled.clone();
         tokio::spawn(async move {
-            jobs.run(TtsEngineKind::System, cancelled, |_| {
+            jobs.run(TtsEngineKind::System, cancelled, None, |_, _lease| {
                 plan.execute(Delivery::Files)
             })
             .await
@@ -504,58 +576,74 @@ async fn real_owned_mlx_provider_runs_prepared_chunks_on_standard_workers() {
         let cancelled = flag();
         let worker_cancel = cancelled.clone();
         let files = jobs
-            .run(TtsEngineKind::MlxNative, cancelled, move |_| {
-                let session = owner_job
-                    .ensure_started_with_protocol(crate::mlx_tts_runtime::protocol(), || {
-                        crate::mlx_tts_runtime::command(&python, &adapter, &core)
-                    })?;
-                let model = crate::mlx_tts_runtime::MlxTtsLease::prepare(
-                    owner_job,
-                    session,
-                    models
-                        .join(definition.local_dir_names[0])
-                        .to_string_lossy()
-                        .into_owned(),
-                    models.to_string_lossy().into_owned(),
-                    gate_job,
-                    &worker_cancel,
-                )?;
-                let voices = model.voices(&worker_cancel)?;
-                assert_eq!(voices.len(), 8);
-                let plan = PreparedSynthesis {
-                    engine: PreparedEngine::Mlx(MlxAudioContext {
-                        supports_exaggeration: definition.control_profile.supports_exaggeration(),
-                        provider_id: definition.provider_id.into(),
-                        model_id: definition.model_id.into(),
-                        model_label: definition.label.into(),
-                        model,
-                        clone_profile: None,
-                        language: "en".into(),
-                        supports_instruction_prompt: definition.supports_instruction_prompt,
-                    }),
-                    chunks: vec![
-                        "Vox Jot uses the prepared speech worker.".into(),
-                        "The next chunk keeps its owned model.".into(),
-                    ],
-                    locale: Some("en-US".into()),
-                    voice: None,
-                    preferred_voice: Some(voices[0].clone()),
-                    provider: definition.provider_id.into(),
-                    model: Some(definition.model_id.into()),
-                    profile: None,
-                    tuning: crate::settings::build_tts_preset_from_legacy(
-                        &crate::settings::get_default_settings(),
-                        None,
-                    )
-                    .tuning,
-                    cancelled: worker_cancel,
-                    _model_use: TtsModelUseGuard {
-                        active_model_uses: Arc::new(Mutex::new(HashMap::new())),
-                        model_id: None,
-                    },
-                };
-                plan.execute(Delivery::Files)
-            })
+            .run(
+                TtsEngineKind::MlxNative,
+                cancelled,
+                None,
+                move |_, _lease| {
+                    let session = owner_job
+                        .ensure_started_with_protocol(crate::mlx_tts_runtime::protocol(), || {
+                            crate::mlx_tts_runtime::command(&python, &adapter, &core)
+                        })?;
+                    let model = crate::mlx_tts_runtime::MlxTtsLease::prepare(
+                        owner_job,
+                        session,
+                        super::super::tests::mlx_model_files(
+                            definition,
+                            &models.join(definition.local_dir_names[0]),
+                        ),
+                        models.to_string_lossy().into_owned(),
+                        gate_job,
+                        &worker_cancel,
+                        crate::mlx_tts_runtime::TtsPreparation::new(
+                            Arc::new(crate::model_readiness::EngineReadiness::default()),
+                            definition.model_id,
+                            super::super::tests::mlx_model_files(
+                                definition,
+                                &models.join(definition.local_dir_names[0]),
+                            )
+                            .binding(),
+                        ),
+                    )?;
+                    let voices = model.voices(&worker_cancel)?;
+                    assert_eq!(voices.len(), 8);
+                    let plan = PreparedSynthesis {
+                        engine: PreparedEngine::Mlx(MlxAudioContext {
+                            supports_exaggeration: definition
+                                .control_profile
+                                .supports_exaggeration(),
+                            provider_id: definition.provider_id.into(),
+                            model_id: definition.model_id.into(),
+                            model_label: definition.label.into(),
+                            model,
+                            clone_profile: None,
+                            language: "en".into(),
+                            supports_instruction_prompt: definition.supports_instruction_prompt,
+                        }),
+                        chunks: vec![
+                            "Vox Jot uses the prepared speech worker.".into(),
+                            "The next chunk keeps its owned model.".into(),
+                        ],
+                        locale: Some("en-US".into()),
+                        voice: None,
+                        preferred_voice: Some(voices[0].clone()),
+                        provider: definition.provider_id.into(),
+                        model: Some(definition.model_id.into()),
+                        profile: None,
+                        tuning: crate::settings::default_tts_preset(
+                            &crate::settings::get_default_settings(),
+                            None,
+                        )
+                        .tuning,
+                        cancelled: worker_cancel,
+                        _model_use: Arc::new(TtsModelUseGuard {
+                            active_model_uses: Arc::new(Mutex::new(HashMap::new())),
+                            identity: None,
+                        }),
+                    };
+                    plan.execute(Delivery::Files)
+                },
+            )
             .await
             .unwrap();
         let current_pid = owner.process_id().unwrap();
@@ -580,4 +668,66 @@ async fn real_owned_mlx_provider_runs_prepared_chunks_on_standard_workers() {
     assert!(owner.process_id().is_none());
     assert!(gate.try_background().is_some());
     println!("real_mlx_speech canonical_model=kitten-tts-micro-0.8 requests=2 valid_chunks=4 warm_process_reused=true owned_files_cleaned=true drained=true");
+}
+
+#[tokio::test]
+async fn managed_vibevoice_keeps_its_independent_job_lane_while_reusing_speech_transport() {
+    let jobs = jobs();
+    let (release, active) = busy(&jobs, TtsEngineKind::VibeVoice).await;
+    let other = tokio::time::timeout(
+        Duration::from_secs(1),
+        jobs.run(TtsEngineKind::Sidecar, flag(), None, |_, _lease| {
+            Ok("independent")
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(other, "independent");
+    release.send(()).unwrap();
+    active.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retained_execution_lease_keeps_its_slot_through_background_drain() {
+    struct Retained(Arc<AtomicBool>);
+    impl Drop for Retained {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+    let released = Arc::new(AtomicBool::new(false));
+    let jobs = Arc::new(SpeechJobs::with_capacity(
+        Arc::new(crate::audio_policy::AudioPolicy::default()),
+        1,
+    ));
+    let retained = jobs
+        .run(
+            TtsEngineKind::Sidecar,
+            flag(),
+            Some(Arc::new(Retained(released.clone()))),
+            |_, lease| Ok(lease),
+        )
+        .await
+        .unwrap();
+    let other = jobs.clone();
+    let mut queued = tokio::spawn(async move {
+        other
+            .run(TtsEngineKind::Sidecar, flag(), None, |_, _| Ok(7))
+            .await
+    });
+    tokio::select! {
+        result = &mut queued => panic!("slot released before server drain: {result:?}"),
+        _ = tokio::time::sleep(Duration::from_millis(20)) => {},
+    }
+    assert_eq!(
+        jobs.run(TtsEngineKind::System, flag(), None, |_, _| Ok(9))
+            .await
+            .unwrap(),
+        9
+    );
+    assert!(!released.load(Ordering::Acquire));
+    drop(retained);
+    assert!(released.load(Ordering::Acquire));
+    assert_eq!(queued.await.unwrap().unwrap(), 7);
 }

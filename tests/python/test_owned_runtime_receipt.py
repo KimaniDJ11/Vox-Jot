@@ -44,6 +44,14 @@ class PreparedCoreTests(unittest.TestCase):
         (stale / "protocol.json").write_text(json.dumps({**self.protocol, "adapter_version": "old"}))
         self.assertEqual(prepared_core(self.python, self.adapter, self.protocol), self.core)
 
+    def test_dependency_profile_can_stay_current_when_bundled_control_protocol_changes(self):
+        (self.adapter / "environment.json").write_text(json.dumps({"version": "adapter-v1"}))
+        (self.adapter / "protocol.json").write_text(json.dumps({"adapter_version": "adapter-v2"}))
+        self.assertEqual(prepared_core(self.python, self.adapter, self.protocol), self.core)
+        (self.adapter / "environment.json").write_text(json.dumps({"version": "different-dependencies"}))
+        with self.assertRaises(RuntimeError):
+            prepared_core(self.python, self.adapter, self.protocol)
+
     def test_python_symlink_keeps_environment_receipt_owner(self):
         self.python.unlink()
         self.python.symlink_to(self.core / ".python/bin/python3")

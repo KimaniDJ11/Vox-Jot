@@ -8,13 +8,16 @@ from vox_jot_owned_client import OwnedClient
 class Client(OwnedClient):
     def __init__(self, python, adapter, core, expected_core):
         super().__init__(python, adapter, core, expected_core, "vox_jot_mlx_tts.app")
-        self.source, self.lease_id, self.dependencies_root = None, None, None
+        self.source, self.lease_id, self.dependencies_root, self.binding = None, None, None, None
 
-    def prepare(self, source, dependencies_root, timeout=300):
+    def prepare(self, source, dependencies_root, binding, timeout=300):
+        from vox_jot_mlx_tts.binding import ModelBinding
+
         source, dependencies_root = str(source), str(dependencies_root)
+        binding = vars(ModelBinding.parse(source, binding))
         if self.process.poll() is not None:
             raise RuntimeError("The owned MLX worker ended. Prepare a new session.")
-        if self.source == source and self.dependencies_root == dependencies_root:
+        if self.binding == binding and self.dependencies_root == dependencies_root:
             return
         try:
             if self.lease_id:
@@ -30,7 +33,7 @@ class Client(OwnedClient):
                     or state.get("released") is not True
                 ):
                     raise RuntimeError("MLX model release was not confirmed.")
-            self.source, self.lease_id, self.dependencies_root = None, None, None
+            self.source, self.lease_id, self.dependencies_root, self.binding = None, None, None, None
             lease = str(uuid4())
             state = json.loads(
                 self.call(
@@ -40,6 +43,7 @@ class Client(OwnedClient):
                         "lease_id": lease,
                         "model": source,
                         "dependencies_root": dependencies_root,
+                        "binding": binding,
                     },
                     timeout=timeout,
                 )
@@ -48,12 +52,14 @@ class Client(OwnedClient):
                 state.get("ready") is not True
                 or state.get("leases", 0) == 0
                 or state.get("lease_id") != lease
+                or state.get("binding") != binding
             ):
                 raise RuntimeError("The owned MLX model was not ready.")
-            self.source, self.lease_id, self.dependencies_root = (
+            self.source, self.lease_id, self.dependencies_root, self.binding = (
                 source,
                 lease,
                 dependencies_root,
+                binding,
             )
         except BaseException:
             self.close()

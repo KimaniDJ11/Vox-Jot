@@ -90,6 +90,16 @@ fn server(status: u16, bytes: Vec<u8>) -> (Endpoint, std::thread::JoinHandle<()>
     (endpoint, worker)
 }
 
+fn request(endpoint: &Endpoint) -> reqwest::RequestBuilder {
+    endpoint
+        .request(
+            reqwest::Method::POST,
+            endpoint.operation("api/pull").unwrap(),
+        )
+        .unwrap()
+        .json(&serde_json::json!({"model":"demo:model","stream":true}))
+}
+
 #[tokio::test]
 async fn actual_local_request_uses_documented_model_field_and_only_confirms_explicit_success() {
     for confirmed in [false, true] {
@@ -100,7 +110,7 @@ async fn actual_local_request_uses_documented_model_field_and_only_confirms_expl
         };
         let (endpoint, server) = server(200, body);
         let mut progress = Vec::new();
-        let result = download(&endpoint, "demo:model", None, |p| progress.push(p.status)).await;
+        let result = transfer(request(&endpoint), None, |p| progress.push(p.status)).await;
         assert_eq!(result.is_ok(), confirmed);
         assert_eq!(
             progress.last().unwrap(),
@@ -117,7 +127,7 @@ async fn actual_local_request_uses_documented_model_field_and_only_confirms_expl
 #[tokio::test]
 async fn http_error_bodies_are_bounded_and_do_not_turn_into_transfer_success() {
     let (endpoint, server) = server(500, vec![b'x'; 20 * 1024]);
-    let error = download(&endpoint, "demo:model", None, |_| {
+    let error = transfer(request(&endpoint), None, |_| {
         panic!("error response published progress")
     })
     .await
@@ -158,9 +168,7 @@ async fn cancellation_wakes_stalled_headers_and_body_without_waiting_for_the_pro
         let flag = Arc::new(AtomicBool::new(false));
         let cancel = flag.clone();
         let worker =
-            tokio::spawn(
-                async move { download(&endpoint, "demo:model", Some(&cancel), |_| {}).await },
-            );
+            tokio::spawn(async move { transfer(request(&endpoint), Some(&cancel), |_| {}).await });
         tokio::time::timeout(Duration::from_secs(3), ready)
             .await
             .unwrap()

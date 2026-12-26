@@ -1,12 +1,12 @@
 use crate::model_platform::{
     CapabilityFlags, CatalogModelDescriptor, CatalogSourceKind, DomainCatalog, ModelDomain,
-    ProviderDescriptor, RuntimeRequirement,
+    ModelReadinessState, ProviderDescriptor, RuntimeRequirement,
 };
-use crate::owned_speech_runtime::{SpeechOperation, SpeechRuntimeSession};
+use crate::owned_speech_runtime::SpeechRuntimeSession;
 use crate::portable;
 use crate::settings::{
-    default_tts_model_store_dir, get_settings, is_local_base_url, AppSettings, TtsEnginePreference,
-    TtsVoicePreset, TtsVoiceTuningSettings, TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID,
+    default_tts_model_store_dir, get_settings, is_local_base_url, AppSettings, TtsVoicePreset,
+    TtsVoiceSelection, TtsVoiceTuningSettings, TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID,
     TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID, TTS_MODEL_SYSTEM_DEFAULT_ID,
     TTS_MODEL_VIBEVOICE_DEFAULT_ID, TTS_PROVIDER_CHATTERBOX_ID, TTS_PROVIDER_KOKORO_ID,
     TTS_PROVIDER_LFM_AUDIO_GGUF_ID, TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
@@ -15,7 +15,6 @@ use crate::settings::{
     TTS_PROVIDER_SUPERTONIC_ID, TTS_PROVIDER_SYSTEM_BUILTIN_ID, TTS_PROVIDER_VIBEVOICE_ID,
     TTS_PROVIDER_XTTS_ID,
 };
-use crate::sidecar::SidecarBackend;
 use crate::tts_profiles;
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
@@ -25,64 +24,74 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
+pub(crate) mod assets;
+mod binary;
 mod catalog;
 mod chunking;
 mod controls;
 mod downloads;
 mod execution;
 mod install;
-mod migration;
+mod installation;
+mod lfm;
+mod managed;
+mod mlx;
+mod presets;
 mod readback;
+pub use presets::TtsCatalogVoiceSelection;
+pub(crate) use presets::{preset_from_input, PreparedCatalogVoice};
+pub(crate) mod reader;
 mod runtime;
 mod sidecar;
+mod vibevoice;
 mod voices;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) fn managed_contract() -> serde_json::Value {
+    managed::contract()
+}
+
+pub(crate) fn installation_contract_fixture() -> serde_json::Value {
+    installation::contract_fixture()
+}
+
 pub(crate) fn control_contract_fixture() -> serde_json::Value {
     controls::contract_fixture()
 }
 
-pub(crate) use catalog::{
-    retired_tts_model_ids, supported_voice_profile_compatibility, tts_model_id_for_hf_repo,
-};
+pub(crate) use installation::Installation;
+
+pub(crate) use catalog::{provider_is_mlx_audio, provider_uses_managed_speech_runtime};
+pub(crate) use catalog::{retired_tts_model_ids, supported_voice_profile_compatibility};
 pub use chunking::{chunk_text, normalize_locale};
 pub use readback::{build_auto_speak_plan, choose_readback_locale, default_preview_request};
 
 use catalog::{
     ensure_mlx_audio_definition_available, first_mlx_audio_model_for_provider,
     mlx_audio_definition_available, mlx_audio_model_supports_inline_tags,
-    mlx_audio_runtime_supported, mlx_audio_tts_model_definition, provider_is_mlx_audio,
-    provider_uses_managed_speech_runtime, ManagedRuntimeModelDefinition,
+    mlx_audio_runtime_supported, mlx_audio_tts_model_definition, ManagedRuntimeModelDefinition,
     MlxAudioTtsModelDefinition, PackDefinition, Qwen3PackDefinition, Qwen3PackFeatures,
-    RuntimeListenCapabilities, RuntimeListenCatalogResponse, RuntimeListenModelCatalogEntry,
-    RuntimeListenProviderCatalogEntry, RuntimeListenProviderDefinition, RuntimeListenReadiness,
-    RuntimeListenState, RuntimeListenVoiceEntry, SherpaPackManifest,
-    MANAGED_RUNTIME_MODEL_DEFINITIONS, MLX_AUDIO_TTS_MODEL_DEFINITIONS, PACK_DEFINITIONS,
-    QWEN3_PACK_DEFINITIONS,
+    RuntimeListenCapabilities, RuntimeListenModelCatalogEntry, RuntimeListenProviderCatalogEntry,
+    RuntimeListenProviderDefinition, RuntimeListenReadiness, RuntimeListenState,
+    RuntimeListenVoiceEntry, SherpaPackManifest, MANAGED_RUNTIME_MODEL_DEFINITIONS,
+    MLX_AUDIO_TTS_MODEL_DEFINITIONS, PACK_DEFINITIONS, QWEN3_PACK_DEFINITIONS,
 };
 use chunking::{locale_language, locale_matches};
 use downloads::SnapshotLayout;
-use migration::{legacy_dev_tts_store_dir, migrate_legacy_tts_model_layout};
 use readback::{is_preview_trigger, LastOutput};
 use runtime::{
     current_runtime_platform_id, ensure_profile_supports_qwen3_base,
-    managed_speech_runtime_definition, managed_speech_runtime_entrypoint,
-    mlx_audio_language_for_locale, qwen3_language_for_locale, qwen3_runtime_binary_path,
-    qwen3_runtime_definition, resolve_extracted_root, sherpa_runtime_binary_path,
-    sherpa_runtime_definition, synthesize_lfm_audio_gguf_chunk, synthesize_mlx_audio_chunk,
-    synthesize_qwen3_chunk, synthesize_sherpa_chunk, synthesize_system_chunk,
-    synthesize_vibevoice_chunk, ManagedSpeechRuntimeDefinition, MlxAudioCloneProfile,
-    MlxAudioContext, Qwen3CloneProfile, Qwen3Context, SherpaContext,
+    managed_speech_runtime_definition, mlx_audio_language_for_locale, qwen3_language_for_locale,
+    qwen3_runtime_definition, resolve_extracted_root, sherpa_runtime_definition,
+    synthesize_lfm_audio_gguf_chunk, synthesize_mlx_audio_chunk, synthesize_qwen3_chunk,
+    synthesize_sherpa_chunk, synthesize_system_chunk, ManagedSpeechRuntimeDefinition,
+    MlxAudioCloneProfile, MlxAudioContext, Qwen3CloneProfile, Qwen3Context, SherpaContext,
 };
-use sidecar::{
-    sidecar_error_detail, sidecar_runtime_target, synthesize_sidecar_chunk, SidecarTransport,
-    DEFAULT_SIDECAR_URL,
-};
+use sidecar::{synthesize_sidecar_chunk, SidecarTransport, DEFAULT_SIDECAR_URL};
 #[cfg(target_os = "macos")]
 use voices::macos_system_voices;
 #[cfg(target_os = "windows")]
@@ -97,29 +106,26 @@ const HIDDEN_RUNTIME_MODEL_IDS: &[&str] = &[];
 const APP_PATH_BLOCKED_TTS_MODEL_ISSUES: &[(&str, &str)] = &[];
 const LFM_AUDIO_GGUF_HF_REPO_ID: &str = "IrieDinamik/LiquidAI-LFM2.5-Audio-1.5B-GGUF";
 const LFM_AUDIO_GGUF_HF_FILES: &[(&str, &str)] = &[
-    ("LFM2.5-Audio-1.5B-Q4_0.gguf", "LFM2.5-Audio-1.5B-Q4_0.gguf"),
     (
-        "mmproj-LFM2.5-Audio-1.5B-Q4_0.gguf",
-        "mmproj-LFM2.5-Audio-1.5B-Q4_0.gguf",
+        crate::lfm_audio_gguf::MODEL_FILES[0],
+        crate::lfm_audio_gguf::MODEL_FILES[0],
     ),
     (
-        "vocoder-LFM2.5-Audio-1.5B-Q4_0.gguf",
-        "vocoder-LFM2.5-Audio-1.5B-Q4_0.gguf",
+        crate::lfm_audio_gguf::MODEL_FILES[1],
+        crate::lfm_audio_gguf::MODEL_FILES[1],
     ),
     (
-        "tokenizer-LFM2.5-Audio-1.5B-Q4_0.gguf",
-        "tokenizer-LFM2.5-Audio-1.5B-Q4_0.gguf",
+        crate::lfm_audio_gguf::MODEL_FILES[2],
+        crate::lfm_audio_gguf::MODEL_FILES[2],
+    ),
+    (
+        crate::lfm_audio_gguf::MODEL_FILES[3],
+        crate::lfm_audio_gguf::MODEL_FILES[3],
     ),
     (
         "runners/llama-liquid-audio-macos-arm64.zip",
-        "llama-liquid-audio-macos-arm64.zip",
+        crate::lfm_audio_gguf::RUNNER_ARCHIVE,
     ),
-];
-const VIBEVOICE_HF_REPO_ID: &str = "IrieDinamik/microsoft-VibeVoice-Realtime-0.5B";
-const VIBEVOICE_HF_FILES: &[(&str, &str)] = &[
-    ("config.json", "config.json"),
-    ("model.safetensors", "model.safetensors"),
-    ("preprocessor_config.json", "preprocessor_config.json"),
 ];
 const KUGEL_AUDIO_TOKENIZER_HF_REPO_ID: &str = "Qwen/Qwen2.5-7B";
 const KUGEL_AUDIO_TOKENIZER_HF_FILES: &[(&str, &str)] = &[
@@ -147,37 +153,8 @@ pub(crate) fn resolve_speech_runtime_root_for_app(base_dir: &Path) -> Option<Pat
 pub(crate) use install::install_bundled_speech_archive;
 
 fn managed_speech_runtime_is_current(root: &Path) -> bool {
-    if managed_speech_runtime_entrypoint(root).is_none()
-        || !crate::owned_speech_runtime::runtime_protocol_is_current(root)
-        || crate::owned_speech_runtime::managed_python_path(root).is_none()
-    {
-        return false;
-    }
-
-    let config_path = root.join("runtime").join("config.py");
-    let config_path = if config_path.exists() {
-        config_path
-    } else {
-        root.join("config.py")
-    };
-    let Ok(config) = fs::read_to_string(&config_path) else {
-        return false;
-    };
-
-    let missing_model_ids: Vec<_> = MANAGED_RUNTIME_MODEL_DEFINITIONS
-        .iter()
-        .filter(|definition| !config.contains(definition.model_id))
-        .map(|definition| definition.model_id)
-        .collect();
-    if !missing_model_ids.is_empty() {
-        warn!(
-            "Installed Speech runtime is missing managed model support: {}",
-            missing_model_ids.join(", ")
-        );
-        return false;
-    }
-
-    true
+    crate::owned_speech_runtime::runtime_protocol_is_current(root)
+        && crate::owned_speech_runtime::managed_python_path(root).is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -205,6 +182,7 @@ pub struct VoiceInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct TtsPackInfo {
     pub id: String,
+    pub provider_id: String,
     pub label: String,
     pub locale: String,
     pub voice_id: String,
@@ -254,7 +232,10 @@ pub struct TtsManager {
     jobs: execution::SpeechJobs,
     last_output: Mutex<Option<LastOutput>>,
     cached_system_voices: Mutex<Option<Vec<VoiceInfo>>>,
-    active_model_uses: Arc<Mutex<HashMap<String, usize>>>,
+    managed_model_roots: Arc<managed::RootCache>,
+    managed_catalog: Arc<managed::CatalogObserver>,
+    active_model_uses: Arc<Mutex<HashMap<(String, String), usize>>>,
+    model_assets: Arc<assets::Assets>,
 }
 
 /// Completed renderer outputs stay owned through worker/response handoff.
@@ -429,18 +410,10 @@ pub(crate) enum TtsPlaybackOutcome {
 
 pub(crate) fn effective_tts_settings_for_preset(
     settings: &AppSettings,
-    selected_preset: Option<&TtsVoicePreset>,
+    preset: TtsVoicePreset,
 ) -> AppSettings {
     let mut effective_settings = settings.clone();
-    if let Some(preset) = selected_preset {
-        effective_settings.tts_active_preset_id = None;
-        effective_settings.selected_tts_provider_id = preset.provider_id.clone();
-        effective_settings.selected_tts_model_id = Some(preset.model_id.clone());
-        effective_settings.selected_tts_profile_id = preset.voice_profile_id.clone();
-        effective_settings.selected_tts_voice_id = preset.voice_id.clone();
-        effective_settings.tts_default_voice_id = preset.voice_id.clone();
-        effective_settings.tts_rate = preset.tuning.tempo_rate.clamp(0.5, 2.0);
-    }
+    effective_settings.tts_voice_selection = TtsVoiceSelection::configured(preset);
     effective_settings
 }
 
@@ -454,7 +427,33 @@ pub(crate) async fn speak_request(
     request: SpeakRequest,
     operation: &'static str,
 ) -> Result<TtsPlaybackOutcome, String> {
-    let Some(session) = manager.begin_speak_session(&request)? else {
+    speak_owned_request(manager, request, operation, None, None).await
+}
+
+pub(crate) async fn speak_reader_request(
+    manager: Arc<TtsManager>,
+    request: SpeakRequest,
+    flag: Arc<AtomicBool>,
+    retained: Arc<dyn Send + Sync>,
+) -> Result<TtsPlaybackOutcome, String> {
+    speak_owned_request(
+        manager,
+        request,
+        "tts-reader-document-listen",
+        Some(flag),
+        Some(retained),
+    )
+    .await
+}
+
+async fn speak_owned_request(
+    manager: Arc<TtsManager>,
+    request: SpeakRequest,
+    operation: &'static str,
+    flag: Option<Arc<AtomicBool>>,
+    retained: Option<Arc<dyn Send + Sync>>,
+) -> Result<TtsPlaybackOutcome, String> {
+    let Some(session) = manager.begin_speak_session(&request, flag)? else {
         return Ok(TtsPlaybackOutcome::Played);
     };
     // Client loss cancels only this operation. Its worker still owns its model,
@@ -466,10 +465,10 @@ pub(crate) async fn speak_request(
         }
     }
     let _client = ClientScope(session.ticket._playback.clone());
-    // Engine selection can inspect installed assets (LFM/VibeVoice/Linux).
+    // Engine selection can inspect native installed assets (LFM/Linux).
     // Keep that existing control IO off IPC callbacks, as for Reader/HTTP.
     let outcome = crate::background::run_background(operation, move || async move {
-        manager.speak(request, session).await
+        manager.speak(request, session, retained).await
     })
     .await;
     if let Err(error) = &outcome {
@@ -479,25 +478,25 @@ pub(crate) async fn speak_request(
 }
 
 pub(crate) struct TtsModelUseGuard {
-    active_model_uses: Arc<Mutex<HashMap<String, usize>>>,
-    model_id: Option<String>,
+    active_model_uses: Arc<Mutex<HashMap<(String, String), usize>>>,
+    identity: Option<(String, String)>,
 }
 
 impl Drop for TtsModelUseGuard {
     fn drop(&mut self) {
-        let Some(model_id) = self.model_id.as_deref() else {
+        let Some(identity) = self.identity.as_ref() else {
             return;
         };
         let mut active = self
             .active_model_uses
             .lock()
             .unwrap_or_else(|err| err.into_inner());
-        let Some(count) = active.get_mut(model_id) else {
+        let Some(count) = active.get_mut(identity) else {
             return;
         };
         *count = count.saturating_sub(1);
         if *count == 0 {
-            active.remove(model_id);
+            active.remove(identity);
         }
     }
 }
@@ -508,21 +507,18 @@ impl TtsManager {
             .state::<Arc<crate::audio_policy::AudioPolicy>>()
             .inner()
             .clone();
-        let manager = Self {
+        Self {
             jobs: execution::SpeechJobs::new(audio_policy.clone()),
             app_handle: app_handle.clone(),
             playback_tracker: Mutex::new(TtsPlaybackTracker::default()),
             audio_policy,
             last_output: Mutex::new(None),
             cached_system_voices: Mutex::new(None),
+            managed_model_roots: Arc::default(),
+            managed_catalog: Arc::default(),
             active_model_uses: Arc::new(Mutex::new(HashMap::new())),
-        };
-
-        if let Err(err) = migrate_legacy_tts_model_layout(app_handle) {
-            warn!("Failed to migrate legacy TTS assets: {err}");
+            model_assets: Default::default(),
         }
-
-        manager
     }
 
     /// Snapshot the voice configuration while a caller still represents the
@@ -532,19 +528,25 @@ impl TtsManager {
     fn begin_speak_session(
         &self,
         request: &SpeakRequest,
+        flag: Option<Arc<AtomicBool>>,
     ) -> Result<Option<TtsSpeakSession>, String> {
         if request.text.trim().is_empty() {
             return Ok(None);
         }
 
         let snapshot = execution::SpeechSettings::capture(self, request);
-        let ticket = self.begin_playback_ticket()?;
+        let ticket = self.playback_ticket(match flag {
+            Some(flag) => self.audio_policy.begin_playback_with_flag(flag)?,
+            None => self.audio_policy.begin_playback()?,
+        })?;
         self.emit_playback_status(&ticket, TtsPlaybackPhase::Preparing);
         Ok(Some(TtsSpeakSession { ticket, snapshot }))
     }
 
-    pub(crate) fn begin_playback_ticket(&self) -> Result<TtsPlaybackTicket, String> {
-        let playback = self.audio_policy.begin_playback()?;
+    fn playback_ticket(
+        &self,
+        playback: crate::audio_policy::PlaybackLease,
+    ) -> Result<TtsPlaybackTicket, String> {
         self.playback_tracker
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -608,45 +610,62 @@ impl TtsManager {
         ticket.stop_flag.load(Ordering::Relaxed) || !self.is_playback_ticket_active(ticket)
     }
 
-    pub(crate) fn track_model_use(&self, model_id: Option<&str>) -> TtsModelUseGuard {
-        let model_id = model_id
+    pub(crate) fn track_model_use(
+        &self,
+        provider_id: &str,
+        model_id: Option<&str>,
+    ) -> TtsModelUseGuard {
+        // Owned Speech and native binary contexts retain destination leases.
+        let identity = model_id
             .map(str::trim)
-            .filter(|model_id| !model_id.is_empty())
-            .map(ToOwned::to_owned);
-        if let Some(model_id) = model_id.as_deref() {
+            .filter(|id| !id.is_empty())
+            .filter(|_| {
+                !provider_uses_managed_speech_runtime(provider_id)
+                    && !binary::owns_provider(provider_id)
+                    && provider_id != TTS_PROVIDER_LFM_AUDIO_GGUF_ID
+                    && !provider_is_mlx_audio(provider_id)
+            })
+            .map(|id| (provider_id.to_string(), id.to_string()));
+        if let Some(identity) = &identity {
             let mut active = self
                 .active_model_uses
                 .lock()
-                .unwrap_or_else(|err| err.into_inner());
-            *active.entry(model_id.to_string()).or_insert(0) += 1;
+                .unwrap_or_else(|e| e.into_inner());
+            *active.entry(identity.clone()).or_insert(0) += 1;
         }
         TtsModelUseGuard {
-            active_model_uses: Arc::clone(&self.active_model_uses),
-            model_id,
+            active_model_uses: self.active_model_uses.clone(),
+            identity,
         }
     }
 
-    fn model_in_use(&self, model_id: &str) -> bool {
-        let active = self
-            .active_model_uses
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
-        active.get(model_id).copied().unwrap_or(0) > 0
-    }
-
-    fn ensure_pack_not_in_use_for_delete(&self, pack_id: &str) -> Result<(), String> {
-        if self.model_in_use(pack_id) {
-            return Err(format!(
-                "The speech model '{pack_id}' is currently being used. Try deleting it again after playback, rendering, or voice conversion finishes."
-            ));
+    fn ensure_model_removal_policy(&self, provider_id: &str, model_id: &str) -> Result<(), String> {
+        if !provider_uses_managed_speech_runtime(provider_id)
+            && !binary::owns_provider(provider_id)
+            && provider_id != TTS_PROVIDER_LFM_AUDIO_GGUF_ID
+            && !provider_is_mlx_audio(provider_id)
+        {
+            let active = self
+                .active_model_uses
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if active
+                .get(&(provider_id.to_string(), model_id.to_string()))
+                .copied()
+                .unwrap_or(0)
+                > 0
+            {
+                return Err(format!("The speech model '{provider_id}/{model_id}' is currently being used. Retry after playback or rendering finishes."));
+            }
+            drop(active);
         }
         let settings = get_settings(&self.app_handle);
         if crate::commands::story_studio::active_story_render_references_tts_model(
-            &settings, pack_id,
+            &settings,
+            provider_id,
+            model_id,
         ) {
-            return Err(format!(
-                "The speech model '{pack_id}' is referenced by a queued or running Studio render. Cancel or wait for the render before deleting it."
-            ));
+            return Err(format!("The speech model '{provider_id}/{model_id}' is referenced by a queued or running Studio render. Cancel or wait for the render before deleting it."));
         }
         Ok(())
     }
@@ -671,25 +690,12 @@ impl TtsManager {
     }
 
     fn tts_model_store_root(&self) -> PathBuf {
-        let configured = get_settings(&self.app_handle)
-            .tts_model_store_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from);
-
-        if let Some(path) = configured {
-            if legacy_dev_tts_store_dir()
-                .as_ref()
-                .is_some_and(|legacy| legacy == &path)
-            {
-                return default_tts_model_store_dir(&self.app_handle);
-            }
-
-            return path;
-        }
-
-        default_tts_model_store_dir(&self.app_handle)
+        crate::settings::resolve_tts_model_store_dir(
+            get_settings(&self.app_handle)
+                .tts_model_store_path
+                .as_deref(),
+            || default_tts_model_store_dir(&self.app_handle),
+        )
     }
 
     fn mlx_audio_model_candidate_paths(
@@ -726,40 +732,10 @@ impl TtsManager {
         &self,
         definition: &MlxAudioTtsModelDefinition,
     ) -> Option<PathBuf> {
-        self.mlx_audio_model_candidate_paths(definition)
-            .into_iter()
-            .find_map(|candidate| {
-                if !candidate.exists() {
-                    return None;
-                }
-
-                if candidate.is_dir() && candidate.join("config.json").exists() {
-                    if Self::mlx_audio_model_root_has_weights(&candidate) {
-                        return Some(candidate);
-                    }
-                    warn!(
-                        "Ignoring incomplete MLX audio model directory '{}': config.json exists but no root weight file was found",
-                        candidate.display()
-                    );
-                    return None;
-                }
-
-                resolve_extracted_root(&candidate).and_then(|root| {
-                    if root.join("config.json").exists()
-                        && Self::mlx_audio_model_root_has_weights(&root)
-                    {
-                        Some(root)
-                    } else {
-                        if root.join("config.json").exists() {
-                            warn!(
-                                "Ignoring incomplete MLX audio model directory '{}': config.json exists but no root weight file was found",
-                                root.display()
-                            );
-                        }
-                        None
-                    }
-                })
-            })
+        self.observe_mlx_model(definition)
+            .ok()
+            .flatten()
+            .map(|lease| lease.path().into())
     }
 
     fn mlx_audio_model_root_has_weights(root: &Path) -> bool {
@@ -769,7 +745,7 @@ impl TtsManager {
 
         entries.filter_map(Result::ok).any(|entry| {
             let path = entry.path();
-            path.is_file()
+            path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
                 && path
                     .extension()
                     .and_then(|ext| ext.to_str())
@@ -792,27 +768,7 @@ impl TtsManager {
     }
 
     fn mlx_audio_model_installed(&self, definition: &MlxAudioTtsModelDefinition) -> bool {
-        self.resolved_mlx_audio_model_root(definition).is_some()
-    }
-
-    fn ensure_mlx_audio_model_root(
-        &self,
-        definition: &MlxAudioTtsModelDefinition,
-    ) -> Result<PathBuf, String> {
-        self.resolved_mlx_audio_model_root(definition)
-            .ok_or_else(|| {
-                format!(
-                    "{} is not installed yet. Download it from Speech Output settings first.",
-                    definition.label
-                )
-            })
-    }
-
-    fn resolve_mlx_audio_model_source(&self, definition: &MlxAudioTtsModelDefinition) -> String {
-        self.resolved_mlx_audio_model_root(definition)
-            .unwrap_or_else(|| PathBuf::from(definition.hf_model_id))
-            .to_string_lossy()
-            .to_string()
+        self.mlx_model_removal_target(definition).is_some()
     }
 
     fn settings_for_voice_selection(
@@ -821,23 +777,23 @@ impl TtsManager {
         model_id: Option<&str>,
     ) -> AppSettings {
         let mut settings = get_settings(&self.app_handle);
-        settings.tts_active_preset_id = None;
-        settings.selected_tts_provider_id = provider_id.to_string();
-        settings.selected_tts_model_id = model_id.map(str::to_string);
-        settings.selected_tts_voice_id = None;
-        settings.selected_tts_profile_id = None;
+        let mut voice = crate::settings::default_tts_preset(&settings, None);
+        voice.provider_id = provider_id.into();
+        voice.model_id = model_id.unwrap_or_default().into();
+        voice.voice_id = None;
+        voice.voice_profile_id = None;
+        settings.tts_voice_selection = TtsVoiceSelection::configured(voice);
         settings
     }
 
     fn mlx_audio_voice_inventory(&self, settings: &AppSettings) -> Vec<VoiceInfo> {
         let provider_id = self.selected_provider_id(settings);
         let definition = settings
-            .explicit_active_tts_preset()
+            .active_tts_preset()
             .and_then(|preset| mlx_audio_tts_model_definition(&preset.model_id))
             .or_else(|| {
                 settings
-                    .selected_tts_model_id
-                    .as_deref()
+                    .tts_model_id()
                     .and_then(mlx_audio_tts_model_definition)
             })
             .or_else(|| first_mlx_audio_model_for_provider(&provider_id));
@@ -852,16 +808,19 @@ impl TtsManager {
         definition: &MlxAudioTtsModelDefinition,
     ) -> Vec<VoiceInfo> {
         let provider_id = definition.provider_id;
-        let model_source = PathBuf::from(self.resolve_mlx_audio_model_source(definition));
+        let Ok(model) = self.acquire_mlx_model(definition) else {
+            return Vec::new();
+        };
+        let model_source = model.path();
 
         let voices = if provider_id == TTS_PROVIDER_MLX_KOKORO_ID {
-            self.kokoro_voice_inventory(&model_source)
+            self.kokoro_voice_inventory(model_source)
         } else if provider_id == TTS_PROVIDER_MLX_ORPHEUS_ID {
             self.orpheus_voice_inventory()
         } else if provider_id == TTS_PROVIDER_MLX_BREEZE_TTS_ID {
             self.breeze_voice_inventory()
         } else {
-            self.mlx_embedded_voice_inventory(&model_source, provider_id)
+            self.mlx_embedded_voice_inventory(model_source, provider_id)
         };
 
         if !voices.is_empty() {
@@ -876,7 +835,7 @@ impl TtsManager {
                 .collect();
         }
 
-        self.mlx_config_voice_inventory(&model_source, provider_id)
+        self.mlx_config_voice_inventory(model_source, provider_id)
     }
 
     fn kokoro_voice_inventory(&self, model_source: &Path) -> Vec<VoiceInfo> {
@@ -1038,8 +997,8 @@ impl TtsManager {
             .collect()
     }
 
-    pub fn get_available_voices_for_selection(
-        &self,
+    pub async fn get_available_voices_for_selection(
+        self: &Arc<Self>,
         provider_id: &str,
         model_id: Option<&str>,
     ) -> Result<Vec<VoiceInfo>, String> {
@@ -1053,23 +1012,7 @@ impl TtsManager {
         }
 
         let settings = self.settings_for_voice_selection(provider_id, model_id);
-        match self.resolve_engine_kind(&settings, None)? {
-            TtsEngineKind::System => self.system_voices(),
-            TtsEngineKind::SherpaOnnx => Ok(self.installed_pack_voices()),
-            TtsEngineKind::MlxNative => Ok(self.mlx_audio_voice_inventory(&settings)),
-            TtsEngineKind::Qwen3Native => Ok(self.installed_qwen3_voices()),
-            TtsEngineKind::Sidecar => self.runtime_managed_voices(&settings),
-            TtsEngineKind::LfmAudioGguf | TtsEngineKind::VibeVoice => Ok(Vec::new()),
-        }
-    }
-
-    fn managed_runtime_model_definition(
-        &self,
-        model_id: &str,
-    ) -> Option<&'static ManagedRuntimeModelDefinition> {
-        MANAGED_RUNTIME_MODEL_DEFINITIONS
-            .iter()
-            .find(|definition| definition.model_id == model_id)
+        self.voice_inventory(settings).await
     }
 
     fn managed_runtime_model_install_dir(
@@ -1079,72 +1022,125 @@ impl TtsManager {
         self.tts_model_store_root().join(definition.install_subdir)
     }
 
-    fn managed_runtime_model_source_dir(
+    fn managed_model_root_in_store(
         &self,
-        definition: &ManagedRuntimeModelDefinition,
-    ) -> Option<PathBuf> {
-        let configured_store = self.tts_model_store_root();
-        let source_repo_dir = definition.source_repo_dir?;
-        let configured_path = configured_store.join(source_repo_dir);
-        if configured_path.exists() {
-            return Some(configured_path);
-        }
-
-        None
-    }
-
-    fn managed_runtime_model_required_files(
-        definition: &ManagedRuntimeModelDefinition,
-    ) -> &'static [&'static str] {
-        match definition.model_id {
-            "supertonic-3" => &[
-                "config.json",
-                "onnx/duration_predictor.onnx",
-                "onnx/text_encoder.onnx",
-                "onnx/tts.json",
-                "onnx/unicode_indexer.json",
-                "onnx/vector_estimator.onnx",
-                "onnx/vocoder.onnx",
-                "voice_styles/M1.json",
-                "voice_styles/F1.json",
-            ],
-            _ => &[],
-        }
-    }
-
-    fn managed_runtime_model_root_ready(
-        definition: &ManagedRuntimeModelDefinition,
-        root: &Path,
-    ) -> bool {
-        if !root.exists() {
-            return false;
-        }
-
-        let required_files = Self::managed_runtime_model_required_files(definition);
-        if required_files.is_empty() {
-            return root
-                .read_dir()
-                .map(|mut entries| entries.next().is_some())
-                .unwrap_or(false);
-        }
-
-        required_files
-            .iter()
-            .all(|relative| root.join(relative).exists())
-    }
-
-    fn managed_runtime_model_installed(&self, definition: &ManagedRuntimeModelDefinition) -> bool {
-        let install_dir = self.managed_runtime_model_install_dir(definition);
-        for candidate in crate::external_model_storage::expand_candidate(install_dir) {
-            let resolved = resolve_extracted_root(&candidate).unwrap_or(candidate);
-            if Self::managed_runtime_model_root_ready(definition, &resolved) {
-                return true;
+        definition: &'static ManagedRuntimeModelDefinition,
+        store: &Path,
+    ) -> Result<Option<managed::ModelLease>, String> {
+        // Prefer the transaction container so nested payload aliases share its
+        // one physical destination owner and receipt.
+        for relative in
+            std::iter::once(definition.install_subdir).chain(definition.model_dirs.iter().copied())
+        {
+            for candidate in crate::external_model_storage::expand_candidate(store.join(relative)) {
+                if let Some(lease) = self
+                    .managed_model_roots
+                    .discover(definition, store, &candidate)?
+                {
+                    return Ok(Some(lease));
+                }
             }
         }
+        self.managed_model_roots.forget(definition);
+        Ok(None)
+    }
 
-        self.managed_runtime_model_source_dir(definition)
-            .map(|source_dir| Self::managed_runtime_model_root_ready(definition, &source_dir))
-            .unwrap_or(false)
+    pub(crate) fn acquire_managed_model(
+        &self,
+        provider_id: &str,
+        model_id: Option<&str>,
+    ) -> Result<managed::ModelLease, String> {
+        let definition = MANAGED_RUNTIME_MODEL_DEFINITIONS
+            .iter()
+            .find(|model| {
+                model.provider_id == provider_id && model_id.is_none_or(|id| id == model.model_id)
+            })
+            .ok_or("An explicit canonical managed provider/model is required.")?;
+        let store = self.tts_model_store_root();
+        self.managed_model_roots.get(definition, &store)?
+            .map(Ok).unwrap_or_else(|| self.managed_model_root_in_store(definition, &store)?.ok_or_else(|| "The model is missing required inference files. Install it through Model Hub.".into()))
+    }
+
+    fn managed_model_removal_target(
+        &self,
+        model: &ManagedRuntimeModelDefinition,
+    ) -> Option<PathBuf> {
+        let store = self.tts_model_store_root();
+        let cached = self.managed_model_roots.removal_target(model, &store);
+        cached
+            .into_iter()
+            .chain(
+                std::iter::once(model.install_subdir)
+                    .chain(model.model_dirs.iter().copied())
+                    .flat_map(|relative| {
+                        crate::external_model_storage::expand_candidate(store.join(relative))
+                    }),
+            )
+            .find(|target| target.is_dir())
+            .and_then(|target| target.canonicalize().ok())
+    }
+
+    fn installation_guard(
+        &self,
+        target: &Path,
+        artifact_id: &str,
+        validation: &install::Validation,
+    ) -> impl FnOnce() -> Result<install::CommitGuard, String> + Send + 'static {
+        let model = match validation {
+            install::Validation::ManagedModel(model) => Some(model.clone()),
+            _ => None,
+        };
+        let binary = matches!(
+            validation,
+            install::Validation::SherpaRuntime
+                | install::Validation::QwenRuntime
+                | install::Validation::SherpaPack(_)
+                | install::Validation::QwenPack
+                | install::Validation::LfmPrepared
+        );
+        let mlx = matches!(validation, install::Validation::MlxModel);
+        let target = target.to_path_buf();
+        let roots = self.managed_model_roots.clone();
+        let model_assets = self.model_assets.clone();
+        let artifact_id = artifact_id.to_string();
+        let app = self.app_handle.clone();
+        move || {
+            if let Some(model) = model {
+                let session = app
+                    .try_state::<Arc<crate::sidecar::SidecarManager>>()
+                    .and_then(|manager| manager.speech_model_mutation_session());
+                roots
+                    .begin_mutation(&model, &target, session)
+                    .map(install::CommitGuard::Managed)
+            } else if mlx {
+                let files = model_assets.begin_mutation(&target)?;
+                let owner = app
+                    .try_state::<Arc<crate::sidecar::SidecarManager>>()
+                    .map(|m| m.mlx_tts_model_mutation_owner());
+                crate::mlx_tts_runtime::ModelMutation::begin(files, owner, artifact_id)
+                    .map(install::CommitGuard::Mlx)
+            } else if binary {
+                model_assets
+                    .begin_mutation(&target)
+                    .map(install::CommitGuard::Binary)
+                    .map_err(|error| format!("Cannot activate {artifact_id}: {error}"))
+            } else {
+                Ok(install::CommitGuard::Unrestricted)
+            }
+        }
+    }
+
+    fn managed_model_mutation(
+        &self,
+        model: &ManagedRuntimeModelDefinition,
+        target: &Path,
+    ) -> Result<managed::access::ModelMutation, String> {
+        let session = self
+            .app_handle
+            .try_state::<Arc<crate::sidecar::SidecarManager>>()
+            .and_then(|manager| manager.speech_model_mutation_session());
+        self.managed_model_roots
+            .begin_mutation(model, target, session)
     }
 
     fn managed_runtime_model_candidate_paths(
@@ -1237,25 +1233,12 @@ impl TtsManager {
         crate::external_model_storage::expand_candidates(candidates)
     }
 
-    fn resolved_qwen3_pack_root(&self, definition: &Qwen3PackDefinition) -> Option<PathBuf> {
-        if let Some(root) = self.installed_pack_root(definition.id) {
-            return Some(root);
-        }
-
-        self.qwen3_pack_candidate_paths(definition)
-            .into_iter()
-            .find(|candidate| {
-                candidate.is_dir()
-                    && candidate.join("config.json").exists()
-                    && candidate.join("speech_tokenizer").exists()
-            })
-    }
-
     async fn install_qwen3_pack(
         &self,
-        definition: &Qwen3PackDefinition,
+        definition: &'static Qwen3PackDefinition,
         cancel_flag: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
+        let artifact_id = catalog::InstallDefinition::Qwen3(definition).artifact_id();
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let install_dir = self.pack_install_dir(definition.id);
         self.ensure_qwen3_runtime_installed(cancel_flag.clone())
@@ -1270,7 +1253,7 @@ impl TtsManager {
                     .into_iter()
                     .find(|p| p.is_file()),
                 &install_dir,
-                definition.id,
+                &artifact_id,
                 install::Validation::QwenPack,
                 cancel_flag.clone(),
             )
@@ -1287,7 +1270,7 @@ impl TtsManager {
                     self.download_hf_snapshot(
                         hf_repo,
                         &install_dir,
-                        definition.id,
+                        &artifact_id,
                         SnapshotLayout::RepositorySubdirectory,
                         install::Validation::QwenPack,
                         cancel_flag,
@@ -1339,6 +1322,16 @@ impl TtsManager {
         &self,
         provider_id: &str,
     ) -> Result<(), String> {
+        self.ensure_managed_speech_runtime_available_with_cancel(provider_id, None)
+            .await
+    }
+
+    async fn ensure_managed_speech_runtime_available_with_cancel(
+        &self,
+        provider_id: &str,
+        cancelled: Option<Arc<AtomicBool>>,
+    ) -> Result<(), String> {
+        crate::artifact_download::ensure_download_not_cancelled(cancelled.as_ref())?;
         if provider_uses_managed_speech_runtime(provider_id) {
             // Cached owned readiness or a compatible self-contained install
             // can skip setup. Another backend's health cannot establish this.
@@ -1357,7 +1350,9 @@ impl TtsManager {
                     return Ok(());
                 }
             }
-            let _ = self.ensure_managed_speech_runtime_installed(None).await?;
+            let _ = self
+                .ensure_managed_speech_runtime_installed(cancelled)
+                .await?;
         }
         Ok(())
     }
@@ -1366,7 +1361,20 @@ impl TtsManager {
         &self,
         provider_id: &str,
         model_id: Option<&str>,
+        cancelled: Arc<AtomicBool>,
     ) -> Result<(), String> {
+        crate::artifact_download::ensure_download_not_cancelled(Some(&cancelled))?;
+        let _capture = managed::preparation::CaptureGuard::begin(
+            self.audio_policy.clone(),
+            cancelled.clone(),
+        )?;
+        if provider_id == TTS_PROVIDER_VIBEVOICE_ID {
+            if let Some(issue) = vibevoice::blocked_issue(
+                crate::settings::get_settings(&self.app_handle).experimental_enabled,
+            ) {
+                return Err(issue.into());
+            }
+        }
         if provider_is_mlx_audio(provider_id) {
             let definition = match model_id {
                 Some(id) => mlx_audio_tts_model_definition(id),
@@ -1374,12 +1382,8 @@ impl TtsManager {
             }
             .filter(|definition| definition.provider_id == provider_id)
             .ok_or_else(|| format!("No canonical MLX model is configured for '{provider_id}'."))?;
-            let _model_use = self.track_model_use(Some(definition.model_id));
             ensure_mlx_audio_definition_available(definition)?;
-            let source = self
-                .ensure_mlx_audio_model_root(definition)?
-                .to_string_lossy()
-                .into_owned();
+            let model = self.acquire_mlx_model(definition)?;
             let dependencies = self
                 .tts_model_store_root()
                 .join("MLX")
@@ -1390,10 +1394,13 @@ impl TtsManager {
                 .try_state::<Arc<crate::sidecar::SidecarManager>>()
                 .map(|state| Arc::clone(&*state))
                 .ok_or("MLX speech runtime manager is unavailable.")?;
-            tokio::task::spawn_blocking(move || {
-                let cancelled = Arc::new(AtomicBool::new(false));
-                let model =
-                    sidecar.prepare_mlx_tts_model(source, dependencies, cancelled.clone())?;
+            crate::artifact_download::spawn_preparation(Some(cancelled.clone()), move || {
+                let model = sidecar.prepare_mlx_tts_model(
+                    definition.model_id,
+                    model,
+                    dependencies,
+                    cancelled.clone(),
+                )?;
                 let voices = model.voices(&cancelled)?;
                 drop(model);
                 Ok::<_, String>(voices)
@@ -1403,41 +1410,34 @@ impl TtsManager {
             return Ok(());
         }
 
-        self.ensure_managed_speech_runtime_available(provider_id)
-            .await?;
-        let session = self.prepare_owned_speech_session().await?;
-        let response = session
-            .request(SpeechOperation::Prepare, Duration::from_secs(600))?
-            .json(&serde_json::json!({
-                "provider_id": provider_id,
-                "model_id": model_id,
-            }))
-            .send()
-            .await
-            .map_err(|err| {
-                format!(
-                    "Failed to reach speech runtime while preparing {}: {err}",
-                    sidecar_runtime_target(provider_id, model_id)
-                )
-            })?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            let detail = sidecar_error_detail(&body);
-            return Err(if detail.is_empty() {
-                format!(
-                    "{} preparation failed with HTTP {status}",
-                    sidecar_runtime_target(provider_id, model_id)
-                )
-            } else {
-                format!(
-                    "{} preparation failed: {detail}",
-                    sidecar_runtime_target(provider_id, model_id)
-                )
-            });
+        if !provider_uses_managed_speech_runtime(provider_id) {
+            return Ok(());
         }
-
-        Ok(())
+        self.ensure_managed_speech_runtime_available_with_cancel(
+            provider_id,
+            Some(cancelled.clone()),
+        )
+        .await?;
+        let session = self
+            .prepare_owned_speech_session(Some(cancelled.clone()))
+            .await?;
+        let definition = MANAGED_RUNTIME_MODEL_DEFINITIONS
+            .iter()
+            .find(|definition| {
+                definition.provider_id == provider_id
+                    && model_id.is_none_or(|id| definition.model_id == id)
+            })
+            .ok_or("Unknown canonical managed Speech model.")?;
+        let model = self.acquire_managed_model(provider_id, Some(definition.model_id))?;
+        let sidecar = self
+            .app_handle
+            .try_state::<Arc<crate::sidecar::SidecarManager>>()
+            .map(|state| Arc::clone(&*state))
+            .ok_or("The managed Speech runtime manager is unavailable.")?;
+        managed::preparation::prepare(session, model, cancelled, move |session| {
+            sidecar.stop_speech_session(&session);
+        })
+        .await
     }
 
     fn managed_speech_runtime_candidate_paths(
@@ -1484,15 +1484,24 @@ impl TtsManager {
 
     async fn install_managed_runtime_model(
         &self,
-        definition: &ManagedRuntimeModelDefinition,
+        definition: &'static ManagedRuntimeModelDefinition,
         cancel_flag: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
+        let artifact_id = catalog::InstallDefinition::Managed(definition).artifact_id();
+        if definition.provider_id == TTS_PROVIDER_VIBEVOICE_ID && !vibevoice::supported() {
+            return Err(vibevoice::blocked_issue(true).unwrap().into());
+        }
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let install_dir = self.managed_runtime_model_install_dir(definition);
         // Prepare the dependency first, so a runtime failure cannot replace a
         // usable model with a generation that cannot be run.
         self.ensure_managed_speech_runtime_installed(cancel_flag.clone())
             .await?;
+        if definition.provider_id == TTS_PROVIDER_VIBEVOICE_ID {
+            return self
+                .install_vibevoice_managed(definition, cancel_flag)
+                .await;
+        }
         // Try the Vox Jot Hugging Face archive first.
         let mirror_result = self
             .download_and_extract_archive(
@@ -1501,7 +1510,7 @@ impl TtsManager {
                     .into_iter()
                     .find(|p| p.is_file()),
                 &install_dir,
-                definition.model_id,
+                &artifact_id,
                 install::Validation::ManagedModel(definition.clone()),
                 cancel_flag.clone(),
             )
@@ -1518,7 +1527,7 @@ impl TtsManager {
                     self.download_hf_snapshot(
                         hf_repo,
                         &install_dir,
-                        definition.model_id,
+                        &artifact_id,
                         SnapshotLayout::RepositorySubdirectory,
                         install::Validation::ManagedModel(definition.clone()),
                         cancel_flag.clone(),
@@ -1533,16 +1542,17 @@ impl TtsManager {
 
     async fn install_mlx_audio_model(
         &self,
-        definition: &MlxAudioTtsModelDefinition,
+        definition: &'static MlxAudioTtsModelDefinition,
         cancel_flag: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
+        let artifact_id = catalog::InstallDefinition::Mlx(definition).artifact_id();
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
         let install_dir = self.mlx_audio_model_install_dir(definition);
 
         self.download_hf_snapshot(
             definition.hf_model_id,
             &install_dir,
-            definition.model_id,
+            &artifact_id,
             SnapshotLayout::ExactDirectory,
             install::Validation::MlxModel,
             cancel_flag.clone(),
@@ -1556,26 +1566,15 @@ impl TtsManager {
         &self,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
-        let install_dir = crate::storage_paths::lfm_audio_gguf_dir(&self.app_handle)
-            .map_err(|err| format!("Failed to resolve LFM Audio install dir: {err}"))?;
+        if !lfm::SUPPORTED {
+            return Err(lfm::PLATFORM_ISSUE.into());
+        }
+        let install_dir = self.lfm_install_target();
         self.download_hf_file_set_into_dir(
             LFM_AUDIO_GGUF_HF_REPO_ID,
             LFM_AUDIO_GGUF_HF_FILES,
             &install_dir,
-            TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID,
-            cancel,
-        )
-        .await
-    }
-
-    async fn install_vibevoice_model(&self, cancel: Option<Arc<AtomicBool>>) -> Result<(), String> {
-        let install_dir = crate::storage_paths::vibevoice_dir(&self.app_handle)
-            .map_err(|err| format!("Failed to resolve VibeVoice install dir: {err}"))?;
-        self.download_hf_file_set_into_dir(
-            VIBEVOICE_HF_REPO_ID,
-            VIBEVOICE_HF_FILES,
-            &install_dir,
-            TTS_MODEL_VIBEVOICE_DEFAULT_ID,
+            &catalog::InstallDefinition::LfmAudio.artifact_id(),
             cancel,
         )
         .await
@@ -1623,16 +1622,84 @@ impl TtsManager {
         })
     }
 
-    pub fn get_available_voices(&self) -> Result<Vec<VoiceInfo>, String> {
-        let settings = get_settings(&self.app_handle);
-        match self.resolve_engine_kind(&settings, None)? {
-            TtsEngineKind::System => self.system_voices(),
-            TtsEngineKind::SherpaOnnx => Ok(self.installed_pack_voices()),
-            TtsEngineKind::MlxNative => Ok(self.mlx_audio_voice_inventory(&settings)),
-            TtsEngineKind::Qwen3Native => Ok(self.installed_qwen3_voices()),
-            TtsEngineKind::Sidecar => self.runtime_managed_voices(&settings),
-            TtsEngineKind::LfmAudioGguf | TtsEngineKind::VibeVoice => Ok(Vec::new()),
+    pub async fn get_available_voices(self: &Arc<Self>) -> Result<Vec<VoiceInfo>, String> {
+        self.voice_inventory(get_settings(&self.app_handle)).await
+    }
+
+    async fn voice_inventory(
+        self: &Arc<Self>,
+        settings: AppSettings,
+    ) -> Result<Vec<VoiceInfo>, String> {
+        enum InventoryPlan {
+            Managed {
+                provider: String,
+                model: managed::ModelLease,
+            },
+            Voices(Vec<VoiceInfo>),
         }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        // Own cancellation before routing/file validation or setup is queued.
+        let mut waiter = crate::artifact_download::DownloadScope::new(Some(cancelled.clone()));
+        let provider = self.selected_provider_id(&settings);
+        let selected = self.selected_model_id(&settings);
+        let _capture = if provider_uses_managed_speech_runtime(&provider) {
+            Some(managed::preparation::CaptureGuard::begin(self.audio_policy.clone(), cancelled.clone())
+                .map_err(|_| "Voice listing was cancelled by recording or shutdown. Retry after recording stops.".to_string())?)
+        } else {
+            None
+        };
+        let manager = self.clone();
+        let routing_cancel = cancelled.clone();
+        // Routing can validate LFM files. Keep that work and static inventories
+        // together on the same control worker, as before this async boundary.
+        let plan =
+            crate::artifact_download::spawn_preparation(Some(cancelled.clone()), move || {
+                let check = || {
+                    if routing_cancel.load(Ordering::Acquire) {
+                        Err("Voice listing was cancelled.".to_string())
+                    } else {
+                        Ok(())
+                    }
+                };
+                check()?;
+                let kind = manager.resolve_engine_kind(&settings, None)?;
+                let plan = match kind {
+                    TtsEngineKind::Sidecar | TtsEngineKind::VibeVoice
+                        if provider_uses_managed_speech_runtime(&provider) =>
+                    {
+                        let model =
+                            manager.acquire_managed_model(&provider, selected.as_deref())?;
+                        InventoryPlan::Managed { provider, model }
+                    }
+                    TtsEngineKind::Sidecar | TtsEngineKind::VibeVoice => {
+                        InventoryPlan::Voices(Vec::new())
+                    }
+                    TtsEngineKind::System => InventoryPlan::Voices(manager.system_voices()?),
+                    TtsEngineKind::SherpaOnnx => {
+                        InventoryPlan::Voices(manager.installed_pack_voices())
+                    }
+                    TtsEngineKind::MlxNative => {
+                        InventoryPlan::Voices(manager.mlx_audio_voice_inventory(&settings))
+                    }
+                    TtsEngineKind::Qwen3Native => {
+                        InventoryPlan::Voices(manager.installed_qwen3_voices())
+                    }
+                    TtsEngineKind::LfmAudioGguf => InventoryPlan::Voices(manager.lfm_voices()),
+                };
+                check()?;
+                Ok::<_, String>(plan)
+            })
+            .await
+            .map_err(|error| format!("Voice listing worker failed: {error}"))??;
+        let result = match plan {
+            InventoryPlan::Managed { provider, model } => {
+                self.fetch_runtime_listen_voices(&provider, model, cancelled)
+                    .await
+            }
+            InventoryPlan::Voices(voices) => Ok(voices),
+        };
+        waiter.finish();
+        result
     }
 
     pub fn warm_system_voice_cache(&self) -> Result<(), String> {
@@ -1645,12 +1712,14 @@ impl TtsManager {
             .iter()
             .map(|definition| TtsPackInfo {
                 id: definition.id.to_string(),
+                provider_id: TTS_PROVIDER_SHERPA_PACK_ID.to_string(),
                 label: definition.label.to_string(),
                 locale: definition.locale.to_string(),
                 voice_id: definition.voice_id.to_string(),
                 archive_name: definition.archive_name.to_string(),
                 source_url: definition.source_url.to_string(),
-                installed: self.installed_pack_root(definition.id).is_some(),
+                installed: self
+                    .binary_model_present(catalog::InstallDefinition::Sherpa(definition)),
             })
             .collect()
     }
@@ -1660,6 +1729,7 @@ impl TtsManager {
             .iter()
             .map(|definition| TtsPackInfo {
                 id: definition.id.to_string(),
+                provider_id: TTS_PROVIDER_QWEN3_NATIVE_ID.to_string(),
                 label: definition.label.to_string(),
                 locale: definition.locale.to_string(),
                 voice_id: definition.id.to_string(),
@@ -1670,7 +1740,7 @@ impl TtsManager {
                     .unwrap_or_else(|| {
                         "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base".to_string()
                     }),
-                installed: self.resolved_qwen3_pack_root(definition).is_some(),
+                installed: self.binary_model_present(catalog::InstallDefinition::Qwen3(definition)),
             })
             .collect()
     }
@@ -1681,13 +1751,10 @@ impl TtsManager {
         packs
     }
 
-    fn sidecar_backend(&self) -> Option<SidecarBackend> {
-        self.app_handle
-            .try_state::<Arc<crate::sidecar::SidecarManager>>()
-            .map(|sidecar| sidecar.backend())
-    }
-
     fn mlx_audio_runtime_state(&self) -> RuntimeListenState {
+        let sidecar = self
+            .app_handle
+            .try_state::<Arc<crate::sidecar::SidecarManager>>();
         let providers = MLX_AUDIO_TTS_MODEL_DEFINITIONS
             .iter()
             .filter(|definition| mlx_audio_definition_available(definition))
@@ -1721,9 +1788,51 @@ impl TtsManager {
             .iter()
             .filter(|definition| mlx_audio_definition_available(definition))
             .map(|definition| {
+                let observed = self.observe_mlx_model(definition);
                 let installed = self.mlx_audio_model_installed(definition);
+                let binding = observed
+                    .as_ref()
+                    .ok()
+                    .and_then(|lease| lease.as_ref())
+                    .map(|lease| lease.binding());
                 let blocked_issue = app_path_blocked_tts_model_issue(definition.model_id);
+                let mut readiness = sidecar.as_ref().map_or_else(
+                    || crate::model_platform::ModelReadiness {
+                        state: if installed {
+                            ModelReadinessState::Installed
+                        } else {
+                            ModelReadinessState::Missing
+                        },
+                        issues: Vec::new(),
+                        active: false,
+                    },
+                    |sidecar| {
+                        sidecar.mlx_tts_catalog_readiness(definition.model_id, installed, binding)
+                    },
+                );
+                if let Err(error) = &observed {
+                    readiness.state = if matches!(error, assets::AccessError::Busy) {
+                        ModelReadinessState::Preparing
+                    } else {
+                        ModelReadinessState::Blocked
+                    };
+                    readiness.issues = vec![error.to_string()];
+                    readiness.active = false;
+                }
+                if let Some(issue) = blocked_issue {
+                    readiness.state = ModelReadinessState::Blocked;
+                    readiness.issues = vec![issue.into()];
+                    readiness.active = false;
+                } else if !installed {
+                    readiness.issues.push(format!(
+                        "{} is available from Hugging Face but is not installed locally yet.",
+                        definition.label
+                    ));
+                }
                 RuntimeListenModelCatalogEntry {
+                    model_generation: binding.map(|binding| binding.model_generation.clone()),
+                    local_path: binding
+                        .map(|binding| binding.model_path.to_string_lossy().into_owned()),
                     id: definition.model_id.to_string(),
                     provider_id: definition.provider_id.to_string(),
                     label: definition.label.to_string(),
@@ -1739,24 +1848,10 @@ impl TtsManager {
                         supports_streaming: false,
                     },
                     readiness: RuntimeListenReadiness {
-                        status: if installed && blocked_issue.is_some() {
-                            "blocked".to_string()
-                        } else if installed {
-                            "ready".to_string()
-                        } else {
-                            "missing".to_string()
-                        },
+                        status: readiness.state.as_str().into(),
                         runtime_label: "mlx-audio runtime".to_string(),
-                        issues: if let Some(issue) = blocked_issue {
-                            vec![issue.to_string()]
-                        } else if installed {
-                            Vec::new()
-                        } else {
-                            vec![format!(
-                                "{} is available from Hugging Face but is not installed locally yet.",
-                                definition.label
-                            )]
-                        },
+                        issues: readiness.issues,
+                        active: readiness.active,
                     },
                     supported_languages: definition
                         .supported_languages
@@ -1768,17 +1863,13 @@ impl TtsManager {
             })
             .collect();
 
-        RuntimeListenState {
-            providers,
-            models,
-            selection: None,
-        }
+        RuntimeListenState { providers, models }
     }
 
     fn managed_runtime_provider_descriptors(&self) -> Vec<ProviderDescriptor> {
         let mut providers = Vec::new();
 
-        for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS {
+        for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS.iter() {
             if providers
                 .iter()
                 .any(|provider: &ProviderDescriptor| provider.id == definition.provider_id)
@@ -1839,13 +1930,28 @@ impl TtsManager {
         &self,
         selected_provider_id: &str,
         selected_model_id: Option<&str>,
+        runtime: Option<&RuntimeListenState>,
     ) -> Vec<CatalogModelDescriptor> {
         MANAGED_RUNTIME_MODEL_DEFINITIONS
             .iter()
             .map(|definition| {
-                let installed = self.managed_runtime_model_installed(definition);
-                let blocked_issue = app_path_blocked_tts_model_issue(definition.model_id);
-                let runnable = installed && blocked_issue.is_none();
+                let root =
+                    self.managed_model_root_in_store(definition, &self.tts_model_store_root());
+                let issue = root.as_ref().err().cloned();
+                let root = root.ok().flatten();
+                let partial = root.is_none() && self.managed_model_removal_target(definition).is_some();
+                let installed = root.is_some() || partial;
+                let blocked_issue = app_path_blocked_tts_model_issue(definition.model_id)
+                    .or(issue.as_deref()).or(partial.then_some("Model files are incomplete. Reinstall or remove this model from Model Hub, then retry."));
+                let observation = runtime.and_then(|state| {
+                    managed::observation(
+                        definition,
+                        root.as_ref().map(|lease| lease.binding()),
+                        &state.models,
+                    )
+                });
+                let (readiness, runnable, active, issues) =
+                    managed::readiness(installed, blocked_issue, observation);
                 let selected = selected_provider_id == definition.provider_id
                     && selected_model_id == Some(definition.model_id);
                 CatalogModelDescriptor {
@@ -1857,7 +1963,7 @@ impl TtsManager {
                     description: definition.description.to_string(),
                     installed,
                     selected,
-                    active: selected && runnable,
+                    active,
                     runnable,
                     downloadable: true,
                     source_label: "Vox Jot model assets".to_string(),
@@ -1877,26 +1983,8 @@ impl TtsManager {
                         .iter()
                         .map(|value| value.to_string())
                         .collect(),
-                    readiness_status: Some(
-                        if installed && blocked_issue.is_some() {
-                            "blocked"
-                        } else if installed {
-                            "ready"
-                        } else {
-                            "missing"
-                        }
-                        .to_string(),
-                    ),
-                    readiness_issues: if let Some(issue) = blocked_issue {
-                        vec![issue.to_string()]
-                    } else if installed {
-                        Vec::new()
-                    } else {
-                        vec![format!(
-                            "{} is available to download and Vox Jot will install the required Speech runtime automatically.",
-                            definition.label
-                        )]
-                    },
+                    readiness_status: Some(readiness),
+                    readiness_issues: issues,
                     capabilities: CapabilityFlags {
                         downloadable: true,
                         loadable: true,
@@ -1907,18 +1995,22 @@ impl TtsManager {
                         supports_instruction_prompt: definition.supports_instruction_prompt,
                         supports_inline_tags: definition.supports_inline_tags,
                     },
-                    delivery_support: controls::Controls::managed_runtime_definition_delivery_support(definition),
+                    delivery_support:
+                        controls::Controls::managed_runtime_definition_delivery_support(definition),
                     storage_location: None,
                 }
             })
             .collect()
     }
 
-    fn local_binary_provider_descriptors(&self, settings: &AppSettings) -> Vec<ProviderDescriptor> {
+    fn local_binary_provider_descriptors(
+        &self,
+        _settings: &AppSettings,
+    ) -> Vec<ProviderDescriptor> {
         let mut descriptors = Vec::new();
 
         let lfm_capabilities = CapabilityFlags {
-            downloadable: true,
+            downloadable: lfm::SUPPORTED,
             loadable: true,
             local_only: true,
             supports_translation: false,
@@ -1944,44 +2036,10 @@ impl TtsManager {
             source_label: "Vox Jot model assets".to_string(),
             source_url: Some("https://huggingface.co/LiquidAI/LFM2.5-Audio-1.5B".to_string()),
             runtime: lfm_runtime,
-            available: self.ensure_lfm_audio_gguf_supported().is_ok(),
+            available: lfm::SUPPORTED,
             local_only: true,
             license_label: Some("LFM Open License v1.0".to_string()),
             capabilities: lfm_capabilities,
-        });
-
-        let vv_capabilities = CapabilityFlags {
-            downloadable: true,
-            loadable: true,
-            local_only: true,
-            supports_translation: false,
-            supports_streaming: false,
-            supports_voice_cloning: false,
-            supports_instruction_prompt: false,
-            supports_inline_tags: false,
-        };
-        let vv_runtime = RuntimeRequirement {
-            id: "vibevoice".to_string(),
-            label: "VibeVoice Python bridge".to_string(),
-            engine_family: "vibevoice".to_string(),
-            auto_routed: true,
-        };
-        descriptors.push(ProviderDescriptor {
-            id: TTS_PROVIDER_VIBEVOICE_ID.to_string(),
-            domain: ModelDomain::Tts,
-            source_kind: CatalogSourceKind::Builtin,
-            label: "VibeVoice (Experimental)".to_string(),
-            description:
-                "Microsoft VibeVoice-Realtime 0.5B via PyTorch/MPS bridge. Research license — enable Labs to use."
-                    .to_string(),
-            source_label: "Research-licensed model".to_string(),
-            source_url: Some("https://huggingface.co/microsoft/VibeVoice-Realtime-0.5B".to_string()),
-            runtime: vv_runtime,
-            available: settings.experimental_enabled
-                && self.ensure_vibevoice_supported(settings).is_ok(),
-            local_only: true,
-            license_label: Some("Research-only".to_string()),
-            capabilities: vv_capabilities,
         });
 
         descriptors
@@ -1989,16 +2047,13 @@ impl TtsManager {
 
     fn local_binary_catalog_models(
         &self,
-        settings: &AppSettings,
+        _settings: &AppSettings,
         selected_provider_id: &str,
         selected_model_id: Option<&str>,
     ) -> Vec<CatalogModelDescriptor> {
         let mut models = Vec::new();
 
-        let lfm_installed =
-            crate::lfm_audio_gguf::LfmAudioGgufContext::from_managed_store(&self.app_handle)
-                .map(|ctx| ctx.is_ready())
-                .unwrap_or(false);
+        let (lfm_installed, lfm_state, lfm_issues, lfm_active) = self.lfm_readiness();
         let lfm_selected = selected_provider_id == TTS_PROVIDER_LFM_AUDIO_GGUF_ID
             && selected_model_id == Some(TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID);
         models.push(CatalogModelDescriptor {
@@ -2011,13 +2066,11 @@ impl TtsManager {
                 .to_string(),
             installed: lfm_installed,
             selected: lfm_selected,
-            active: lfm_selected && lfm_installed,
-            runnable: lfm_installed,
-            downloadable: true,
+            active: lfm_active,
+            runnable: lfm_state == ModelReadinessState::Ready,
+            downloadable: lfm::SUPPORTED,
             source_label: "Vox Jot model assets".to_string(),
-            source_url: Some(
-                "https://huggingface.co/LiquidAI/LFM2.5-Audio-1.5B".to_string(),
-            ),
+            source_url: Some("https://huggingface.co/LiquidAI/LFM2.5-Audio-1.5B".to_string()),
             runtime: RuntimeRequirement {
                 id: "lfm_audio_gguf".to_string(),
                 label: "LFM Audio native runner".to_string(),
@@ -2027,17 +2080,10 @@ impl TtsManager {
             license_label: Some("LFM Open License v1.0".to_string()),
             locale: Some("en".to_string()),
             supported_languages: vec!["en".to_string()],
-            readiness_status: Some(if lfm_installed { "ready" } else { "missing" }.to_string()),
-            readiness_issues: if lfm_installed {
-                Vec::new()
-            } else {
-                vec![
-                    "Download the LFM2.5 Audio GGUF assets from Hugging Face to install the Q4_0 model and macOS runner."
-                        .to_string(),
-                ]
-            },
+            readiness_status: Some(lfm_state),
+            readiness_issues: lfm_issues,
             capabilities: CapabilityFlags {
-                downloadable: true,
+                downloadable: lfm::SUPPORTED,
                 loadable: true,
                 local_only: true,
                 supports_translation: false,
@@ -2046,201 +2092,44 @@ impl TtsManager {
                 supports_instruction_prompt: false,
                 supports_inline_tags: false,
             },
-            delivery_support: controls::Controls::builtin_delivery_support(TTS_PROVIDER_LFM_AUDIO_GGUF_ID),
-            storage_location: None,
-        });
-
-        let vv_dir_ok = crate::storage_paths::vibevoice_dir(&self.app_handle)
-            .ok()
-            .and_then(|dir| {
-                crate::external_model_storage::resolve_existing(&dir)
-                    .map(|(path, _)| path)
-                    .or(Some(dir))
-            })
-            .map(|dir| dir.join("model.safetensors").exists())
-            .unwrap_or(false);
-        let vv_supported = self.ensure_vibevoice_supported(settings).is_ok();
-        let vv_selected = selected_provider_id == TTS_PROVIDER_VIBEVOICE_ID
-            && selected_model_id == Some(TTS_MODEL_VIBEVOICE_DEFAULT_ID);
-        models.push(CatalogModelDescriptor {
-            id: TTS_MODEL_VIBEVOICE_DEFAULT_ID.to_string(),
-            provider_id: TTS_PROVIDER_VIBEVOICE_ID.to_string(),
-            domain: ModelDomain::Tts,
-            source_kind: CatalogSourceKind::Builtin,
-            label: "VibeVoice Realtime 0.5B".to_string(),
-            description:
-                "Research-only VibeVoice. Requires Labs flag and a Python venv with torch + transformers + soundfile."
-                    .to_string(),
-            installed: vv_dir_ok,
-            selected: vv_selected,
-            active: vv_selected && vv_supported,
-            runnable: vv_supported,
-            downloadable: !vv_dir_ok,
-            source_label: "Research-licensed model".to_string(),
-            source_url: Some("https://huggingface.co/microsoft/VibeVoice-Realtime-0.5B".to_string()),
-            runtime: RuntimeRequirement {
-                id: "vibevoice".to_string(),
-                label: "VibeVoice Python bridge".to_string(),
-                engine_family: "vibevoice".to_string(),
-                auto_routed: true,
-            },
-            license_label: Some("Research-only".to_string()),
-            locale: None,
-            supported_languages: Vec::new(),
-            readiness_status: Some(
-                if vv_supported {
-                    "ready"
-                } else if vv_dir_ok {
-                    "blocked"
-                } else {
-                    "missing"
-                }
-                .to_string(),
+            delivery_support: controls::Controls::builtin_delivery_support(
+                TTS_PROVIDER_LFM_AUDIO_GGUF_ID,
             ),
-            readiness_issues: if vv_supported {
-                Vec::new()
-            } else if !settings.experimental_enabled {
-                vec![
-                    "Enable experimental features in Settings → Labs to use VibeVoice."
-                        .to_string(),
-                ]
-            } else if vv_dir_ok {
-                vec![
-                    "VibeVoice model files are present, but the managed speech runtime is missing the VibeVoice bridge, Python environment, or voice preset files."
-                        .to_string(),
-                ]
-            } else {
-                vec![
-                    "Download the VibeVoice model files. Vox Jot will keep the model blocked until the managed runtime validates."
-                        .to_string(),
-                ]
-            },
-            capabilities: CapabilityFlags {
-                downloadable: !vv_dir_ok,
-                loadable: true,
-                local_only: true,
-                supports_translation: false,
-                supports_streaming: false,
-                supports_voice_cloning: false,
-                supports_instruction_prompt: false,
-                supports_inline_tags: false,
-            },
-            delivery_support: controls::Controls::builtin_delivery_support(TTS_PROVIDER_VIBEVOICE_ID),
             storage_location: None,
         });
 
         models
     }
 
-    fn resolved_preset_for_request(
+    fn preset_override_for_request(
         &self,
         settings: &AppSettings,
         request: &SpeakRequest,
     ) -> Option<TtsVoicePreset> {
-        request
-            .inline_preset
-            .clone()
-            .or_else(|| {
-                request
-                    .preset_id
-                    .as_deref()
-                    .and_then(|preset_id| settings.tts_preset(preset_id).cloned())
-            })
-            .or_else(|| settings.active_tts_preset().cloned())
+        request.inline_preset.clone().or_else(|| {
+            request
+                .preset_id
+                .as_deref()
+                .and_then(|preset_id| settings.tts_preset(preset_id).cloned())
+        })
     }
 
     pub fn selected_provider_id(&self, settings: &AppSettings) -> String {
-        if let Some(preset) = settings.explicit_active_tts_preset() {
-            if !preset.provider_id.trim().is_empty() {
-                return preset.provider_id.clone();
-            }
-        }
-        if !settings.selected_tts_provider_id.trim().is_empty() {
-            return settings.selected_tts_provider_id.clone();
-        }
-
-        match settings.tts_engine_preference {
-            TtsEnginePreference::System => TTS_PROVIDER_SYSTEM_BUILTIN_ID.to_string(),
-            TtsEnginePreference::SherpaOnnx => TTS_PROVIDER_SHERPA_PACK_ID.to_string(),
-            TtsEnginePreference::Sidecar => TTS_PROVIDER_LOCAL_SIDECAR_API_ID.to_string(),
-            TtsEnginePreference::Auto => {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                {
-                    TTS_PROVIDER_SYSTEM_BUILTIN_ID.to_string()
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    TTS_PROVIDER_SHERPA_PACK_ID.to_string()
-                }
-                #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-                {
-                    TTS_PROVIDER_LOCAL_SIDECAR_API_ID.to_string()
-                }
-            }
-        }
+        settings.tts_provider_id().into()
     }
 
     pub fn selected_model_id(&self, settings: &AppSettings) -> Option<String> {
-        if let Some(preset) = settings.explicit_active_tts_preset() {
-            if !preset.model_id.trim().is_empty() {
-                return Some(preset.model_id.clone());
-            }
+        match settings.tts_provider_id() {
+            TTS_PROVIDER_VIBEVOICE_ID => Some(vibevoice::selected_model_id(settings).into()),
+            TTS_PROVIDER_LFM_AUDIO_GGUF_ID => Some(lfm::selected_model_id(settings).into()),
+            _ => settings.tts_model_id().map(str::to_owned),
         }
-        settings
-            .selected_tts_model_id
-            .clone()
-            .or_else(|| settings.selected_tts_voice_id.clone())
-            .or_else(|| settings.tts_default_voice_id.clone())
-            .or_else(|| {
-                let provider_id = self.selected_provider_id(settings);
-                match provider_id.as_str() {
-                    TTS_PROVIDER_SYSTEM_BUILTIN_ID => Some(TTS_MODEL_SYSTEM_DEFAULT_ID.to_string()),
-                    TTS_PROVIDER_LOCAL_SIDECAR_API_ID => {
-                        Some(TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID.to_string())
-                    }
-                    _ => None,
-                }
-            })
     }
 
     pub async fn domain_catalog(&self, settings: &AppSettings) -> DomainCatalog {
-        let requested_provider_id = self.selected_provider_id(settings);
-        let requested_model_id = self.selected_model_id(settings);
+        let selected_provider_id = self.selected_provider_id(settings);
+        let selected_model_id = self.selected_model_id(settings);
         let runtime_listen_state = self.fetch_runtime_listen_state().await;
-        let runtime_provider_ids = runtime_listen_state
-            .as_ref()
-            .map(|state| {
-                state
-                    .providers
-                    .iter()
-                    .map(|provider| provider.id.clone())
-                    .collect::<std::collections::HashSet<_>>()
-            })
-            .unwrap_or_default();
-        let runtime_selected_provider_id = runtime_listen_state
-            .as_ref()
-            .and_then(|state| state.selection.as_ref())
-            .and_then(|selection| selection.selected_provider_id.clone());
-        let runtime_selected_model_id = runtime_listen_state
-            .as_ref()
-            .and_then(|state| state.selection.as_ref())
-            .and_then(|selection| selection.selected_model_id.clone());
-        let selected_provider_id = if runtime_listen_state.is_some()
-            && (requested_provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID
-                || runtime_provider_ids.contains(&requested_provider_id))
-        {
-            runtime_selected_provider_id.unwrap_or(requested_provider_id.clone())
-        } else {
-            requested_provider_id.clone()
-        };
-        let selected_model_id = if runtime_listen_state.is_some()
-            && (requested_provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID
-                || runtime_provider_ids.contains(&requested_provider_id))
-        {
-            runtime_selected_model_id.or(requested_model_id.clone())
-        } else {
-            requested_model_id.clone()
-        };
         let runtime_catalog_available = runtime_listen_state
             .as_ref()
             .map(|state| !state.models.is_empty())
@@ -2410,14 +2299,11 @@ impl TtsManager {
             license_label: None,
             locale: None,
             supported_languages: Vec::new(),
-            readiness_status: Some(
-                if system_engine_supported {
-                    "ready"
-                } else {
-                    "blocked"
-                }
-                .to_string(),
-            ),
+            readiness_status: Some(if system_engine_supported {
+                ModelReadinessState::Ready
+            } else {
+                ModelReadinessState::Blocked
+            }),
             readiness_issues: if system_engine_supported {
                 Vec::new()
             } else {
@@ -2461,7 +2347,7 @@ impl TtsManager {
                 license_label: None,
                 locale: None,
                 supported_languages: Vec::new(),
-                readiness_status: Some("ready".to_string()),
+                readiness_status: Some(ModelReadinessState::Ready),
                 readiness_issues: Vec::new(),
                 capabilities: CapabilityFlags {
                     downloadable: false,
@@ -2480,71 +2366,68 @@ impl TtsManager {
             });
         }
 
-        models.extend(
-            self.managed_runtime_catalog_models(
-                &selected_provider_id,
-                selected_model_id.as_deref(),
-            ),
-        );
+        models.extend(self.managed_runtime_catalog_models(
+            &selected_provider_id,
+            selected_model_id.as_deref(),
+            runtime_listen_state.as_ref(),
+        ));
         models.extend(self.local_binary_catalog_models(
             settings,
             &selected_provider_id,
             selected_model_id.as_deref(),
         ));
 
-        models.extend(
-            qwen3_models
-                .into_iter()
-                .map(|pack| {
-                    let installed = self.resolved_qwen3_pack_root(pack).is_some();
-                    let selected = selected_provider_id == TTS_PROVIDER_QWEN3_NATIVE_ID
-                        && selected_model_id.as_deref() == Some(pack.id);
-                    let features = self.qwen3_pack_features(pack);
-                    let mut capabilities = qwen3_capabilities.clone();
-                    capabilities.supports_voice_cloning = features.supports_voice_cloning;
-                    capabilities.supports_instruction_prompt = features.supports_instruction_prompt;
-                    CatalogModelDescriptor {
-                        id: pack.id.to_string(),
-                        provider_id: TTS_PROVIDER_QWEN3_NATIVE_ID.to_string(),
-                        domain: ModelDomain::Tts,
-                        source_kind: CatalogSourceKind::Builtin,
-                        label: pack.label.to_string(),
-                        description: features.description.to_string(),
-                        installed,
-                        selected,
-                        active: selected && installed,
-                        runnable: installed,
-                        downloadable: true,
-                        source_label: "Vox Jot model assets".to_string(),
-                        source_url: pack
-                            .hf_repo_id
-                            .map(|repo| format!("https://huggingface.co/{repo}")),
-                        runtime: RuntimeRequirement {
-                            id: "qwen3_native".to_string(),
-                            label: "Qwen3 native runtime".to_string(),
-                            engine_family: "qwen3".to_string(),
-                            auto_routed: true,
-                        },
-                        license_label: Some("Apache-2.0".to_string()),
-                        locale: Some(pack.locale.to_string()),
-                        supported_languages: vec![pack.locale.to_string()],
-                        readiness_status: Some(if installed { "ready" } else { "missing" }.to_string()),
-                        readiness_issues: if installed {
-                            Vec::new()
-                        } else {
-                            vec![format!(
-                                "{} is available from Vox Jot model assets, but it has not been installed locally yet.",
-                                pack.label
-                            )]
-                        },
-                        capabilities,
-                        delivery_support: controls::Controls::qwen3_delivery_support(features),
-                        storage_location: None,
-                    }
-                }),
-        );
+        models.extend(qwen3_models.into_iter().map(|pack| {
+            let (installed, readiness, issues) =
+                self.binary_model_readiness(catalog::InstallDefinition::Qwen3(pack));
+            let runnable = readiness == ModelReadinessState::Ready;
+            let selected = selected_provider_id == TTS_PROVIDER_QWEN3_NATIVE_ID
+                && selected_model_id.as_deref() == Some(pack.id);
+            let features = self.qwen3_pack_features(pack);
+            let mut capabilities = qwen3_capabilities.clone();
+            capabilities.supports_voice_cloning = features.supports_voice_cloning;
+            capabilities.supports_instruction_prompt = features.supports_instruction_prompt;
+            CatalogModelDescriptor {
+                id: pack.id.to_string(),
+                provider_id: TTS_PROVIDER_QWEN3_NATIVE_ID.to_string(),
+                domain: ModelDomain::Tts,
+                source_kind: CatalogSourceKind::Builtin,
+                label: pack.label.to_string(),
+                description: features.description.to_string(),
+                installed,
+                selected,
+                active: selected && runnable,
+                runnable,
+                downloadable: true,
+                source_label: "Vox Jot model assets".to_string(),
+                source_url: pack
+                    .hf_repo_id
+                    .map(|repo| format!("https://huggingface.co/{repo}")),
+                runtime: RuntimeRequirement {
+                    id: "qwen3_native".to_string(),
+                    label: "Qwen3 native runtime".to_string(),
+                    engine_family: "qwen3".to_string(),
+                    auto_routed: true,
+                },
+                license_label: Some("Apache-2.0".to_string()),
+                locale: Some(pack.locale.to_string()),
+                supported_languages: vec![pack.locale.to_string()],
+                readiness_status: Some(readiness),
+                readiness_issues: issues,
+                capabilities,
+                delivery_support: controls::Controls::qwen3_delivery_support(features),
+                storage_location: None,
+            }
+        }));
 
-        models.extend(self.get_available_packs().into_iter().map(|pack| {
+        models.extend(self.get_available_sherpa_packs().into_iter().map(|pack| {
+            let definition = PACK_DEFINITIONS
+                .iter()
+                .find(|model| model.id == pack.id)
+                .expect("canonical Sherpa pack");
+            let (installed, readiness, issues) =
+                self.binary_model_readiness(catalog::InstallDefinition::Sherpa(definition));
+            let runnable = readiness == ModelReadinessState::Ready;
             let selected = selected_provider_id == TTS_PROVIDER_SHERPA_PACK_ID
                 && selected_model_id.as_deref() == Some(pack.id.as_str());
             CatalogModelDescriptor {
@@ -2554,10 +2437,10 @@ impl TtsManager {
                 source_kind: CatalogSourceKind::Builtin,
                 label: pack.label.clone(),
                 description: format!("Offline pack for {}", pack.locale),
-                installed: pack.installed,
+                installed,
                 selected,
-                active: selected && pack.installed,
-                runnable: pack.installed,
+                active: selected && runnable,
+                runnable,
                 downloadable: true,
                 source_label: "Vox Jot curated assets".to_string(),
                 source_url: Some(pack.source_url.clone()),
@@ -2565,17 +2448,8 @@ impl TtsManager {
                 license_label: Some("Sherpa ONNX model assets".to_string()),
                 locale: Some(pack.locale.clone()),
                 supported_languages: vec![pack.locale.clone()],
-                readiness_status: Some(
-                    if pack.installed { "ready" } else { "missing" }.to_string(),
-                ),
-                readiness_issues: if pack.installed {
-                    Vec::new()
-                } else {
-                    vec![format!(
-                        "{} is listed in Vox Jot but not downloaded yet.",
-                        pack.label
-                    )]
-                },
+                readiness_status: Some(readiness),
+                readiness_issues: issues,
                 capabilities: CapabilityFlags {
                     downloadable: true,
                     loadable: true,
@@ -2600,6 +2474,7 @@ impl TtsManager {
                 .into_iter()
                 .filter(|model| {
                     model.capabilities.supports_basic_tts
+                        && managed::definition(&model.provider_id, &model.id).is_none()
                         && !HIDDEN_RUNTIME_MODEL_IDS.contains(&model.id.as_str())
                 })
                 .collect::<Vec<_>>();
@@ -2688,7 +2563,7 @@ impl TtsManager {
                     description: model.description.clone(),
                     installed,
                     selected,
-                    active: selected && runnable,
+                    active: model.readiness.active && runnable,
                     runnable,
                     downloadable: is_mlx_runtime_model,
                     source_label: model.source_label.clone(),
@@ -2702,7 +2577,9 @@ impl TtsManager {
                     license_label: provider.license_label.clone(),
                     locale: None,
                     supported_languages: model.supported_languages.clone(),
-                    readiness_status: Some(model.readiness.status.clone()),
+                    readiness_status: Some(ModelReadinessState::from_runtime(
+                        &model.readiness.status,
+                    )),
                     readiness_issues: model.readiness.issues.clone(),
                     capabilities: CapabilityFlags {
                         downloadable: is_mlx_runtime_model,
@@ -2737,100 +2614,92 @@ impl TtsManager {
             models = deduped_models;
         }
 
+        vibevoice::apply_labs_policy(settings.experimental_enabled, &mut providers, &mut models);
         self.attach_storage_locations(&mut models);
         DomainCatalog { providers, models }
     }
 
     async fn fetch_runtime_listen_state(&self) -> Option<RuntimeListenState> {
-        if self.sidecar_backend() == Some(SidecarBackend::MlxAudio) {
-            return Some(self.mlx_audio_runtime_state());
-        }
+        // MLX metadata is native. Observe an already-owned Speech worker as
+        // well, regardless of the STT backend, without launching one merely
+        // to render Model Hub or waiting behind a cold preparation lock.
         let sidecar = self
             .app_handle
-            .try_state::<Arc<crate::sidecar::SidecarManager>>()?;
-        if !sidecar.is_speech_runtime_running() && !sidecar.has_managed_speech_runtime_install() {
-            return None;
+            .try_state::<Arc<crate::sidecar::SidecarManager>>();
+        let mut state = if sidecar
+            .as_ref()
+            .is_some_and(|manager| manager.backend() == crate::sidecar::SidecarBackend::MlxAudio)
+        {
+            self.mlx_audio_runtime_state()
+        } else {
+            RuntimeListenState {
+                providers: Vec::new(),
+                models: Vec::new(),
+            }
+        };
+        let session = sidecar.and_then(|manager| manager.running_speech_session());
+        if let Some(session) = session {
+            if let Some(observed) = self.managed_catalog.snapshot(&session) {
+                state.providers.extend(observed.providers);
+                state.models.extend(observed.models);
+            }
+            self.managed_catalog
+                .refresh(session, self.app_handle.clone());
+        } else {
+            self.managed_catalog.clear();
         }
-        let session = self.prepare_owned_speech_session().await.ok()?;
-        let catalog = session
-            .request(SpeechOperation::Catalog, Duration::from_secs(5))
-            .ok()?
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json::<RuntimeListenCatalogResponse>()
-            .await
-            .ok()?;
-
-        Some(RuntimeListenState {
-            providers: catalog.providers,
-            models: catalog.models,
-            selection: Some(catalog.selection),
-        })
+        Some(state)
     }
 
-    pub async fn sync_runtime_selection(
+    async fn prepare_owned_speech_session(
         &self,
-        provider_id: &str,
-        model_id: &str,
-        profile_id: Option<&str>,
-    ) -> Result<(), String> {
-        if provider_is_mlx_audio(provider_id) {
-            return Ok(());
-        }
-
-        let session = self.prepare_owned_speech_session().await?;
-        let payload = serde_json::json!({
-            "provider_id": provider_id,
-            "model_id": model_id,
-            "profile_id": profile_id,
-        });
-        let response = session
-            .request(SpeechOperation::Selection, Duration::from_millis(1500))?
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|err| format!("Failed to save runtime selection: {err}"))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            let detail = body.trim();
-            return Err(if detail.is_empty() {
-                format!("Runtime selection update failed with HTTP {}.", status)
-            } else {
-                format!(
-                    "Runtime selection update failed with HTTP {}: {}",
-                    status, detail
-                )
-            });
-        }
-
-        Ok(())
-    }
-
-    async fn prepare_owned_speech_session(&self) -> Result<Arc<SpeechRuntimeSession>, String> {
+        cancelled: Option<Arc<AtomicBool>>,
+    ) -> Result<Arc<SpeechRuntimeSession>, String> {
         let sidecar = self
             .app_handle
             .try_state::<Arc<crate::sidecar::SidecarManager>>()
             .map(|state| Arc::clone(&*state))
             .ok_or_else(|| "The managed Speech runtime manager is not available.".to_string())?;
-        tokio::task::spawn_blocking(move || sidecar.ensure_speech_runtime())
-            .await
-            .map_err(|err| format!("Failed to start managed Speech runtime: {err}"))?
+        crate::artifact_download::spawn_preparation(cancelled.clone(), move || {
+            sidecar.ensure_speech_runtime_if(&|| {
+                cancelled
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Acquire))
+            })
+        })
+        .await
+        .map_err(|err| format!("Failed to start managed Speech runtime: {err}"))?
+    }
+
+    pub(crate) fn managed_speech_job(
+        &self,
+        session: Arc<SpeechRuntimeSession>,
+        model: managed::ModelLease,
+        retained: Option<Box<dyn Send>>,
+    ) -> Result<Arc<managed::jobs::Job>, String> {
+        let sidecar = self
+            .app_handle
+            .try_state::<Arc<crate::sidecar::SidecarManager>>()
+            .map(|state| Arc::clone(&*state))
+            .ok_or("The managed Speech runtime manager is unavailable.")?;
+        Ok(managed::jobs::Job::new(
+            session,
+            model,
+            retained,
+            tokio::runtime::Handle::current(),
+            move |session| sidecar.stop_speech_session(&session),
+        ))
     }
 
     async fn prepare_sidecar_transport(
         &self,
         provider_id: &str,
+        model_id: Option<&str>,
         access: crate::http_transport::Access,
+        retained: Option<Box<dyn Send>>,
     ) -> Result<SidecarTransport, String> {
         if provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID {
-            if let Ok(url) = std::env::var("VOX_JOT_TTS_SIDECAR_URL") {
-                return SidecarTransport::configured(&url, access);
-            }
+            return SidecarTransport::configured(&self.sidecar_base_url(), access);
         }
         // The normal app path installs the self-contained runtime. An explicit
         // external endpoint never substitutes for its authenticated session.
@@ -2839,27 +2708,33 @@ impl TtsManager {
         if !provider_uses_managed_speech_runtime(provider_id) {
             self.ensure_managed_speech_runtime_installed(None).await?;
         }
-        self.prepare_owned_speech_session()
-            .await
-            .map(SidecarTransport::Managed)
+        let session = self.prepare_owned_speech_session(None).await?;
+        let model = self.acquire_managed_model(provider_id, model_id)?;
+        let job = self.managed_speech_job(session.clone(), model.clone(), retained)?;
+        Ok(SidecarTransport::Managed {
+            session,
+            model,
+            job,
+        })
     }
 
-    fn fetch_runtime_listen_voices(
-        &self,
+    async fn fetch_runtime_listen_voices(
+        self: &Arc<Self>,
         provider_id: &str,
-        model_id: Option<&str>,
+        model: managed::ModelLease,
+        cancelled: Arc<AtomicBool>,
     ) -> Result<Vec<VoiceInfo>, String> {
-        if provider_is_mlx_audio(provider_id) {
-            return Ok(Vec::new());
-        }
-
-        let sidecar = self
-            .app_handle
-            .try_state::<Arc<crate::sidecar::SidecarManager>>()
-            .ok_or_else(|| "The managed Speech runtime manager is not available.".to_string())?;
-        let session = sidecar.ensure_speech_runtime()?;
-        let runtime_voices: Vec<RuntimeListenVoiceEntry> = session.voices(provider_id, model_id)?;
-
+        self.ensure_managed_speech_runtime_available_with_cancel(
+            provider_id,
+            Some(cancelled.clone()),
+        )
+        .await?;
+        let session = self
+            .prepare_owned_speech_session(Some(cancelled.clone()))
+            .await?;
+        let job = self.managed_speech_job(session, model.clone(), None)?;
+        let runtime_voices: Vec<RuntimeListenVoiceEntry> =
+            job.voices(model.binding(), &cancelled).await?;
         Ok(runtime_voices
             .into_iter()
             .map(|voice| VoiceInfo {
@@ -2873,186 +2748,88 @@ impl TtsManager {
             .collect())
     }
 
-    fn runtime_managed_voices(&self, settings: &AppSettings) -> Result<Vec<VoiceInfo>, String> {
-        let provider_id = self.selected_provider_id(settings);
-        if !provider_uses_managed_speech_runtime(&provider_id) {
-            return Ok(Vec::new());
-        }
-
-        let model_id = self.selected_model_id(settings);
-        self.fetch_runtime_listen_voices(&provider_id, model_id.as_deref())
-    }
-
-    pub async fn download_pack(
+    async fn install_definition(
         &self,
-        pack_id: &str,
+        definition: catalog::InstallDefinition,
         cancel_flag: Option<Arc<AtomicBool>>,
     ) -> Result<(), String> {
+        use catalog::InstallDefinition;
+        let artifact_id = definition.artifact_id();
         crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-        if let Some(definition) = PACK_DEFINITIONS
-            .iter()
-            .find(|definition| definition.id == pack_id)
-        {
-            let install_dir = self.pack_install_dir(definition.id);
-            self.ensure_sherpa_runtime_installed(cancel_flag.clone())
-                .await?;
-            self.download_and_extract_archive(
-                &[
-                    self.asset_download_url(definition.archive_name),
-                    definition.source_url.to_string(),
-                ],
-                None,
-                &install_dir,
-                definition.id,
-                install::Validation::SherpaPack(definition.clone()),
-                cancel_flag.clone(),
-            )
-            .await?;
-
-            return Ok(());
+        match definition {
+            InstallDefinition::Sherpa(definition) => {
+                let install_dir = self.pack_install_dir(definition.id);
+                self.ensure_sherpa_runtime_installed(cancel_flag.clone())
+                    .await?;
+                self.download_and_extract_archive(
+                    &[
+                        self.asset_download_url(definition.archive_name),
+                        definition.source_url.to_string(),
+                    ],
+                    None,
+                    &install_dir,
+                    &artifact_id,
+                    install::Validation::SherpaPack(definition.clone()),
+                    cancel_flag,
+                )
+                .await
+            }
+            InstallDefinition::Qwen3(definition) => {
+                self.install_qwen3_pack(definition, cancel_flag).await
+            }
+            InstallDefinition::Mlx(definition) => {
+                self.install_mlx_audio_model(definition, cancel_flag).await
+            }
+            InstallDefinition::Managed(definition) => {
+                self.install_managed_runtime_model(definition, cancel_flag)
+                    .await
+            }
+            InstallDefinition::LfmAudio => self.install_lfm_audio_gguf_model(cancel_flag).await,
         }
-
-        if let Some(definition) = QWEN3_PACK_DEFINITIONS
-            .iter()
-            .find(|definition| definition.id == pack_id)
-        {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self
-                .install_qwen3_pack(definition, cancel_flag.clone())
-                .await;
-        }
-
-        if let Some(definition) = mlx_audio_tts_model_definition(pack_id) {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self
-                .install_mlx_audio_model(definition, cancel_flag.clone())
-                .await;
-        }
-
-        if let Some(definition) = self.managed_runtime_model_definition(pack_id) {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self
-                .install_managed_runtime_model(definition, cancel_flag.clone())
-                .await;
-        }
-
-        if pack_id == TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self.install_lfm_audio_gguf_model(cancel_flag).await;
-        }
-
-        if pack_id == TTS_MODEL_VIBEVOICE_DEFAULT_ID {
-            crate::artifact_download::ensure_download_not_cancelled(cancel_flag.as_ref())?;
-            return self.install_vibevoice_model(cancel_flag).await;
-        }
-
-        Err(format!("Unknown TTS pack '{pack_id}'"))
     }
 
-    pub fn remove_pack(&self, pack_id: &str) -> Result<(), String> {
-        self.ensure_pack_not_in_use_for_delete(pack_id)?;
-
-        if pack_id == TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID {
-            let install_dir = crate::storage_paths::lfm_audio_gguf_dir(&self.app_handle)
-                .map_err(|err| format!("Failed to resolve LFM Audio install dir: {err}"))?;
-            if install_dir.exists() {
-                fs::remove_dir_all(&install_dir)
-                    .map_err(|err| format!("Failed to remove LFM Audio assets: {err}"))?;
+    pub fn remove_model(&self, provider_id: &str, model_id: &str) -> Result<(), String> {
+        use catalog::InstallDefinition;
+        let definition = catalog::install_definition(provider_id, model_id)?;
+        self.ensure_model_removal_policy(provider_id, model_id)?;
+        let artifact = definition.artifact_id();
+        match definition {
+            InstallDefinition::Managed(model) => {
+                let target = self.managed_model_removal_target(model).ok_or("No installed model files were found to remove. Refresh Model Hub or reconnect the selected store, then retry.")?;
+                crate::artifact_install::DirectoryInstall::begin(&target, &artifact, None)?
+                    .remove_active(|| self.managed_model_mutation(model, &target))?;
+                self.managed_model_roots.forget(model);
             }
-            self.prune_tts_presets_for_removed_pack(pack_id);
-            return Ok(());
-        }
-
-        if pack_id == TTS_MODEL_VIBEVOICE_DEFAULT_ID {
-            let install_dir = crate::storage_paths::vibevoice_dir(&self.app_handle)
-                .map_err(|err| format!("Failed to resolve VibeVoice install dir: {err}"))?;
-            if install_dir.exists() {
-                fs::remove_dir_all(&install_dir)
-                    .map_err(|err| format!("Failed to remove VibeVoice assets: {err}"))?;
+            InstallDefinition::Mlx(model) => {
+                let target = self.mlx_model_removal_target(model).ok_or("No installed model files were found to remove. Refresh Model Hub or reconnect the selected store, then retry.")?;
+                crate::artifact_install::DirectoryInstall::begin(&target, &artifact, None)?
+                    .remove_active(|| self.mlx_model_mutation(&artifact, &target))?;
             }
-            self.prune_tts_presets_for_removed_pack(pack_id);
-            return Ok(());
-        }
-
-        if let Some(definition) = mlx_audio_tts_model_definition(pack_id) {
-            let install_dir = self.mlx_audio_model_install_dir(definition);
-            if install_dir.exists() {
-                fs::remove_dir_all(&install_dir).map_err(|err| {
-                    format!(
-                        "Failed to remove MLX TTS model '{}': {err}",
-                        definition.model_id
-                    )
-                })?;
+            InstallDefinition::LfmAudio => {
+                let target = self.lfm_target().ok_or("The selected LFM model store is unavailable. Reconnect or refresh Model Hub, then retry.")?;
+                crate::artifact_install::DirectoryInstall::begin(&target, &artifact, None)?
+                    .remove_active(|| self.model_assets.begin_mutation(&target))?;
             }
-            self.prune_tts_presets_for_removed_pack(pack_id);
-            return Ok(());
-        }
-
-        if let Some(definition) = self.managed_runtime_model_definition(pack_id) {
-            let install_dir = self.managed_runtime_model_install_dir(definition);
-            if install_dir.exists() {
-                fs::remove_dir_all(&install_dir).map_err(|err| {
-                    format!(
-                        "Failed to remove downloaded runtime model '{}': {err}",
-                        definition.model_id
-                    )
-                })?;
-            }
-            self.prune_tts_presets_for_removed_pack(pack_id);
-            return Ok(());
-        }
-
-        // Pack ids that look like HF repo slugs (`<author>/<name>`) come from
-        // the verified TTS collection augmenter. Route them to the per-repo
-        // install dir under `models/tts/store/hf/`.
-        if pack_id.contains('/') {
-            if let Ok(hf_root) = crate::storage_paths::tts_hf_models_dir(&self.app_handle) {
-                let sanitized: String = pack_id
-                    .chars()
-                    .map(|c| {
-                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
-                            c
-                        } else {
-                            '_'
-                        }
-                    })
-                    .collect();
-                let install_dir = hf_root.join(&sanitized);
-                if install_dir.exists() {
-                    fs::remove_dir_all(&install_dir).map_err(|err| {
-                        format!("Failed to remove HF TTS model '{}': {err}", pack_id)
-                    })?;
-                }
-                self.prune_tts_presets_for_removed_pack(pack_id);
-                return Ok(());
+            InstallDefinition::Sherpa(_) | InstallDefinition::Qwen3(_) => {
+                let target = self.binary_model_target(definition).ok_or("No installed model files were found to remove. Refresh Model Hub or reconnect the selected store, then retry.")?;
+                crate::artifact_install::DirectoryInstall::begin(&target, &artifact, None)?
+                    .remove_active(|| self.model_assets.begin_mutation(&target))?;
             }
         }
-
-        let install_dir = self.pack_install_dir(pack_id);
-        if install_dir.exists() {
-            fs::remove_dir_all(&install_dir)
-                .map_err(|err| format!("Failed to remove TTS pack: {err}"))?;
-        }
-        self.prune_tts_presets_for_removed_pack(pack_id);
+        self.prune_tts_presets_for_removed_pack(provider_id, model_id);
+        let _ = self.app_handle.emit(
+            "tts-voice-inventory-changed",
+            serde_json::json!({
+                "provider_id": provider_id,
+                "model_id": model_id,
+            }),
+        );
         Ok(())
     }
 
-    fn prune_tts_presets_for_removed_pack(&self, pack_id: &str) {
+    fn prune_tts_presets_for_removed_pack(&self, provider_id: &str, pack_id: &str) {
         let removed_presets = crate::settings::update(&self.app_handle, |settings| {
-            let selected_removed_model = settings.selected_tts_model_id.as_deref() == Some(pack_id);
-            let removed_presets = settings.delete_tts_presets_for_model(pack_id);
-            if selected_removed_model
-                && settings.selected_tts_model_id.is_none()
-                && settings.explicit_active_tts_preset().is_none()
-            {
-                settings.selected_tts_provider_id = TTS_PROVIDER_SYSTEM_BUILTIN_ID.to_string();
-                settings.selected_tts_model_id = Some(TTS_MODEL_SYSTEM_DEFAULT_ID.to_string());
-                settings.selected_tts_profile_id = None;
-                settings.selected_tts_voice_id = None;
-                settings.tts_default_voice_id = None;
-                settings.tts_engine_preference = TtsEnginePreference::System;
-            }
-            removed_presets
+            settings.delete_tts_presets_for_model(provider_id, pack_id)
         });
         if removed_presets > 0 {
             info!(
@@ -3066,6 +2843,7 @@ impl TtsManager {
         self: &Arc<Self>,
         request: SpeakRequest,
         session: TtsSpeakSession,
+        retained: Option<Arc<dyn Send + Sync>>,
     ) -> Result<TtsPlaybackOutcome, String> {
         let TtsSpeakSession { ticket, snapshot } = session;
         if self.request_was_cancelled(&ticket) {
@@ -3081,7 +2859,13 @@ impl TtsManager {
             volume: snapshot.settings.tts_volume.clamp(0.0, 1.0),
         };
         let result = self
-            .run_synthesis(request, snapshot, ticket.stop_flag.clone(), delivery)
+            .run_synthesis(
+                request,
+                snapshot,
+                ticket.stop_flag.clone(),
+                delivery,
+                retained,
+            )
             .await;
         if self.request_was_cancelled(&ticket) {
             self.finish_playback_ticket(&ticket, TtsPlaybackPhase::Stopped);
@@ -3107,6 +2891,7 @@ impl TtsManager {
         self: &Arc<Self>,
         request: SpeakRequest,
         cancelled: Arc<AtomicBool>,
+        retained: Option<Arc<dyn Send + Sync>>,
     ) -> Result<RenderedAudioFiles, String> {
         if cancelled.load(Ordering::Acquire) {
             return Err("Speech rendering was cancelled.".into());
@@ -3115,8 +2900,14 @@ impl TtsManager {
             return Ok(RenderedAudioFiles::default());
         }
         let snapshot = execution::SpeechSettings::capture(self, &request);
-        self.run_synthesis(request, snapshot, cancelled, execution::Delivery::Files)
-            .await
+        self.run_synthesis(
+            request,
+            snapshot,
+            cancelled,
+            execution::Delivery::Files,
+            retained,
+        )
+        .await
     }
 
     pub(crate) fn close_execution(&self) {
@@ -3142,7 +2933,9 @@ impl TtsManager {
             TTS_PROVIDER_SHERPA_PACK_ID => return Ok(TtsEngineKind::SherpaOnnx),
             TTS_PROVIDER_LOCAL_SIDECAR_API_ID => return self.ensure_sidecar_supported(settings),
             TTS_PROVIDER_QWEN3_NATIVE_ID => return Ok(TtsEngineKind::Qwen3Native),
-            TTS_PROVIDER_LFM_AUDIO_GGUF_ID => return self.ensure_lfm_audio_gguf_supported(),
+            TTS_PROVIDER_LFM_AUDIO_GGUF_ID => {
+                return self.ensure_lfm_audio_gguf_supported(settings)
+            }
             TTS_PROVIDER_VIBEVOICE_ID => return self.ensure_vibevoice_supported(settings),
             provider_id if provider_is_mlx_audio(provider_id) => {
                 return self.ensure_mlx_audio_supported()
@@ -3160,28 +2953,8 @@ impl TtsManager {
             _ => {}
         }
 
-        match settings.tts_engine_preference {
-            TtsEnginePreference::System => self.ensure_system_engine_supported(),
-            TtsEnginePreference::SherpaOnnx => Ok(TtsEngineKind::SherpaOnnx),
-            TtsEnginePreference::Sidecar => self.ensure_sidecar_supported(settings),
-            TtsEnginePreference::Auto => {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                {
-                    let _ = locale;
-                    self.ensure_system_engine_supported()
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    if self.has_installed_pack_for_locale(locale) {
-                        Ok(TtsEngineKind::SherpaOnnx)
-                    } else {
-                        self.ensure_sidecar_supported(settings).map_err(|_| {
-                            "Install a TTS pack or configure a local sidecar to enable speech output on Linux.".to_string()
-                        })
-                    }
-                }
-            }
-        }
+        let _ = locale;
+        Err("No speech provider is selected.".into())
     }
 
     fn ensure_mlx_audio_supported(&self) -> Result<TtsEngineKind, String> {
@@ -3192,44 +2965,21 @@ impl TtsManager {
         }
     }
 
-    fn ensure_lfm_audio_gguf_supported(&self) -> Result<TtsEngineKind, String> {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            let context = crate::lfm_audio_gguf::LfmAudioGgufContext::from_managed_store(
-                &self.app_handle,
-            )
-            .ok_or_else(|| {
-                "LFM Audio GGUF model is not installed. Download it from Model Hub before selecting it.".to_string()
-            })?;
-            if !context.is_ready() {
-                return Err(
-                    "LFM Audio GGUF assets are present but the runner zip or quant files are incomplete.".to_string()
-                );
-            }
-            Ok(TtsEngineKind::LfmAudioGguf)
+    fn ensure_lfm_audio_gguf_supported(
+        &self,
+        settings: &AppSettings,
+    ) -> Result<TtsEngineKind, String> {
+        lfm::validate_selection(settings)?;
+        if !lfm::SUPPORTED {
+            return Err(lfm::PLATFORM_ISSUE.into());
         }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            Err("LFM Audio GGUF currently only ships a macOS arm64 runner.".to_string())
-        }
+        self.prepare_lfm_context()?;
+        Ok(TtsEngineKind::LfmAudioGguf)
     }
 
     fn ensure_vibevoice_supported(&self, settings: &AppSettings) -> Result<TtsEngineKind, String> {
-        if !settings.experimental_enabled {
-            return Err(
-                "VibeVoice is research-licensed and only available when experimental features are enabled in Settings → Labs.".to_string()
-            );
-        }
-        let model_dir = crate::storage_paths::vibevoice_dir(&self.app_handle)
-            .map_err(|err| format!("Failed to resolve VibeVoice model dir: {err}"))?;
-        for name in ["model.safetensors", "preprocessor_config.json"] {
-            if !model_dir.join(name).exists() {
-                return Err(format!(
-                    "VibeVoice snapshot is incomplete (missing {name}). Re-download it from Model Hub."
-                ));
-            }
-        }
-        self.prepare_vibevoice_context()?;
+        vibevoice::validate_settings(settings)?;
+        self.ensure_sidecar_supported(settings)?;
         Ok(TtsEngineKind::VibeVoice)
     }
 
@@ -3281,40 +3031,6 @@ impl TtsManager {
             .join(format!("qwen3-{platform_id}"))
     }
 
-    #[cfg(target_os = "linux")]
-    fn has_installed_pack_for_locale(&self, locale: Option<&str>) -> bool {
-        let Some(locale) = locale else {
-            return self
-                .get_available_sherpa_packs()
-                .iter()
-                .any(|pack| pack.installed);
-        };
-        self.get_available_sherpa_packs()
-            .iter()
-            .any(|pack| pack.installed && locale_matches(Some(pack.locale.as_str()), Some(locale)))
-    }
-
-    fn installed_pack_voices(&self) -> Vec<VoiceInfo> {
-        self.get_available_sherpa_packs()
-            .into_iter()
-            .filter(|pack| pack.installed)
-            .map(|pack| VoiceInfo {
-                id: pack.id,
-                label: pack.label,
-                locale: Some(pack.locale),
-                engine: TtsEngineKind::SherpaOnnx,
-                installed: true,
-                available: true,
-            })
-            .collect()
-    }
-
-    fn installed_pack_root(&self, pack_id: &str) -> Option<PathBuf> {
-        crate::external_model_storage::expand_candidate(self.pack_install_dir(pack_id))
-            .into_iter()
-            .find_map(|candidate| resolve_extracted_root(&candidate))
-    }
-
     fn attach_storage_locations(&self, models: &mut [CatalogModelDescriptor]) {
         for model in models.iter_mut() {
             if !model.installed {
@@ -3346,261 +3062,28 @@ impl TtsManager {
             }
         }
 
-        if let Some(root) = self.installed_pack_root(&model.id) {
-            return location_of_resolved(&root);
+        if binary::owns_provider(&model.provider_id) {
+            return catalog::install_definition(&model.provider_id, &model.id)
+                .ok()
+                .and_then(|definition| self.binary_model_target(definition))
+                .and_then(|root| location_of_resolved(&root));
         }
 
-        if let Some(definition) = QWEN3_PACK_DEFINITIONS
-            .iter()
-            .find(|candidate| candidate.id == model.id)
-        {
-            if let Some(root) = self.resolved_qwen3_pack_root(definition) {
-                return location_of_resolved(&root);
-            }
-        }
-
-        if let Some(definition) = self.managed_runtime_model_definition(&model.id) {
-            let install_dir = self.managed_runtime_model_install_dir(definition);
-            for candidate in crate::external_model_storage::expand_candidate(install_dir) {
-                let resolved = resolve_extracted_root(&candidate).unwrap_or(candidate);
-                if Self::managed_runtime_model_root_ready(definition, &resolved) {
-                    return location_of_resolved(&resolved);
-                }
-            }
-            if let Some(source) = self.managed_runtime_model_source_dir(definition) {
-                return location_of_resolved(&source);
+        if let Some(definition) = managed::definition(&model.provider_id, &model.id) {
+            if let Ok(Some(root)) =
+                self.managed_model_root_in_store(definition, &self.tts_model_store_root())
+            {
+                return location_of_resolved(&root.binding().model_path);
             }
         }
 
         if model.provider_id == TTS_PROVIDER_LFM_AUDIO_GGUF_ID {
-            if let Some(ctx) =
-                crate::lfm_audio_gguf::LfmAudioGgufContext::from_managed_store(&self.app_handle)
-            {
-                return location_of_resolved(&ctx.root_dir);
-            }
-        }
-
-        if model.provider_id == TTS_PROVIDER_VIBEVOICE_ID {
-            if let Ok(dir) = crate::storage_paths::vibevoice_dir(&self.app_handle) {
-                if let Some((path, location)) =
-                    crate::external_model_storage::resolve_existing(&dir)
-                {
-                    if path.join("model.safetensors").exists() {
-                        return Some(location);
-                    }
-                } else if dir.join("model.safetensors").exists() {
-                    return location_of_resolved(&dir);
-                }
-            }
-        }
-
-        if let Ok(hf_root) = crate::storage_paths::tts_hf_models_dir(&self.app_handle) {
-            let sanitized = model.id.replace('/', "--");
-            let candidate = hf_root.join(&sanitized);
-            if let Some((_, location)) = crate::external_model_storage::resolve_existing(&candidate)
-            {
-                return Some(location);
-            }
+            return self
+                .lfm_target()
+                .and_then(|path| location_of_resolved(&path));
         }
 
         None
-    }
-
-    fn definition_for_voice(&self, voice: &VoiceInfo) -> Option<&'static PackDefinition> {
-        PACK_DEFINITIONS
-            .iter()
-            .find(|definition| definition.id == voice.id || definition.voice_id == voice.id)
-    }
-
-    async fn prepare_sherpa_context(
-        &self,
-        locale: Option<&str>,
-        voice: Option<&VoiceInfo>,
-    ) -> Result<SherpaContext, String> {
-        let runtime_root = self.ensure_sherpa_runtime_installed(None).await?;
-
-        let definition = if let Some(voice) = voice {
-            self.definition_for_voice(voice)
-        } else {
-            PACK_DEFINITIONS.iter().find(|definition| {
-                self.installed_pack_root(definition.id).is_some()
-                    && locale_matches(Some(definition.locale), locale)
-            })
-        }
-        .or_else(|| {
-            PACK_DEFINITIONS
-                .iter()
-                .find(|definition| self.installed_pack_root(definition.id).is_some())
-        })
-        .ok_or_else(|| {
-            "No Sherpa-ONNX TTS pack is installed yet. Download a pack in Speech Output settings first."
-                .to_string()
-        })?;
-
-        let pack_root = self
-            .installed_pack_root(definition.id)
-            .ok_or_else(|| format!("Installed pack '{}' is missing on disk", definition.id))?;
-        let manifest = self.default_pack_manifest(definition);
-
-        Ok(SherpaContext {
-            runtime_root,
-            pack_root,
-            manifest,
-        })
-    }
-
-    async fn ensure_sherpa_runtime_installed(
-        &self,
-        cancel_flag: Option<Arc<AtomicBool>>,
-    ) -> Result<PathBuf, String> {
-        let definition = sherpa_runtime_definition().ok_or_else(|| {
-            "Sherpa-ONNX runtime is not supported on this platform yet.".to_string()
-        })?;
-
-        let install_dir = self.runtime_install_dir(definition.platform_id);
-        if let Some(root) = resolve_extracted_root(&install_dir) {
-            if sherpa_runtime_binary_path(&root).exists() {
-                return Ok(root);
-            }
-        }
-
-        self.download_and_extract_archive(
-            &[
-                self.asset_download_url(definition.archive_name),
-                definition.source_url.to_string(),
-            ],
-            None,
-            &install_dir,
-            &format!("sherpa-runtime:{}", definition.platform_id),
-            install::Validation::SherpaRuntime,
-            cancel_flag,
-        )
-        .await?;
-
-        let root = resolve_extracted_root(&install_dir).ok_or_else(|| {
-            "Sherpa-ONNX runtime extraction did not produce any files.".to_string()
-        })?;
-
-        Ok(root)
-    }
-
-    async fn ensure_qwen3_runtime_installed(
-        &self,
-        cancel_flag: Option<Arc<AtomicBool>>,
-    ) -> Result<PathBuf, String> {
-        let (platform_id, archive_name, source_url) =
-            qwen3_runtime_definition().ok_or_else(|| {
-                "Qwen3 TTS runtime is not supported on this platform yet.".to_string()
-            })?;
-
-        let install_dir = self.qwen3_runtime_install_dir(platform_id);
-        if let Some(root) = resolve_extracted_root(&install_dir) {
-            if qwen3_runtime_binary_path(&root).exists() {
-                return Ok(root);
-            }
-        }
-
-        self.download_and_extract_archive(
-            &[
-                self.asset_download_url(archive_name),
-                source_url.to_string(),
-            ],
-            None,
-            &install_dir,
-            &format!("qwen3-runtime:{platform_id}"),
-            install::Validation::QwenRuntime,
-            cancel_flag,
-        )
-        .await?;
-
-        let root = resolve_extracted_root(&install_dir).ok_or_else(|| {
-            "Qwen3 Native runtime extraction did not produce any files.".to_string()
-        })?;
-
-        Ok(root)
-    }
-
-    fn installed_qwen3_voices(&self) -> Vec<VoiceInfo> {
-        QWEN3_PACK_DEFINITIONS
-            .iter()
-            .filter(|definition| self.resolved_qwen3_pack_root(definition).is_some())
-            .map(|def| VoiceInfo {
-                id: def.id.to_string(),
-                label: def.label.to_string(),
-                locale: Some(def.locale.to_string()),
-                engine: TtsEngineKind::Qwen3Native,
-                installed: true,
-                available: true,
-            })
-            .collect()
-    }
-
-    async fn prepare_qwen3_context(
-        &self,
-        settings: &AppSettings,
-        locale: Option<&str>,
-        voice: Option<&VoiceInfo>,
-    ) -> Result<Qwen3Context, String> {
-        let runtime_root = self.ensure_qwen3_runtime_installed(None).await?;
-
-        let voice = voice
-            .cloned()
-            .or_else(|| self.installed_qwen3_voices().first().cloned())
-            .ok_or_else(|| {
-                "No Qwen3 Native models installed. Download one from settings.".to_string()
-            })?;
-
-        let model_root = self
-            .resolved_qwen3_pack_root(
-                QWEN3_PACK_DEFINITIONS
-                    .iter()
-                    .find(|definition| definition.id == voice.id)
-                    .ok_or_else(|| {
-                        format!("Unknown Qwen3 model '{}' is not supported", voice.id)
-                    })?,
-            )
-            .ok_or_else(|| format!("Installed Qwen3 model '{}' is missing on disk", voice.id))?;
-
-        let features = QWEN3_PACK_DEFINITIONS
-            .iter()
-            .find(|definition| definition.id == voice.id)
-            .map(|definition| self.qwen3_pack_features(definition))
-            .ok_or_else(|| format!("Unknown Qwen3 model '{}' is not supported", voice.id))?;
-        let clone_profile = self.resolve_qwen3_clone_profile(settings, &voice.id)?;
-
-        Ok(Qwen3Context {
-            runtime_root,
-            model_root,
-            clone_profile,
-            language: qwen3_language_for_locale(locale),
-            supports_instruction_prompt: features.supports_instruction_prompt,
-        })
-    }
-
-    fn prepare_vibevoice_context(&self) -> Result<crate::vibevoice::VibeVoiceContext, String> {
-        let sidecar = self
-            .app_handle
-            .try_state::<Arc<crate::sidecar::SidecarManager>>()
-            .ok_or_else(|| "Sidecar manager is not initialized.".to_string())?;
-        let runtime_root = sidecar.resolve_runtime_path().ok_or_else(|| {
-            "VibeVoice requires the speech-runtime checkout (with vibevoice_bridge.py) — install it or set speech_runtime_path in settings.".to_string()
-        })?;
-        let python_path = crate::sidecar::SidecarManager::runtime_python_path(&runtime_root)
-            .ok_or_else(|| {
-                format!(
-                    "VibeVoice requires a Python venv inside the speech runtime at {}.",
-                    runtime_root.display()
-                )
-            })?;
-        crate::vibevoice::VibeVoiceContext::from_managed_store(
-            &self.app_handle,
-            python_path,
-            &runtime_root,
-        )
-        .ok_or_else(|| {
-            "VibeVoice is not ready: need models/tts/store/vibevoice/{config.json,model.safetensors,preprocessor_config.json}, speech-runtime/vibevoice_bridge.py, vendor voice .pt presets, and `pip install -e speech-runtime/vendor/VibeVoice[streamingtts]`."
-                .to_string()
-        })
     }
 
     async fn prepare_mlx_audio_context(
@@ -3611,18 +3094,17 @@ impl TtsManager {
     ) -> Result<MlxAudioContext, String> {
         let provider_id = self.selected_provider_id(settings);
         let definition = settings
-            .explicit_active_tts_preset()
+            .active_tts_preset()
             .and_then(|preset| mlx_audio_tts_model_definition(&preset.model_id))
             .or_else(|| {
                 settings
-                    .selected_tts_model_id
-                    .as_deref()
+                    .tts_model_id()
                     .and_then(mlx_audio_tts_model_definition)
             })
             .or_else(|| first_mlx_audio_model_for_provider(&provider_id))
             .ok_or_else(|| format!("No MLX model is configured for provider '{provider_id}'."))?;
         ensure_mlx_audio_definition_available(definition)?;
-        let model_root = self.ensure_mlx_audio_model_root(definition)?;
+        let model_files = self.acquire_mlx_model(definition)?;
         let clone_profile = self.resolve_mlx_audio_clone_profile(settings, definition)?;
 
         let sidecar = self
@@ -3635,9 +3117,8 @@ impl TtsManager {
             .join("MLX")
             .to_string_lossy()
             .into_owned();
-        let source = model_root.to_string_lossy().into_owned();
         let model = tokio::task::spawn_blocking(move || {
-            sidecar.prepare_mlx_tts_model(source, dependencies, cancelled)
+            sidecar.prepare_mlx_tts_model(definition.model_id, model_files, dependencies, cancelled)
         })
         .await
         .map_err(|error| format!("Failed to prepare MLX speech: {error}"))??;
@@ -3660,8 +3141,7 @@ impl TtsManager {
         model_id: &str,
     ) -> Result<Option<Qwen3CloneProfile>, String> {
         let Some(profile_id) = settings
-            .selected_tts_profile_id
-            .as_deref()
+            .tts_profile_id()
             .filter(|profile_id| !profile_id.trim().is_empty())
         else {
             return Ok(None);
@@ -3689,8 +3169,7 @@ impl TtsManager {
         definition: &MlxAudioTtsModelDefinition,
     ) -> Result<Option<MlxAudioCloneProfile>, String> {
         let Some(profile_id) = settings
-            .selected_tts_profile_id
-            .as_deref()
+            .tts_profile_id()
             .filter(|profile_id| !profile_id.trim().is_empty())
         else {
             return Ok(None);
@@ -3798,7 +3277,8 @@ impl TtsManager {
             TtsEngineKind::MlxNative => self.mlx_audio_voice_inventory(settings),
             TtsEngineKind::Qwen3Native => self.installed_qwen3_voices(),
             TtsEngineKind::Sidecar => Vec::new(),
-            TtsEngineKind::LfmAudioGguf | TtsEngineKind::VibeVoice => Vec::new(),
+            TtsEngineKind::LfmAudioGguf => self.lfm_voices(),
+            TtsEngineKind::VibeVoice => Vec::new(),
         };
 
         if voices.is_empty() {
@@ -3812,8 +3292,7 @@ impl TtsManager {
         }
 
         if let Some(voice_id) = settings
-            .selected_tts_voice_id
-            .as_deref()
+            .tts_voice_id()
             .filter(|voice_id| !voice_id.trim().is_empty())
         {
             if let Some(voice) = voices.iter().find(|voice| voice.id == voice_id) {
@@ -3822,21 +3301,10 @@ impl TtsManager {
         }
 
         if let Some(model_id) = settings
-            .selected_tts_model_id
-            .as_deref()
+            .tts_model_id()
             .filter(|model_id| !model_id.trim().is_empty())
         {
             if let Some(voice) = voices.iter().find(|voice| voice.id == model_id) {
-                return Ok(Some(voice.clone()));
-            }
-        }
-
-        if let Some(voice_id) = settings
-            .tts_default_voice_id
-            .as_deref()
-            .filter(|voice_id| !voice_id.trim().is_empty())
-        {
-            if let Some(voice) = voices.iter().find(|voice| voice.id == voice_id) {
                 return Ok(Some(voice.clone()));
             }
         }

@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runtime.config import RuntimeConfig
-from runtime.engine_worker import EngineWorker
-from runtime.worker_host import WorkerHost, WorkerProcess
+from vox_jot_speech.config import RuntimeConfig
+from vox_jot_speech.engine_worker import EngineWorker
+from vox_jot_speech.worker_host import WorkerHost, WorkerProcess
 
 
 class WorkerReliabilityTest(unittest.TestCase):
@@ -18,12 +18,18 @@ class WorkerReliabilityTest(unittest.TestCase):
             "VIRTUAL_ENV": "/developer/venv", "UV_ACTIVE": "1", "PYTHONHOME": "/developer/python",
             "PYTHONPATH": "/developer/modules", "PYTHONUSERBASE": "/developer/user",
             "__PYVENV_LAUNCHER__": "/developer/launcher", "SPEECH_MODEL_STORE": "/app/models",
+            "PIP_TARGET": "/developer/packages", "PIP_PREFIX": "/developer/prefix",
+            "PIP_CONFIG_FILE": "/developer/pip.conf", "PIP_USER": "1",
         }):
             env = self.make_host(Path(temporary))._child_env()
         for key in ("VIRTUAL_ENV", "UV_ACTIVE", "PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "__PYVENV_LAUNCHER__"):
             self.assertNotIn(key, env)
         self.assertEqual(env["PYTHONNOUSERSITE"], "1")
         self.assertEqual(env["SPEECH_MODEL_STORE"], "/app/models")
+        self.assertNotIn("PIP_TARGET", env)
+        self.assertNotIn("PIP_PREFIX", env)
+        self.assertNotIn("PIP_USER", env)
+        self.assertEqual(env["PIP_CONFIG_FILE"], os.devnull)
 
     def test_stop_reaps_every_owned_worker_and_closes_pipes(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
@@ -108,7 +114,7 @@ print(json.dumps({"ok": True}), flush=True)
 
             with (
                 mock.patch(
-                    "runtime.engine_worker.tempfile.gettempdir",
+                    "vox_jot_speech.engine_worker.tempfile.gettempdir",
                     return_value=temporary_dir,
                 ),
                 self.assertRaisesRegex(RuntimeError, "synthesis failed"),
@@ -130,7 +136,7 @@ print(json.dumps({"ok": True}), flush=True)
 
             with (
                 mock.patch(
-                    "runtime.engine_worker.tempfile.gettempdir",
+                    "vox_jot_speech.engine_worker.tempfile.gettempdir",
                     return_value=temporary_dir,
                 ),
                 self.assertRaisesRegex(RuntimeError, "conversion failed"),

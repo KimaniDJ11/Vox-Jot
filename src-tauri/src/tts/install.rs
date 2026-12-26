@@ -3,8 +3,8 @@
 use super::{
     catalog::{ManagedRuntimeModelDefinition, PackDefinition},
     runtime::{
-        managed_speech_runtime_definition, qwen3_runtime_binary_path, resolve_extracted_root,
-        sherpa_runtime_binary_path,
+        managed_speech_runtime_definition, qwen3_runtime_binary_path,
+        qwen3_voice_clone_binary_path, resolve_extracted_root, sherpa_runtime_binary_path,
     },
 };
 use crate::artifact_install::VerifiedSource;
@@ -19,7 +19,25 @@ pub(super) enum Validation {
     QwenPack,
     ManagedModel(ManagedRuntimeModelDefinition),
     MlxModel,
+    LfmPrepared,
     RequiredFiles(Vec<String>),
+}
+
+pub(super) enum CommitGuard {
+    Unrestricted,
+    Managed(super::managed::access::ModelMutation),
+    Binary(super::assets::Mutation),
+    Mlx(crate::mlx_tts_runtime::ModelMutation),
+}
+impl crate::artifact_install::ActivationGuard for CommitGuard {
+    fn committed(&mut self) {
+        match self {
+            Self::Unrestricted => {}
+            Self::Managed(guard) => guard.committed(),
+            Self::Binary(guard) => guard.committed(),
+            Self::Mlx(guard) => guard.committed(),
+        }
+    }
 }
 
 impl Validation {
@@ -31,8 +49,11 @@ impl Validation {
                 "Speech runtime is missing its required interpreter, protocol or model support."
                     .into(),
             ),
-            Self::SherpaRuntime => require_file(&sherpa_runtime_binary_path(&root))?,
-            Self::QwenRuntime => require_file(&qwen3_runtime_binary_path(&root))?,
+            Self::SherpaRuntime => require_executable(&sherpa_runtime_binary_path(&root))?,
+            Self::QwenRuntime => {
+                require_executable(&qwen3_runtime_binary_path(&root))?;
+                require_executable(&qwen3_voice_clone_binary_path(&root))?;
+            }
             Self::SherpaPack(def) => {
                 require_file(&root.join(def.model_file))?;
                 require_file(&root.join(def.tokens_file))?;
@@ -52,21 +73,23 @@ impl Validation {
                 require_json(&root.join("config.json"))?;
                 require_json(&root.join("speech_tokenizer/config.json"))?;
                 require_weights(&root)?;
+                require_weights(&root.join("speech_tokenizer"))?;
             }
             Self::ManagedModel(def) => {
-                let required = super::TtsManager::managed_runtime_model_required_files(def);
-                if !required.is_empty() {
-                    for path in required {
-                        require_file(&root.join(path))?;
-                    }
-                } else {
-                    validate_managed(def.model_id, &root)?;
+                if def.prepared_payload(stage).is_none() {
+                    return Err(format!(
+                        "The {} installation is missing required inference files.",
+                        def.model_id
+                    ));
                 }
             }
             Self::MlxModel => {
                 require_json(&root.join("config.json"))?;
-                require_weights(&root)?;
+                if !super::TtsManager::mlx_audio_model_root_has_weights(&root) {
+                    return Err("The MLX model is missing its safetensor/NumPy weights.".into());
+                }
             }
+            Self::LfmPrepared => super::lfm::validate_prepared(&root)?,
             Self::RequiredFiles(paths) => {
                 for path in paths {
                     require_file(&stage.join(path))?;
@@ -84,6 +107,23 @@ fn require_file(path: &Path) -> Result<(), String> {
             "Required installation file is missing or empty: {}",
             path.file_name().unwrap_or_default().to_string_lossy()
         ));
+    }
+    Ok(())
+}
+fn require_executable(path: &Path) -> Result<(), String> {
+    require_file(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if fs::metadata(path)
+            .map_err(|e| e.to_string())?
+            .permissions()
+            .mode()
+            & 0o111
+            == 0
+        {
+            return Err("A required native speech executable is not executable. Retry preparation from Model Hub.".into());
+        }
     }
     Ok(())
 }
@@ -115,94 +155,6 @@ fn require_weights(root: &Path) -> Result<(), String> {
     }
     Err("The model does not contain its required weights.".into())
 }
-fn validate_managed(id: &str, root: &Path) -> Result<(), String> {
-    // Match the layouts consumed by the owned engine; these are preparation
-    // requirements, not a second provider/model selector or runtime loader.
-    if id == "openvoice" {
-        for prefix in ["", "OpenVoice", "openvoice"] {
-            for layout in ["checkpoints_v2", "checkpoints"] {
-                let candidate = root.join(prefix).join(layout);
-                if require_file(&candidate.join("converter/config.json")).is_ok()
-                    && require_file(&candidate.join("converter/checkpoint.pth")).is_ok()
-                    && candidate
-                        .join("base_speakers/ses")
-                        .read_dir()
-                        .is_ok_and(|mut files| files.next().is_some())
-                {
-                    return Ok(());
-                }
-            }
-        }
-    } else {
-        let (layouts, files): (&[&str], &[&str]) = match id {
-            "kokoro-82m-v1.0" => (
-                &["checkpoints"],
-                &["config.json", "kokoro-v1_0.pth", "voices/af_heart.pt"],
-            ),
-            "xtts-v2" => (
-                &["checkpoints/xtts-v2", "xtts-v2", ""],
-                &["config.json", "model.pth", "vocab.json"],
-            ),
-            "chatterbox" => (
-                &[
-                    "checkpoints/turbo",
-                    "checkpoints/base",
-                    "checkpoints/multilingual",
-                    "chatterbox-turbo",
-                    "chatterbox-multilingual",
-                    "chatterbox",
-                    "",
-                ],
-                &["t3_cfg.safetensors", "s3gen.safetensors", "conds.pt"],
-            ),
-            "chatterbox-turbo" => (
-                &[
-                    "checkpoints/turbo",
-                    "checkpoints/base",
-                    "checkpoints/multilingual",
-                    "chatterbox-turbo",
-                    "chatterbox-multilingual",
-                    "chatterbox",
-                    "",
-                ],
-                &[
-                    "t3_turbo_v1.safetensors",
-                    "s3gen_meanflow.safetensors",
-                    "conds.pt",
-                ],
-            ),
-            "chatterbox-multilingual" => (
-                &[
-                    "checkpoints/turbo",
-                    "checkpoints/base",
-                    "checkpoints/multilingual",
-                    "chatterbox-turbo",
-                    "chatterbox-multilingual",
-                    "chatterbox",
-                    "",
-                ],
-                &[
-                    "t3_mtl23ls_v2.safetensors",
-                    "s3gen.safetensors",
-                    "conds.pt",
-                    "grapheme_mtl_merged_expanded_v1.json",
-                ],
-            ),
-            _ => return Err("This model has no authoritative installation requirements.".into()),
-        };
-        if layouts.iter().any(|prefix| {
-            files
-                .iter()
-                .all(|p| require_file(&root.join(prefix).join(p)).is_ok())
-        }) {
-            return Ok(());
-        }
-    }
-    Err(format!(
-        "The {id} installation is missing required inference files."
-    ))
-}
-
 /// The already published bundle index is the sole source of runtime digests.
 /// Consuming it does not change any hosted payload or duplicate its checksum.
 pub(super) fn speech_bundle_source(url: String) -> Result<VerifiedSource, String> {

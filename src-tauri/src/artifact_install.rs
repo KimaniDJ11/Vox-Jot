@@ -144,11 +144,65 @@ pub(crate) struct DirectoryInstall {
     stage: PathBuf,
     previous: PathBuf,
     journal: PathBuf,
-    _lock: File,
+    _lock: DestinationReservation,
     artifact_id: String,
     generation: String,
     cancel: Option<Arc<AtomicBool>>,
     runtime_links: bool,
+}
+
+/// Reserve an existing artifact without recovering or staging a replacement.
+/// Cold preparation of a derived runtime must exclude a whole-model installer
+/// too; taking its child-directory lock alone would allow parent replacement.
+pub(crate) fn reserve_existing_destination(
+    target: &Path,
+) -> Result<DestinationReservation, String> {
+    require_mounted_volume(target)?;
+    let parent = target
+        .parent()
+        .ok_or("Artifact destination needs a parent.")?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let name = target.file_name().ok_or("Invalid artifact destination.")?;
+    destination_lock(&parent, name)
+}
+fn destination_key(name: &std::ffi::OsStr) -> String {
+    hex::encode(Sha256::digest(
+        name.to_string_lossy().to_lowercase().as_bytes(),
+    ))
+}
+/// Exclusive mutation reservations end with their native owner. An unrelated
+/// fork/descriptor copy must not prolong a completed installer operation.
+/// Process-inherited model-reader leases use their separate lifetime contract.
+pub(crate) struct DestinationReservation {
+    file: File,
+}
+impl Drop for DestinationReservation {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+fn destination_lock(
+    parent: &Path,
+    name: &std::ffi::OsStr,
+) -> Result<DestinationReservation, String> {
+    let key = destination_key(name);
+    let lock_path = parent.join(format!(".vox-jot-{key}.lock"));
+    reject_link(&lock_path)?;
+    let mut options = OpenOptions::new();
+    options.create(true).read(true).write(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let lock = options
+        .open(lock_path)
+        .map_err(|e| format!("Cannot open installation lock: {e}"))?;
+    lock.try_lock().map_err(|_| {
+        "This installation is already being prepared by another operation.".to_string()
+    })?;
+    Ok(DestinationReservation { file: lock })
 }
 
 impl DirectoryInstall {
@@ -188,25 +242,9 @@ impl DirectoryInstall {
         let name = target
             .file_name()
             .ok_or("Invalid installation directory.")?;
-        let key = hex::encode(Sha256::digest(
-            name.to_string_lossy().to_lowercase().as_bytes(),
-        ));
+        let key = destination_key(name);
         let side = |suffix: &str| parent.join(format!(".vox-jot-{key}.{suffix}"));
-        let lock_path = side("lock");
-        reject_link(&lock_path)?;
-        let mut options = OpenOptions::new();
-        options.create(true).read(true).write(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let lock = options
-            .open(lock_path)
-            .map_err(|e| format!("Cannot open installation lock: {e}"))?;
-        lock.try_lock().map_err(|_| {
-            "This installation is already being prepared by another operation.".to_string()
-        })?;
+        let lock = destination_lock(&parent, name)?;
         let mut install = Self {
             target: parent.join(name),
             stage: side("staging"),

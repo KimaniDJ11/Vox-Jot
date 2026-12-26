@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF أو DOCX أو EPUB أو TXT أو Markdown",
       "viewerEmptyTitle": "لا يوجد مستند مفتوح",
       "viewerEmptyHint": "اختر مستندا من مكتبتك",
-      "exportAudio": "تصدير WAV",
+      "exportAudio": "تصدير {{format}}",
       "exportingAudio": "جار التصدير",
       "libraryCardBadge": "{{kind}}، الحجم {{size}}",
       "sort": {

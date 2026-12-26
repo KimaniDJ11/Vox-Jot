@@ -1,28 +1,41 @@
-import type { AudioPlaybackLease } from "@/lib/audioPlayback";
+import {
+  playbackCancelled,
+  type AudioPlaybackLease,
+} from "@/lib/audioPlayback";
 import { useCallback, useEffect, useMemo } from "react";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { ReaderAudioCache } from "./ReaderAudioCache";
 import { synthesizeReaderUnit } from "./readerCommands";
 import type { ReadingUnit } from "./readerReadingUnits";
+import type { ReaderRequestScope } from "./ReaderDocumentSession";
+import type { ReaderDocumentHandle } from "./readerCommands";
 
 export function useReaderUnitAudio({
-  documentId,
+  document,
+  sessionKey,
+  scope,
   playbackRate,
   language,
   onRendered,
 }: {
-  documentId: string | null;
+  document: ReaderDocumentHandle | null;
+  sessionKey: number;
+  scope: ReaderRequestScope | null;
   playbackRate: number;
   language: string | null;
   onRendered: () => Promise<unknown>;
 }) {
-  const cache = useMemo(() => new ReaderAudioCache(), [documentId]);
+  const cache = useMemo(() => new ReaderAudioCache(), [sessionKey]);
   useEffect(() => () => cache.clear(), [cache]);
 
   const loadUnit = useCallback(
     (unit: ReadingUnit, lease: AudioPlaybackLease, audible = true) => {
-      lease.assertActive();
-      if (!documentId) return Promise.reject(new Error("No document is open."));
+      const assertCurrent = () => {
+        lease.assertActive();
+        if (!scope?.isCurrent()) throw playbackCancelled();
+      };
+      assertCurrent();
+      if (!document) return Promise.reject(new Error("No document is open."));
       const key = JSON.stringify([
         unit.id,
         unit.text,
@@ -34,7 +47,7 @@ export function useReaderUnitAudio({
       if (cached)
         return audible
           ? lease.admit().then(() => {
-              lease.assertActive();
+              assertCurrent();
               return cached;
             })
           : Promise.resolve(cached);
@@ -42,9 +55,9 @@ export function useReaderUnitAudio({
         key,
         async () => {
           const intent = await lease.intentReady;
-          lease.assertActive();
+          assertCurrent();
           const { render, session } = await synthesizeReaderUnit(
-            documentId,
+            document,
             intent,
             { id: unit.id, text: unit.text, preset_id: unit.presetId },
             playbackRate,
@@ -52,9 +65,9 @@ export function useReaderUnitAudio({
           );
           lease.accept(session);
           await lease.ready;
-          lease.assertActive();
+          assertCurrent();
           const bytes = await readFile(render.path);
-          lease.assertActive();
+          assertCurrent();
           const value = {
             src: URL.createObjectURL(
               new Blob([new Uint8Array(bytes)], { type: "audio/wav" }),
@@ -72,7 +85,7 @@ export function useReaderUnitAudio({
         lease.signal,
       );
     },
-    [cache, documentId, playbackRate, language, onRendered],
+    [cache, document, playbackRate, language, onRendered, scope],
   );
 
   const prefetchUnit = useCallback(

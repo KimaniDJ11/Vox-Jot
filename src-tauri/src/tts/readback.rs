@@ -1,6 +1,5 @@
 use crate::settings::{
-    AppSettings, TtsAutoReadbackMode, TtsAutoReadbackScope, TtsEnginePreference,
-    TtsReadbackTextMode,
+    AppSettings, TtsAutoReadbackMode, TtsAutoReadbackScope, TtsReadbackTextMode,
 };
 use crate::translation::TranslationOrigin;
 
@@ -47,19 +46,7 @@ pub fn build_auto_speak_plan(
         TtsReadbackTextMode::FinalOutput => final_text.to_string(),
     };
 
-    let engine = if should_speak {
-        Some(
-            match settings.tts_engine_preference {
-                TtsEnginePreference::Auto => "auto",
-                TtsEnginePreference::System => "system",
-                TtsEnginePreference::SherpaOnnx => "sherpa_onnx",
-                TtsEnginePreference::Sidecar => "sidecar",
-            }
-            .to_string(),
-        )
-    } else {
-        None
-    };
+    let engine = should_speak.then(|| settings.tts_provider_id().to_owned());
 
     TtsAutoSpeakPlan {
         should_speak,
@@ -71,7 +58,7 @@ pub fn build_auto_speak_plan(
         },
         tts_requested: should_speak,
         tts_engine: engine,
-        tts_voice_id: settings.tts_default_voice_id.clone(),
+        tts_voice_id: settings.tts_voice_id().map(str::to_owned),
         tts_locale: locale,
         tts_status: if should_speak {
             Some("pending".to_string())

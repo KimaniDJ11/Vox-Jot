@@ -1,21 +1,44 @@
 import {
-  type ReaderDocument,
+  type ReaderOpenedDocument,
+  type ReaderOpenedVisit,
+  type ReaderWorkIntent,
   type WebPlaybackIntent,
   type ReaderAudioCacheUnit,
   type ReaderAudiobookChapter,
   commands,
 } from "@/bindings";
-import type { ReaderLibraryItem } from "@/lib/readerLibraryStorage";
+import type { ReaderLibraryItem } from "./readerLibrary";
 import type { ReaderRenderedPage } from "./ReaderPageView";
 import { unwrapCommandResult } from "@/lib/commandResult";
 import { readerItemFromStoredDocument } from "./readerLibrary";
 import { readerErrorMessage } from "../file-workspace/errors";
+import type { ReaderSessionBridge } from "./ReaderDocumentSession";
+
+export type ReaderDocumentHandle = ReaderOpenedDocument["handle"];
 
 export async function readReaderDocument(
   path: string,
-): Promise<ReaderDocument> {
-  return unwrapCommandResult(commands.readReaderDocument(path));
+  visit: string,
+): Promise<ReaderOpenedVisit> {
+  return unwrapCommandResult(commands.readReaderDocument(path, visit));
 }
+
+function observeControl(work: Promise<unknown>) {
+  void work.catch((error) =>
+    console.warn("Reader cancellation failed:", error),
+  );
+}
+
+export const readerSessionBridge: ReaderSessionBridge = {
+  reserveVisit: () => unwrapCommandResult(commands.reserveReaderVisit()),
+  closeVisit: (visit) => observeControl(commands.closeReaderVisit(visit)),
+  advanceAudio: (visit, revision) =>
+    observeControl(
+      unwrapCommandResult(commands.advanceReaderAudioContext(visit, revision)),
+    ),
+  cancelWork: (work) =>
+    observeControl(unwrapCommandResult(commands.cancelReaderWork(work))),
+};
 
 export async function listReaderDocuments(): Promise<ReaderLibraryItem[]> {
   const documents = await unwrapCommandResult(commands.listReaderDocuments());
@@ -27,7 +50,7 @@ export async function removeStoredReaderDocument(id: string): Promise<void> {
 }
 
 export function synthesizeReaderUnit(
-  documentId: string,
+  document: ReaderDocumentHandle,
   intent: WebPlaybackIntent,
   unit: ReaderAudioCacheUnit,
   playbackRate: number,
@@ -36,7 +59,7 @@ export function synthesizeReaderUnit(
   return unwrapCommandResult(
     commands.synthesizeReaderAudioUnit(
       intent,
-      documentId,
+      document,
       unit,
       playbackRate,
       language,
@@ -53,11 +76,12 @@ function pageCoordinate(value: number | null): number {
 
 /** Convert native geometry once, before it reaches the page renderer. */
 export async function renderReaderPage(
-  documentId: string,
+  work: ReaderWorkIntent,
+  document: ReaderDocumentHandle,
   pageIndex: number,
 ): Promise<ReaderRenderedPage> {
   const page = await unwrapCommandResult(
-    commands.renderReaderPage(documentId, pageIndex, 2),
+    commands.renderReaderPage(work, document, pageIndex, 2),
   );
   return {
     index: page.index,
@@ -78,7 +102,8 @@ export async function renderReaderPage(
 export type ReaderAudiobookFormat = "wav" | "mp3" | "m4b";
 
 export function exportReaderAudiobook(request: {
-  documentId: string;
+  work: ReaderWorkIntent;
+  document: ReaderDocumentHandle;
   chapters: ReaderAudiobookChapter[];
   outputPath: string;
   format: ReaderAudiobookFormat;
@@ -88,19 +113,7 @@ export function exportReaderAudiobook(request: {
   author: string | null;
   coverDataUrl: string | null;
 }) {
-  return unwrapCommandResult(
-    commands.exportReaderAudiobook(
-      request.documentId,
-      request.chapters,
-      request.outputPath,
-      request.format,
-      request.playbackRate,
-      request.language,
-      request.title,
-      request.author,
-      request.coverDataUrl,
-    ),
-  );
+  return unwrapCommandResult(commands.exportReaderAudiobook(request));
 }
 
 export async function speakReaderTextWithPreset(
@@ -123,4 +136,24 @@ export async function speakReaderTextWithPreset(
   if (result.status === "error") {
     throw new Error(readerErrorMessage(result.error, fallback));
   }
+}
+
+export async function speakReaderDocumentText(
+  work: ReaderWorkIntent,
+  document: ReaderDocumentHandle,
+  text: string,
+  presetId: string | null,
+  playbackRate: number,
+  locale: string | null,
+): Promise<void> {
+  await unwrapCommandResult(
+    commands.ttsSpeakReaderDocument(
+      work,
+      document,
+      text,
+      presetId,
+      playbackRate,
+      locale,
+    ),
+  );
 }

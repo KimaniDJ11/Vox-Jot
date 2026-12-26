@@ -35,6 +35,41 @@ This is the durable handoff for agents working on Vox Jot model downloads, bench
 - Recompute ranks after inserting full benchmark results. Do not leave notes that contradict the measured score, latency, WER, or pass count.
 - The May 20-21, 2026 TTS refresh used the installed macOS app local API endpoint `/v1/tts/synthesize`, which synthesizes inline draft presets through the same canonical provider/model path used by the Listen UI. Use `--use-app-api` with `VOX_JOT_API_TOKEN` in the environment for app-path benchmark updates, with the token copied from the app's Local API settings. Do not pass the token as a command-line argument because it can appear in `ps` output.
 
+### Reader runtime preparation (October 28, 2026)
+
+Reader uses native-owned extraction/alignment profile generations under
+`models/reader-runtime/{extract,align}/generations/<uuid>/`. Its normal open,
+page and audio-preparation paths install the existing verified Python core and
+pinned packages without Homebrew, a developer interpreter or a mutable shared
+venv. Failed/cancelled candidates preserve current files; exact imports/versions
+and the hashed package report gate activation. Do not patch installed packages.
+The alignment recipe supplies Requests explicitly because the pinned aligner
+imports it without ensuring it. Reader profiles use patched setuptools 84.1.0;
+the upstream core bundle itself remains a separate publication/security gate.
+Environment readiness alone does not establish alignment model readiness or
+installed-app acceptance. No benchmark rank changes follow from package or
+five-format extraction checks. Changed app-support runtime generations need their
+applicable model-drive backup; an absent expected volume is an explicit blocker.
+
+### Reader offline alignment model (October 29, 2026)
+
+The Align generation prepares the existing multilingual Whisper base model from
+[the publisher repository](https://huggingface.co/Systran/faster-whisper-base),
+pinned to `ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66`. One bundled
+`reader-alignment-model.json` supplies native preparation and frontend byte size:
+147,884,932 bytes across five original publisher files. The native verified
+transaction retains resumable source staging; the runtime receives its own
+validated model copy. Do not substitute a raw alias, developer cache or environment
+model selection at helper execution. The helper loads local files offline.
+Actual spoken-audio alignment is required; a zero process exit or environment
+import alone is not a precise-timing success. Failed/partial alignment returns an
+explicit retryable fallback while audio remains usable. This diagnostic does not
+change any rank or full-suite benchmark metric. The unchanged OpenAI Whisper MIT
+attribution remains in the existing notices; publisher README is retained.
+The helper loads once per explicit batch and is skipped for all-cached timings;
+ordinary per-unit playback does not load this model. Native/installed/device,
+shared physical-resource and model-drive acceptance remain separate.
+
 ## Known Results To Preserve
 
 - LongCat TTS: 1B 4-bit remains the best balance. 3.5B 4-bit improved WER but is slower. 1B bf16 tested slower than 1B 4-bit and should not become the default.
@@ -214,3 +249,81 @@ Model catalog changes are not on the recording hot path. Selecting, loading, or 
 - `python3 scripts/refresh-tts-control-sources.py` refreshes generated primary-source signature evidence at the exact MLX Git revision in the adapter requirements, plus owned graph source hashes. It downloads only Python source for test evidence, never models, runtimes or app installs. Native fixture and Python tests must remain aligned after dependency/adapter changes. Signature evidence must not be presented as real provider synthesis or ranked benchmark results.
 - Pinned-source checks removed declarations for arguments that the adapter discarded: unsupported MLX sampling fields and instruction prompts on Higgs Audio v2, MOSS, Irodori and VibeVoice. Those models' working synthesis/cloning paths, IDs, artifacts, languages, licenses and built-in/system options are retained. Chatterbox Turbo's native Temperature minimum is corrected to its existing provider contract, 0.1. No benchmark row/rank is changed.
 - Cross-domain installation/readiness, selected-versus-active identity, physical budgets, actual catalog voice/preset/decodable provider acceptance and installed-platform validation remain open Stage 4/6 gates. This control-contract replacement does not turn an installed file or accepted argument into a ready model. No hosted model/runtime payload, checksum/index or external mirror copy changed in this slice.
+
+### Canonical TTS installation identity (October 22, Run 44)
+
+- Native `tts/catalog.rs` definitions own the installable provider/model pairs. The same recipe enum dispatches installation and removal. Generate `src/lib/ttsInstallations.generated.json` with `bun run bindings:generate`; its native freshness test is required. The generated identity map is consumed by the frontend, not just tests. The 67 recipes are installation declarations, not 67 fresh real-model readiness or benchmark results.
+- Preserve provider identity even when model names match. Managed Chatterbox and MLX Chatterbox both use `chatterbox`; never choose a recipe, delete files, prune presets or correlate progress by that bare model ID. IPC uses `installTtsModel(providerId, modelId)` and `removeTtsModel(providerId, modelId)`. Source URLs are provenance/license links and never choose an installer.
+- The authenticated `/v1/models/tts/download` body now requires `provider_id` and `model_id`; `repo_id` and unknown fields are rejected. Its response includes the native `artifact_id`. Cancellation uses domain `tts` and that exact identity, also emitted in the generated `ArtifactProgress` contract. UI, selection and public API use the same registered installation owner. A dropped waiter requests cancellation; actual preparation workers retain admission through drain. Nested transfer completion and recoverable mirror failures are not terminal installation outcomes. Only the owner seals and publishes complete/cancelled/failed; accepted cancellation suppresses selection even if a complete payload was already activated.
+- The remote collection/cache/augmenter, repository-name capability guesses, generic HF writer and its obsolete RPC/event/storage routing are removed. Working native/system choices and explicitly configured speech APIs remain. A collection entry or repository label cannot grant an adapter, supported controls or readiness. Old unrelated cached files are not automatically deleted.
+- Catalog metadata, platform/runtime requirements, tensor-graph readiness, canonical reader leases and actual catalog -> voices -> preset -> decodable provider acceptance still need their remaining Stage 4/6 work. Managed Speech's Python metadata and the native definitions still need consolidation. No hosted model/runtime payload, digest, checksum index, full-suite benchmark/rank or external mirror copy changed in this source slice.
+
+### Model storage initialization and explicit store paths (October 22, Run 45)
+
+- App startup creates the declared model directories only. It must not enumerate arbitrary legacy assets, copy developer model/cache folders, move old root files into STT, or adopt partial files without the canonical installer's staging, validation and receipt. `TtsManager::new` is an in-memory constructor. The legacy TTS migration module, recursive copy helper and storage initializer's STT/Qwen/LFM/VibeVoice/Tool/creative-audio migration writers are deleted. Existing files and retired caches are left in place; no cleanup or automatic replay is implied.
+- Native managed Speech/MLX discovery and installation and construction of the owned Speech command use `settings::resolve_tts_model_store_dir`. Blank/absent selects the app-support default lazily; every nonblank explicitly configured path, including a prior developer-folder location, is honored consistently. Do not silently replace a chosen path or add a second path rule to the runtime command. A missing chosen folder remains the chosen destination for the normal app-managed install/error flow.
+- Actual temporary-filesystem checks cover repeated initialization, preservation of existing managed/developer/unknown files, a blocking file, honest retryable errors and explicit conflict recovery. Native store resolution is in memory under concurrent directory I/O. These are source/native filesystem diagnostics, not installed app startup, provider graph loading or complete dictation latency evidence.
+- This removes the mapped startup writers and duplicate path policy. It does not complete the native/Python managed manifest, graph readiness, already-running process store-generation reconciliation, external/unmanaged removal, or catalog -> voices -> preset -> decodable synthesis acceptance. Continue those boundaries through their production owners; do not revive automatic developer-folder migration to make a test pass. No hosted model/runtime artifact, checksum/index, external mirror or full-suite Testing rank changed.
+
+### October 23, 2026: managed Speech manifest and bundled adapter boundary
+
+The seven managed Speech models now use native `MANAGED_RUNTIME_MODEL_DEFINITIONS` for identity, metadata, languages, controls and explicit inference layouts. `bun run bindings:generate` writes `src-tauri/resources/python/vox_jot_speech/models.generated.json`, the executing adapter's production input. Discovery, staged validation and worker checkpoint selection consume the same layout contract. A nonempty folder, dependency import, selection or voice listing cannot establish executable readiness; the matching owned worker must acknowledge an actual load/warm or synthesis operation. Native metadata is retained when merging observations, which must match both the canonical provider/model pair and resolved payload path.
+
+The separately versioned adapter (`2026.10.23.1`) is bundled with the app and runs as `vox_jot_speech.app` using the verified app-managed Python core. Its worker is `vox_jot_speech.engine_worker`. The old source `speech-runtime/runtime/` package is removed. Existing published core `2026.10.12.1` bytes, checksums, index and protocol remain immutable; their archived model code is not the module the app executes. The builder reuses the exact publisher-pinned core instead of rebuilding that revision with changed app metadata. New unpublished core versions must omit the managed adapter. Core dependency updates still require a new core revision, artifact validation and synchronized hosted/mirror publication.
+
+Model Hub/Listen read cached authenticated worker observations and request deduplicated background refreshes, including when STT uses MLX. A native invalidation event refreshes the visible catalog after observations change. Catalog reads do not start an unused Speech service, wait for its preparation lock, import provider dependencies or await its HTTP response. The app's native settings remain the catalog selection authority. Warm preparation and worker checkpoint lookup reuse derived paths; explicit inventory and installation invalidate/refresh them. These caches are not installation receipts or payload generation leases.
+
+Native managed-model selection explicitly prepares the matching worker before settings commit; a failed load leaves the previous selection intact. The retired Python selection file/module and `/listen/selection` endpoint, native synchronization command helper and unused request operation are removed together. Speech requests carry explicit model/profile identities and cannot inherit a stale runtime profile. Existing runtime selection files are left on disk without being read or rewritten.
+
+The source/native-host checks for this boundary are recorded in `output/staged-rewrite/2026-10-23-stage4-managed-manifest/` and the staged rewrite ledger. Structural checkpoint fixtures, controlled worker acknowledgments, relocated interpreter/adapter startup and mocked browser scenarios have distinct evidence limits. They do not establish real tensor synthesis, installed-app voice/preset acceptance, fresh-host provider setup, Windows/Linux execution or whole-dictation latency. No ranked result, model/core artifact or hosted/mirror copy changed in this source slice. Those outstanding acceptance and generation-lease gates remain required.
+
+- October 23, 2026 LFM native ownership slice: the canonical
+  `lfm_audio_gguf/lfm2-5-audio-1-5b-q4-0` model uses the configured Speech store
+  and connected external routing consistently for selection, generation leases,
+  installation, catalog/storage and removal. Its four GGUF headers and the
+  complete prepared native runner are required. ZIP presence alone means
+  installed, not ready; “Active” reflects a running CLI, not a selected setting.
+  Model Hub's normal Select action prepares an existing local archive in a
+  cancellable background job. Fresh downloads verify their pinned manifest and
+  prepare the runner in private staging before full generation activation.
+  Failed activation retries retain verified downloads and discard only the
+  recipe's declared derived runner output. Installed archives derive through a
+  local snapshot receipt and `vox-jot-lfm-runner.json`; this records local input
+  consistency and dependency files, and does not invent publisher provenance.
+  Synthesis holds the actual model/executable destination lease and performs no
+  runner extraction or permission changes. Native CLI completion drains bounded
+  pipes concurrently and stops its owned process tree before releasing files;
+  Sherpa and Qwen share that process owner. The four existing native voices are
+  listed with canonical `lfm-us-female`, `lfm-us-male`, `lfm-uk-female` and
+  `lfm-uk-male` IDs. The CLI still loads the model per utterance; this is not a
+  new warm tensor runtime. Source, controlled CLI/PCM and mocked-browser evidence
+  are separate from actual LFM model, installed-app, hardware/latency and full
+  benchmark acceptance. The existing benchmark script's direct LFM route only
+  reads a prepared runner; app-path verification must use `--use-app-api`.
+  No hosted archive, model bytes, artifact pins or ranked result changed.
+
+- October 23, 2026 VibeVoice ownership slice: `vibevoice/vibevoice-realtime-0-5b`
+  is one canonical managed Speech model. The old native context, one-shot bridge,
+  developer venv, default storage helper, raw deletion and bespoke catalog owner
+  are removed. Model Hub installs checkpoint files, local Qwen tokenizer files
+  and 25 immutable upstream voice presets as one digest-verified atomic generation.
+  Inputs come from the existing model/tokenizer repositories and an immutable
+  Microsoft Git revision; credentials remain scoped to the Hugging Face origin.
+  No hosted model/core archive is rebuilt or republished in this source slice.
+  The generated model contract includes the complete runtime/resource profile.
+  Normal Select prepares the app-managed dependency environment and warm worker;
+  installed files/selected settings alone cannot establish Ready or Active.
+  Labs remains required. The pinned Torch package lacks a macOS Intel wheel, so
+  this provider is blocked there rather than offering an impossible setup.
+  Matching wheels on other declared platforms are not runtime acceptance proof.
+  Reference: [Torch publisher files](https://pypi.org/project/torch/2.11.0/#files).
+  Exact canonical preset voices, guidance and normal preview are covered by source
+  and mocked-browser checks. Actual upstream preset decoding and local tokenizer
+  preparation are component evidence only. Full checkpoint inference, fresh
+  managed setup, installed catalog → voice → preset → decodable synthesis, full
+  suite metrics and practical latency/resource acceptance remain required. Use
+  `--use-app-api` for app-path benchmark evidence; the unified managed worker
+  diagnostic must not be substituted for normal app acceptance or warm timings.
+  No ranked row or metric changes. The external mirror and earlier OCR/Moonshine
+  provenance/publication requirements remain open; record actual missing storage,
+  authorization or access before requesting any blocked action.

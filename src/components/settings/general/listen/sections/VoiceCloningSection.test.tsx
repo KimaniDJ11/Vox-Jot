@@ -16,7 +16,7 @@ const commandMocks = vi.hoisted(() => ({
   voiceSampleCancel: vi.fn().mockResolvedValue(undefined),
   voiceSampleSave: vi.fn(),
   saveTtsVoiceProfileReferenceAudio: vi.fn(),
-  downloadTtsPack: vi.fn(),
+  installTtsModel: vi.fn(),
   cancelArtifactDownload: vi.fn(),
 }));
 
@@ -142,7 +142,7 @@ describe("VoiceCloningSection", () => {
     installLocalStorageMock();
     window.localStorage.clear();
     vi.clearAllMocks();
-    commandMocks.downloadTtsPack.mockResolvedValue({
+    commandMocks.installTtsModel.mockResolvedValue({
       status: "ok",
       data: null,
     });
@@ -416,7 +416,10 @@ describe("VoiceCloningSection", () => {
       (downloadButton as HTMLButtonElement | null)?.click();
     });
 
-    expect(commandMocks.downloadTtsPack).toHaveBeenCalledWith("openvoice");
+    expect(commandMocks.installTtsModel).toHaveBeenCalledWith(
+      "openvoice",
+      "openvoice",
+    );
 
     await view.cleanup();
   });
@@ -470,7 +473,10 @@ describe("VoiceCloningSection", () => {
       downloadButton?.click();
     });
 
-    expect(commandMocks.downloadTtsPack).toHaveBeenCalledWith("openvoice");
+    expect(commandMocks.installTtsModel).toHaveBeenCalledWith(
+      "openvoice",
+      "openvoice",
+    );
 
     await view.cleanup();
   });

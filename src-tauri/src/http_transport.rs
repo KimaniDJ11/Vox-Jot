@@ -84,6 +84,9 @@ impl Endpoint {
         self.connect_timeout = Some(timeout);
         self
     }
+    pub(crate) fn is_local(&self) -> bool {
+        self.route == Route::Direct
+    }
     pub(crate) fn operation(&self, path: &str) -> Result<Url, String> {
         let url = self
             .url
@@ -147,6 +150,7 @@ impl Endpoint {
             .timeout_global(Some(timeout))
             .build())
     }
+    #[cfg(test)]
     pub(crate) fn blocking_get(
         &self,
         url: Url,

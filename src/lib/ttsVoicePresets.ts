@@ -1,44 +1,36 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type TtsStyleControlValue =
-  | { kind: "number"; value: number }
-  | { kind: "boolean"; value: boolean }
-  | { kind: "text"; value: string };
+import type {
+  TtsCatalogVoiceSelection,
+  TtsStyleControlValue as NativeStyleControl,
+  TtsVoiceTuningSettings as NativeTuning,
+  TtsVoicePreset_Deserialize as NativePreset,
+  TtsVoicePresetInput_Deserialize as NativePresetInput,
+} from "@/bindings";
+export type { TtsCatalogVoiceSelection } from "@/bindings";
 
-export interface TtsVoiceTuningSettings {
-  tempo_rate: number;
-  expressiveness: number;
-  exaggeration: number;
-  randomness: number;
-  guidance: number;
-  stability: number;
-  repetition_penalty: number;
-  style_instructions?: string | null;
-  advanced_overrides?: Record<string, TtsStyleControlValue>;
-}
-
-export interface TtsVoicePreset {
-  id: string;
-  label: string;
-  provider_id: string;
-  model_id: string;
-  voice_id?: string | null;
-  voice_profile_id?: string | null;
-  voice_label_snapshot?: string | null;
-  locale_snapshot?: string | null;
+// Rust's float wire schema admits null for non-finite values. UI controls use
+// the finite, normalized values returned by the native preset value owner.
+type FiniteControl<T> = T extends { value: infer V }
+  ? Omit<T, "value"> & { value: NonNullable<V> }
+  : never;
+export type TtsStyleControlValue = FiniteControl<NativeStyleControl>;
+export type TtsVoiceTuningSettings = {
+  [
+    K in Exclude<
+      keyof NativeTuning,
+      "style_instructions" | "advanced_overrides"
+    >
+  ]-?: NonNullable<NativeTuning[K]>;
+} & Pick<NativeTuning, "style_instructions"> & {
+    advanced_overrides?: Record<string, TtsStyleControlValue>;
+  };
+export type TtsVoicePreset = Omit<NativePreset, "tuning"> & {
   tuning: TtsVoiceTuningSettings;
-}
-
-export interface TtsVoicePresetInput {
-  label?: string | null;
-  provider_id: string;
-  model_id: string;
-  voice_id?: string | null;
-  voice_profile_id?: string | null;
-  voice_label_snapshot?: string | null;
-  locale_snapshot?: string | null;
+};
+export type TtsVoicePresetInput = Omit<NativePresetInput, "tuning"> & {
   tuning: TtsVoiceTuningSettings;
-}
+};
 
 function normalizeInvokeError(error: unknown, fallback: string): Error {
   if (error instanceof Error) {
@@ -73,8 +65,10 @@ async function invokeTts<T>(
   }
 }
 
-export async function listTtsVoicePresets(): Promise<TtsVoicePreset[]> {
-  return invokeTts("list_tts_voice_presets");
+export async function materializeTtsCatalogVoice(
+  selection: TtsCatalogVoiceSelection,
+): Promise<TtsVoicePreset> {
+  return invokeTts("materialize_tts_catalog_voice", { selection });
 }
 
 export async function createTtsVoicePreset(
@@ -112,8 +106,4 @@ export async function previewTtsVoicePresetDraft(
   previewText?: string | null,
 ): Promise<void> {
   return invokeTts("preview_tts_voice_preset_draft", { input, previewText });
-}
-
-export async function prepareSidecarEngine(providerId: string): Promise<void> {
-  return invokeTts("prepare_sidecar_engine", { providerId });
 }

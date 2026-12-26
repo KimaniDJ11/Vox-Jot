@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -67,6 +67,7 @@ struct CachedRoot {
 
 static CACHE: OnceLock<Mutex<CachedRoot>> = OnceLock::new();
 static CONNECTED: AtomicBool = AtomicBool::new(false);
+static ROUTING_REVISION: AtomicU64 = AtomicU64::new(0);
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn cache() -> &'static Mutex<CachedRoot> {
@@ -82,7 +83,20 @@ fn snapshot() -> CachedRoot {
 
 fn store_snapshot(next: CachedRoot) {
     CONNECTED.store(next.status.connected, Ordering::Relaxed);
-    *cache().lock().unwrap_or_else(|poison| poison.into_inner()) = next;
+    let mut current = cache().lock().unwrap_or_else(|poison| poison.into_inner());
+    let routing_changed = current.local_root != next.local_root
+        || current.external_root != next.external_root
+        || current.status.connected != next.status.connected;
+    *current = next;
+    if routing_changed {
+        ROUTING_REVISION.fetch_add(1, Ordering::Release);
+    }
+}
+
+/// In-memory storage routing identity. File-count refreshes do not invalidate
+/// prepared metadata; changing/disconnecting a root does. No lock or disk I/O.
+pub(crate) fn routing_revision() -> u64 {
+    ROUTING_REVISION.load(Ordering::Acquire)
 }
 
 /// Cached connected flag. Never performs disk I/O.

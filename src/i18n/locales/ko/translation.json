@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT 또는 Markdown",
       "viewerEmptyTitle": "열린 문서가 없습니다",
       "viewerEmptyHint": "라이브러리에서 문서를 선택하세요",
-      "exportAudio": "WAV 내보내기",
+      "exportAudio": "{{format}} 내보내기",
       "exportingAudio": "내보내는 중",
       "libraryCardBadge": "{{kind}} · 크기 {{size}}",
       "sort": {

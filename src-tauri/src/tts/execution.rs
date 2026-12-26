@@ -31,6 +31,12 @@ impl Drop for ActiveJob {
     }
 }
 
+pub(super) struct ExecutionLease {
+    _permit: OwnedSemaphorePermit,
+    _job: Arc<ActiveJob>,
+    _retained: Option<Arc<dyn Send + Sync>>,
+}
+
 pub(super) struct SpeechJobs {
     slots: [Arc<Semaphore>; RESOURCE_COUNT],
     outstanding: [Arc<std::sync::atomic::AtomicUsize>; RESOURCE_COUNT],
@@ -131,21 +137,27 @@ impl SpeechJobs {
         &self,
         engine: TtsEngineKind,
         cancelled: Arc<AtomicBool>,
+        retained: Option<Arc<dyn Send + Sync>>,
         task: F,
     ) -> Result<T, String>
     where
         T: Send + 'static,
-        F: FnOnce(&tokio::runtime::Handle) -> Result<T, String> + Send + 'static,
+        F: FnOnce(&tokio::runtime::Handle, Arc<ExecutionLease>) -> Result<T, String>
+            + Send
+            + 'static,
     {
         let job = self.register(engine, cancelled)?;
         let permit = self.acquire(engine, &job).await?;
         let handle = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
             // The worker retains its slot and model uses through actual drain.
-            let _permit = permit;
-            let _job = job;
-            check_cancelled(&_job.cancelled)?;
-            task(&handle)
+            check_cancelled(&job.cancelled)?;
+            let lease = Arc::new(ExecutionLease {
+                _permit: permit,
+                _job: job,
+                _retained: retained,
+            });
+            task(&handle, lease.clone())
         })
         .await
         .map_err(|error| format!("Speech worker failed: {error}"))?
@@ -174,18 +186,25 @@ fn check_cancelled(flag: &AtomicBool) -> Result<(), String> {
 #[derive(Debug, Clone)]
 pub(super) struct SpeechSettings {
     pub(super) settings: AppSettings,
-    pub(super) effective: AppSettings,
-    preset: Option<TtsVoicePreset>,
+    effective_override: Option<AppSettings>,
 }
 impl SpeechSettings {
+    fn effective(&self) -> &AppSettings {
+        self.effective_override.as_ref().unwrap_or(&self.settings)
+    }
+
     pub(super) fn capture(manager: &TtsManager, request: &SpeakRequest) -> Self {
         let settings = get_settings(&manager.app_handle);
-        let preset = manager.resolved_preset_for_request(&settings, request);
-        let effective = effective_tts_settings_for_preset(&settings, preset.as_ref());
+        let preset = manager.preset_override_for_request(&settings, request);
+        Self::from_settings(settings, preset)
+    }
+
+    fn from_settings(settings: AppSettings, preset: Option<TtsVoicePreset>) -> Self {
+        let effective_override =
+            preset.map(|preset| effective_tts_settings_for_preset(&settings, preset));
         Self {
             settings,
-            effective,
-            preset,
+            effective_override,
         }
     }
 }
@@ -199,7 +218,6 @@ enum PreparedEngine {
     Mlx(MlxAudioContext),
     Speech(SidecarTransport),
     Lfm(crate::lfm_audio_gguf::LfmAudioGgufContext),
-    VibeVoice(crate::vibevoice::VibeVoiceContext),
 }
 
 pub(super) enum Delivery {
@@ -223,7 +241,7 @@ struct PreparedSynthesis {
     profile: Option<String>,
     tuning: TtsVoiceTuningSettings,
     cancelled: Arc<AtomicBool>,
-    _model_use: TtsModelUseGuard,
+    _model_use: Arc<TtsModelUseGuard>,
 }
 
 impl PreparedSynthesis {
@@ -234,37 +252,34 @@ impl PreparedSynthesis {
         kind: TtsEngineKind,
         cancelled: Arc<AtomicBool>,
         preview_playback: bool,
+        execution: Arc<ExecutionLease>,
     ) -> Result<Self, String> {
         check_cancelled(&cancelled)?;
         let SpeechSettings {
-            effective, preset, ..
+            settings,
+            effective_override,
         } = snapshot;
+        let effective = effective_override.unwrap_or(settings);
         let locale = normalize_locale(request.locale.as_deref());
         let provider = manager.selected_provider_id(&effective);
-        let model = preset
-            .as_ref()
-            .map(|p| p.model_id.clone())
-            .or_else(|| manager.selected_model_id(&effective));
-        let profile = preset
-            .as_ref()
-            .and_then(|p| p.voice_profile_id.clone())
-            .or_else(|| effective.selected_tts_profile_id.clone());
-        if kind == TtsEngineKind::Sidecar {
+        let model = manager.selected_model_id(&effective);
+        let profile = effective.tts_profile_id().map(str::to_owned);
+        if matches!(kind, TtsEngineKind::Sidecar | TtsEngineKind::VibeVoice) {
             if let Some(id) = profile.as_deref() {
                 tts_profiles::validate_voice_profile_paths_for_use(&manager.app_handle, id)?;
             }
         }
-        let model_use = manager.track_model_use(model.as_deref());
+        let model_use = Arc::new(manager.track_model_use(&provider, model.as_deref()));
         let chunks = chunk_text(request.text.trim());
         // Preserve the explicit preview preparation policy. File rendering does
         // not introduce an extra warm-up RPC or network round trip.
-        let speech = if kind == TtsEngineKind::Sidecar {
+        let speech = if matches!(kind, TtsEngineKind::Sidecar | TtsEngineKind::VibeVoice) {
             if preview_playback
                 && is_preview_trigger(request.trigger.as_deref())
                 && provider_uses_managed_speech_runtime(&provider)
             {
                 manager
-                    .prepare_sidecar_provider(&provider, model.as_deref())
+                    .prepare_sidecar_provider(&provider, model.as_deref(), cancelled.clone())
                     .await?;
                 check_cancelled(&cancelled)?;
             }
@@ -272,7 +287,9 @@ impl PreparedSynthesis {
                 manager
                     .prepare_sidecar_transport(
                         &provider,
+                        model.as_deref(),
                         crate::http_transport::Access::from_privacy(effective.local_privacy_mode),
+                        Some(Box::new((execution.clone(), model_use.clone()))),
                     )
                     .await?,
             )
@@ -305,41 +322,34 @@ impl PreparedSynthesis {
                     .prepare_mlx_audio_context(&effective, locale.as_deref(), cancelled.clone())
                     .await?,
             ),
-            TtsEngineKind::Sidecar => {
+            TtsEngineKind::Sidecar | TtsEngineKind::VibeVoice => {
                 PreparedEngine::Speech(speech.ok_or("The Speech transport was not prepared.")?)
             }
-            TtsEngineKind::LfmAudioGguf => PreparedEngine::Lfm(
-                crate::lfm_audio_gguf::LfmAudioGgufContext::from_managed_store(&manager.app_handle)
-                    .ok_or("LFM Audio GGUF model is not installed.")?,
-            ),
-            TtsEngineKind::VibeVoice => {
-                PreparedEngine::VibeVoice(manager.prepare_vibevoice_context()?)
-            }
+            TtsEngineKind::LfmAudioGguf => PreparedEngine::Lfm(manager.prepare_lfm_context()?),
         };
         check_cancelled(&cancelled)?;
         let preferred_voice = request
             .preferred_voice_id
             .or_else(|| voice.as_ref().map(|v| v.id.clone()))
-            .or_else(|| preset.as_ref().and_then(|p| p.voice_id.clone()));
+            .or_else(|| {
+                (kind != TtsEngineKind::VibeVoice)
+                    .then(|| effective.tts_voice_id().map(str::to_owned))
+                    .flatten()
+            })
+            .or_else(|| {
+                (kind == TtsEngineKind::VibeVoice)
+                    .then(|| vibevoice::selected_voice_id(&effective).map(str::to_string))
+                    .flatten()
+            });
         let preferred_voice = if kind == TtsEngineKind::MlxNative {
             preferred_voice.filter(|id| is_valid_mlx_voice_id(id))
         } else {
             preferred_voice
         };
-        let tuning = preset
-            .as_ref()
-            .map(|p| p.tuning.clone())
-            .unwrap_or(TtsVoiceTuningSettings {
-                tempo_rate: effective.tts_rate.clamp(0.5, 2.0),
-                expressiveness: 0.5,
-                exaggeration: 0.5,
-                randomness: 0.7,
-                guidance: 0.5,
-                stability: 0.5,
-                repetition_penalty: 1.2,
-                style_instructions: None,
-                advanced_overrides: HashMap::new(),
-            });
+        let tuning = effective
+            .tts_voice()
+            .map(|voice| voice.tuning.clone())
+            .unwrap_or_default();
         info!(
             "Preparing {} speech chunk(s) with {:?}, model {:?}, trigger {:?}",
             chunks.len(),
@@ -362,7 +372,7 @@ impl PreparedSynthesis {
         })
     }
 
-    fn synthesize(&self, chunk: &str) -> Result<PathBuf, String> {
+    fn synthesize(&self, chunk: &str, final_chunk: bool) -> Result<PathBuf, String> {
         check_cancelled(&self.cancelled)?;
         match &self.engine {
             PreparedEngine::System(context) => synthesize_system_chunk(
@@ -398,18 +408,12 @@ impl PreparedSynthesis {
                 self.voice.as_ref(),
                 &self.tuning,
                 &self.cancelled,
+                final_chunk,
             ),
             PreparedEngine::Lfm(context) => synthesize_lfm_audio_gguf_chunk(
                 chunk,
                 context,
                 self.preferred_voice.as_deref(),
-                &self.cancelled,
-            ),
-            PreparedEngine::VibeVoice(context) => synthesize_vibevoice_chunk(
-                chunk,
-                context,
-                self.preferred_voice.as_deref(),
-                &self.tuning,
                 &self.cancelled,
             ),
         }
@@ -419,7 +423,9 @@ impl PreparedSynthesis {
         let mut files = RenderedAudioFiles::default();
         for (index, chunk) in self.chunks.iter().enumerate() {
             check_cancelled(&self.cancelled)?;
-            let file = RenderedAudioFiles::from(vec![self.synthesize(chunk)?]);
+            let file = RenderedAudioFiles::from(vec![
+                self.synthesize(chunk, index + 1 == self.chunks.len())?
+            ]);
             check_cancelled(&self.cancelled)?;
             match &delivery {
                 Delivery::Files => files.0.extend(file.into_paths()),
@@ -456,19 +462,25 @@ impl TtsManager {
         snapshot: SpeechSettings,
         cancelled: Arc<AtomicBool>,
         delivery: Delivery,
+        retained: Option<Arc<dyn Send + Sync>>,
     ) -> Result<RenderedAudioFiles, String> {
         check_cancelled(&cancelled)?;
         let locale = normalize_locale(request.locale.as_deref());
-        let kind = self.resolve_engine_kind(&snapshot.effective, locale.as_deref())?;
+        let kind = self.resolve_engine_kind(snapshot.effective(), locale.as_deref())?;
         let manager = self.clone();
         let playback = matches!(&delivery, Delivery::Playback { .. });
         self.jobs
-            .run(kind, cancelled.clone(), move |handle| {
-                let plan = handle.block_on(PreparedSynthesis::prepare(
-                    &manager, request, snapshot, kind, cancelled, playback,
-                ))?;
-                plan.execute(delivery)
-            })
+            .run(
+                kind,
+                cancelled.clone(),
+                retained,
+                move |handle, execution| {
+                    let plan = handle.block_on(PreparedSynthesis::prepare(
+                        &manager, request, snapshot, kind, cancelled, playback, execution,
+                    ))?;
+                    plan.execute(delivery)
+                },
+            )
             .await
     }
 }

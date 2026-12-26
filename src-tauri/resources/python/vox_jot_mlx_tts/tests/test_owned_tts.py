@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import time
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,14 +14,36 @@ ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT / "speech-runtime"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from fastapi.testclient import TestClient
-from runtime.session import RuntimeSession
+from vox_jot_speech.session import RuntimeSession
 from vox_jot_mlx_tts.app import create_app, WarmModels
 from vox_jot_mlx_tts.loader import PreparedModel
 from vox_jot_mlx_tts.options import GenerationOptions
 from vox_jot_mlx_tts.render import encode_wav
 
 
-class WarmLeaseTests(unittest.TestCase):
+class BindingFixtures(unittest.TestCase):
+    def setUp(self):
+        self.files = tempfile.TemporaryDirectory()
+        self.addCleanup(self.files.cleanup)
+        self.bindings = {}
+        for name in ["one", "two"]:
+            root = (Path(self.files.name) / name).resolve()
+            root.mkdir()
+            (root / "config.json").write_text("{}")
+            (root / "model.safetensors").write_text("structural fixture")
+            self.bindings[name] = dict(artifact_id="mlx_fixture:" + name, model_root=str(root), model_path=str(root), model_generation="observed:" + str(uuid4()))
+
+    def source(self, name):
+        return self.bindings[name]["model_path"]
+
+    def binding(self, name):
+        return dict(self.bindings[name])
+
+    def acquire(self, models, name, lease, dependencies=None):
+        return models.acquire(self.source(name), lease, dependencies, self.binding(name))
+
+
+class WarmLeaseTests(BindingFixtures):
     def test_invalid_replacement_does_not_dispose_the_released_cached_model(self):
         loaded, disposed = [], []
         models = WarmModels(
@@ -28,18 +51,18 @@ class WarmLeaseTests(unittest.TestCase):
             lambda: disposed.append(True),
         )
         lease = str(uuid4())
-        models.acquire("one", lease, "store")
+        self.acquire(models, "one", lease, "store")
         models.release(lease)
         with self.assertRaises(ValueError):
-            models.acquire("two", "not-a-claim", "store")
-        self.assertEqual((loaded, disposed, models.source), (["one"], [], "one"))
+            self.acquire(models, "two", "not-a-claim", "store")
+        self.assertEqual((loaded, disposed, models.source), ([self.source("one")], [], self.source("one")))
 
     def test_claim_limit_cannot_publish_an_unbounded_owner_set(self):
         models = WarmModels(lambda _: object(), lambda: None)
         for _ in range(models.MAX_LEASES):
-            models.acquire("one", str(uuid4()))
+            self.acquire(models, "one", str(uuid4()))
         with self.assertRaises(RuntimeError):
-            models.acquire("one", str(uuid4()))
+            self.acquire(models, "one", str(uuid4()))
         self.assertEqual(len(models.leases), models.MAX_LEASES)
 
     def test_chunks_and_released_claims_reuse_one_model_until_idle_expiry(self):
@@ -50,33 +73,33 @@ class WarmLeaseTests(unittest.TestCase):
             idle=0.01,
         )
         first, second = str(uuid4()), str(uuid4())
-        models.acquire("one", first)
-        models.acquire("one", second)
+        self.acquire(models, "one", first)
+        self.acquire(models, "one", second)
         models.release(first)
-        self.assertIsNotNone(models.require("one", second))
+        self.assertIsNotNone(models.require(self.source("one"), second))
         models.release(second)
-        models.acquire("one", first)
-        self.assertEqual(loaded, ["one"])
+        self.acquire(models, "one", first)
+        self.assertEqual(loaded, [self.source("one")])
         models.release(first)
         time.sleep(0.015)
         models.expire()
         self.assertIsNone(models.model)
         self.assertEqual(disposed, [True])
-        models.acquire("one", second)
-        self.assertEqual(loaded, ["one", "one"])
+        self.acquire(models, "one", second)
+        self.assertEqual(loaded, [self.source("one"), self.source("one")])
 
     def test_other_model_or_dependency_store_cannot_evict_a_claim(self):
         models = WarmModels(lambda _: object(), lambda: None)
         lease = str(uuid4())
-        models.acquire("one", lease, "store-a")
+        self.acquire(models, "one", lease, "store-a")
         with self.assertRaises(RuntimeError):
-            models.acquire("two", str(uuid4()), "store-a")
+            self.acquire(models, "two", str(uuid4()), "store-a")
         with self.assertRaises(RuntimeError):
-            models.acquire("one", str(uuid4()), "store-b")
-        self.assertIsNotNone(models.require("one", lease))
+            self.acquire(models, "one", str(uuid4()), "store-b")
+        self.assertIsNotNone(models.require(self.source("one"), lease))
         models.release(lease)
-        models.acquire("two", str(uuid4()), "store-b")
-        self.assertEqual(models.source, "two")
+        self.acquire(models, "two", str(uuid4()), "store-b")
+        self.assertEqual(models.source, self.source("two"))
 
     def test_failed_idle_disposal_cannot_become_ready(self):
         def fail():
@@ -84,17 +107,17 @@ class WarmLeaseTests(unittest.TestCase):
 
         models = WarmModels(lambda _: object(), fail, idle=0)
         lease = str(uuid4())
-        models.acquire("one", lease)
+        self.acquire(models, "one", lease)
         models.release(lease)
         with self.assertRaises(RuntimeError):
             models.expire()
         with self.assertRaises(RuntimeError):
-            models.acquire("one", str(uuid4()))
+            self.acquire(models, "one", str(uuid4()))
 
 
-class HttpTests(unittest.TestCase):
+class HttpTests(BindingFixtures):
     def test_invalid_json_and_request_shapes_are_honest_client_errors(self):
-        for path in ["/runtime/models", "/tts/voices", "/tts/synthesize"]:
+        for path in ["/runtime/models", "/runtime/model-access", "/tts/voices", "/tts/synthesize"]:
             for data in [b"{", b"[]", b"null", b"\xff"]:
                 with self.subTest(path=path, data=data):
                     response = self.client.post(
@@ -105,7 +128,7 @@ class HttpTests(unittest.TestCase):
 
     def test_control_payloads_are_bounded_before_preparation(self):
         for path, maximum in [
-            ("/runtime/models", 8192),
+            ("/runtime/models", 24576),
             ("/tts/voices", 8192),
             ("/tts/synthesize", 262144),
         ]:
@@ -118,11 +141,11 @@ class HttpTests(unittest.TestCase):
 
     def test_rejected_duplicate_generation_cannot_end_the_existing_claim(self):
         lease = self.claim()
-        self.app.state.models.begin_stream("one", lease)
+        self.app.state.models.begin_stream(self.source("one"), lease)
         response = self.client.post(
             "/tts/synthesize",
             headers=self.headers,
-            json={"model": "one", "lease_id": lease, "options": {"text": "spoken"}},
+            json={"model": self.source("one"), "binding": self.binding("one"), "lease_id": lease, "options": {"text": "spoken"}},
         )
         self.assertEqual(response.status_code, 400)
         self.assertTrue(self.app.state.models.streaming)
@@ -146,18 +169,18 @@ class HttpTests(unittest.TestCase):
                 client.post(
                     "/runtime/models",
                     headers=self.headers,
-                    json={"action": "acquire", "model": "one", "lease_id": lease},
+                    json={"action": "acquire", "model": self.source("one"), "binding": self.binding("one"), "lease_id": lease},
                 ).status_code,
                 200,
             )
             response = client.post(
                 "/tts/synthesize",
                 headers=self.headers,
-                json={"model": "one", "lease_id": lease, "options": {"text": "spoken"}},
+                json={"model": self.source("one"), "binding": self.binding("one"), "lease_id": lease, "options": {"text": "spoken"}},
             )
             self.assertEqual(response.status_code, 502)
             with self.assertRaises(RuntimeError):
-                app.state.models.require("one", lease)
+                app.state.models.require(self.source("one"), lease)
             self.assertEqual(stopped, [True])
 
     def test_failed_preparation_never_publishes_readiness_or_a_claim(self):
@@ -169,7 +192,7 @@ class HttpTests(unittest.TestCase):
             response = client.post(
                 "/runtime/models",
                 headers=self.headers,
-                json={"action": "acquire", "model": "one", "lease_id": str(uuid4())},
+                json={"action": "acquire", "model": self.source("one"), "binding": self.binding("one"), "lease_id": str(uuid4())},
             )
             self.assertEqual(response.status_code, 409)
             self.assertIsNone(app.state.models.model)
@@ -177,6 +200,7 @@ class HttpTests(unittest.TestCase):
             self.assertIsNotNone(app.state.models.failure)
 
     def setUp(self):
+        super().setUp()
         self.loads = []
         self.session = RuntimeSession(str(uuid4()), "a" * 64)
         self.headers = {
@@ -208,7 +232,7 @@ class HttpTests(unittest.TestCase):
             headers=self.headers,
             json={
                 "action": "acquire",
-                "model": "one",
+                "model": self.source("one"), "binding": self.binding("one"),
                 "lease_id": lease,
                 "dependencies_root": "store",
             },
@@ -217,7 +241,7 @@ class HttpTests(unittest.TestCase):
         return lease
 
     def test_auth_before_unknown_routes_controls_and_payload_access(self):
-        for path in ["/runtime/session", "/tts/voices", "/missing"]:
+        for path in ["/runtime/session", "/runtime/model-access", "/tts/voices", "/missing"]:
             self.assertEqual(self.client.get(path).status_code, 401)
         self.assertEqual(
             self.client.post("/runtime/models", json={"action": "acquire"}).status_code,
@@ -233,7 +257,7 @@ class HttpTests(unittest.TestCase):
         response = self.client.post(
             "/tts/voices",
             headers=self.headers,
-            json={"model": "one", "lease_id": lease},
+            json={"model": self.source("one"), "binding": self.binding("one"), "lease_id": lease},
         )
         self.assertEqual(response.json()["voices"], ["actual"])
         for _ in range(2):
@@ -241,7 +265,7 @@ class HttpTests(unittest.TestCase):
                 "/tts/synthesize",
                 headers=self.headers,
                 json={
-                    "model": "one",
+                    "model": self.source("one"), "binding": self.binding("one"),
                     "lease_id": lease,
                     "options": {"text": "spoken", "voice": "actual"},
                 },
@@ -250,7 +274,7 @@ class HttpTests(unittest.TestCase):
             with wave.open(io.BytesIO(response.content), "rb") as reader:
                 self.assertEqual(reader.getnframes(), 3)
                 self.assertEqual(reader.getframerate(), 24000)
-        self.assertEqual(self.loads, [("one", "store")])
+        self.assertEqual(self.loads, [(self.source("one"), "store")])
         self.assertFalse(self.app.state.models.streaming)
 
     def test_stale_claim_and_unknown_controls_fail_without_model_load(self):
@@ -258,7 +282,7 @@ class HttpTests(unittest.TestCase):
             "/tts/synthesize",
             headers=self.headers,
             json={
-                "model": "one",
+                "model": self.source("one"), "binding": self.binding("one"),
                 "lease_id": str(uuid4()),
                 "options": {"text": "spoken"},
             },
@@ -270,14 +294,14 @@ class HttpTests(unittest.TestCase):
             "/tts/synthesize",
             headers=self.headers,
             json={
-                "model": "one",
+                "model": self.source("one"), "binding": self.binding("one"),
                 "lease_id": lease,
                 "options": {"text": "spoken", "hidden_knob": True},
             },
         )
         self.assertEqual(response.status_code, 400)
         self.assertFalse(self.app.state.models.streaming)
-        self.assertIsNotNone(self.app.state.models.require("one", lease))
+        self.assertIsNotNone(self.app.state.models.require(self.source("one"), lease))
 
 
 class OutputTests(unittest.TestCase):

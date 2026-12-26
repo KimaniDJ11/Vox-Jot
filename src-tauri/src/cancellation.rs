@@ -123,10 +123,84 @@ impl Drop for CancellationScope {
     }
 }
 
+/// Control-only bridge for an existing cancellation flag (for example a Reader
+/// encoder). The original flag remains authoritative; dropping this scope stops
+/// its derived operation without changing the flag or another request.
+pub(crate) struct FlagCancellation {
+    scope: CancellationScope,
+    observer: Option<tauri::async_runtime::JoinHandle<()>>,
+}
+impl FlagCancellation {
+    pub(crate) fn new(flag: Arc<AtomicBool>) -> Self {
+        let scope = CancellationScope::default();
+        let token = scope.token();
+        let observer = if flag.load(Ordering::Acquire) {
+            token.cancel();
+            None
+        } else {
+            Some(tauri::async_runtime::spawn(async move {
+                while !flag.load(Ordering::Acquire) {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                token.cancel();
+            }))
+        };
+        Self { scope, observer }
+    }
+    pub(crate) fn token(&self) -> Arc<Cancellation> {
+        self.scope.token()
+    }
+}
+impl Drop for FlagCancellation {
+    fn drop(&mut self) {
+        self.scope.token.cancel();
+        if let Some(observer) = self.observer.take() {
+            observer.abort();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{sync::Arc, time::Duration};
+
+    #[tokio::test]
+    async fn flag_control_bridge_forwards_cancellation_and_keeps_scopes_independent() {
+        let parent = Arc::new(AtomicBool::new(false));
+        let first = FlagCancellation::new(parent.clone());
+        let unrelated = FlagCancellation::new(Arc::new(AtomicBool::new(false)));
+        let token = first.token();
+        parent.store(true, Ordering::Release);
+        tokio::time::timeout(Duration::from_secs(1), token.cancelled())
+            .await
+            .unwrap();
+        assert!(!unrelated.token().is_cancelled());
+        let other_parent = Arc::new(AtomicBool::new(false));
+        let scope = FlagCancellation::new(other_parent.clone());
+        let child = scope.token();
+        drop(scope);
+        assert!(child.is_cancelled());
+        assert!(!other_parent.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn flag_control_bridge_honors_early_cancel_and_releases_its_observer_on_drop() {
+        let early = FlagCancellation::new(Arc::new(AtomicBool::new(true)));
+        assert!(early.token().is_cancelled());
+        assert!(early.observer.is_none());
+        let flag = Arc::new(AtomicBool::new(false));
+        let weak = Arc::downgrade(&flag);
+        let scope = FlagCancellation::new(flag);
+        drop(scope);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while weak.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn never_registered_cancellation_does_not_wait_for_a_registry_lock() {

@@ -14,10 +14,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "speech-runtime"))
 sys.path.insert(0, str(ROOT / "src-tauri/resources/python"))
-from runtime.config import ENGINE_SPECS
-from runtime.control_mapping import map_controls_for_engine, normalize_controls
+from vox_jot_speech.config import ENGINE_SPECS
+from vox_jot_speech.control_mapping import map_controls_for_engine, normalize_controls
 from vox_jot_mlx_tts.options import GenerationOptions
 
 CONTRACT = json.loads((ROOT / "test-data/contracts/tts-controls.json").read_text())

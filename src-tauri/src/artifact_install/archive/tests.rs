@@ -406,3 +406,33 @@ fn archive_and_publisher_paths_share_portable_device_and_alias_rejection() {
         assert!(crate::artifact_download::hf::validate_relative(name).is_ok());
     }
 }
+
+#[test]
+fn tgz_and_zstd_use_the_same_verified_confined_archive_parser() {
+    let root = tempfile::tempdir().unwrap();
+    for extension in ["tgz", "tar.zst"] {
+        let path = root.path().join(format!("runtime.{extension}"));
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(4);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "file", b"data".as_slice())
+            .unwrap();
+        let bytes = tar.into_inner().unwrap();
+        let compressed = if extension == "tar.zst" {
+            zstd::stream::encode_all(bytes.as_slice(), 1).unwrap()
+        } else {
+            use std::io::Write;
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(&bytes).unwrap();
+            encoder.finish().unwrap()
+        };
+        fs::write(&path, compressed).unwrap();
+        let stage = root.path().join(extension);
+        fs::create_dir(&stage).unwrap();
+        extract_verified_archive(&path, &stage, &source(&path), None).unwrap();
+        assert_eq!(fs::read(stage.join("file")).unwrap(), b"data");
+    }
+}

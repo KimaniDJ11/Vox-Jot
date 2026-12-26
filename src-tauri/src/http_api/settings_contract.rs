@@ -1,9 +1,7 @@
 //! The published local settings API: routing, payloads and response field names.
 //! All writes delegate to the typed settings transaction or a domain command.
 
-use super::{
-    apply_setting_updates, commands, get_settings_without_secrets, AppHandle, SettingUpdate, Value,
-};
+use super::{apply_setting_updates, commands, AppHandle, SettingUpdate, Value};
 use crate::commands::settings::{aliases, preferences};
 
 pub(super) fn protected_settings_route(key: &str) -> Option<(&'static str, &'static str)> {
@@ -28,22 +26,21 @@ pub(super) fn protected_settings_route(key: &str) -> Option<(&'static str, &'sta
             "/v1/settings/shortcut",
             "Shortcut bindings require registration side effects.",
         )),
-        "selected_model" | "selected_stt_provider_id" | "selected_stt_model_id" => Some((
+        "selected_model" => Some((
             "/v1/models/stt/select",
             "STT selection requires model load side effects.",
         )),
-        "selected_tts_provider_id" | "selected_tts_model_id" | "selected_tts_voice_id"
-        | "selected_tts_profile_id" => Some((
-            "/v1/models/tts/select",
-            "TTS selection should stay synchronized with the runtime catalog.",
+        "tts_voice_selection" => Some((
+            "/v1/settings/command",
+            "Default voice selection uses the canonical voice value or a saved preset reference.",
         )),
         "selected_creative_audio_model_id" => Some((
             "/v1/settings/command",
             "Creative Audio model selection validates install/runtime readiness.",
         )),
-        "tts_engine_preference" | "tts_default_voice_id" | "tts_rate" | "tts_volume" => Some((
+        "tts_volume" => Some((
             "/v1/settings/command",
-            "TTS preference settings synchronize related voice/provider fields or clamp values.",
+            "Speech output volume is clamped before saving.",
         )),
         "speech_runtime_path" | "tts_model_store_path"
         | "external_model_storage_enabled"
@@ -75,11 +72,11 @@ pub(super) fn protected_settings_route(key: &str) -> Option<(&'static str, &'sta
             "This setting applies runtime platform side effects.",
         )),
         "post_process_enabled" | "local_privacy_mode" | "post_process_provider_id"
-        | "post_process_models" | "selected_llm_provider_id" | "selected_llm_model_id"
+        | "post_process_models"
         | "post_process_cleanup_level" | "max_rewrite_strength" | "post_process_providers" => {
             Some((
                 "/v1/settings/command",
-                "Post-processing settings validate providers and synchronize related LLM fields.",
+                "Post-processing settings validate providers and update the canonical execution preferences.",
             ))
         },
         "translate_to_english"
@@ -249,23 +246,7 @@ const COMMAND_FIELDS: &[(&str, &[&str])] = &[
         "external_model_storage_path",
         &["external_model_storage_path"],
     ),
-    (
-        "tts_engine_preference",
-        &[
-            "tts_engine_preference",
-            "selected_tts_provider_id",
-            "selected_tts_model_id",
-        ],
-    ),
-    (
-        "tts_default_voice_id",
-        &[
-            "tts_default_voice_id",
-            "selected_tts_voice_id",
-            "selected_tts_model_id",
-        ],
-    ),
-    ("tts_rate", &["tts_rate"]),
+    ("tts_voice_selection", &["tts_voice_selection"]),
     ("tts_volume", &["tts_volume"]),
     (
         "selected_creative_audio_model_id",
@@ -280,30 +261,8 @@ const COMMAND_FIELDS: &[(&str, &[&str])] = &[
             "translation_provider_id",
         ],
     ),
-    (
-        "post_process_provider_id",
-        &[
-            "post_process_provider_id",
-            "selected_llm_provider_id",
-            "selected_llm_model_id",
-        ],
-    ),
-    (
-        "selected_llm_provider_id",
-        &[
-            "post_process_provider_id",
-            "selected_llm_provider_id",
-            "selected_llm_model_id",
-        ],
-    ),
-    (
-        "post_process_models",
-        &["post_process_models", "selected_llm_model_id"],
-    ),
-    (
-        "selected_llm_model_id",
-        &["post_process_models", "selected_llm_model_id"],
-    ),
+    ("post_process_provider_id", &["post_process_provider_id"]),
+    ("post_process_models", &["post_process_models"]),
     (
         "post_process_cleanup_level",
         &[
@@ -332,11 +291,8 @@ const STRING_COMMANDS: &[&str] = &[
     "context_capture_mode",
     "screen_context_ocr_quality",
     "screen_context_ocr_engine",
-    "tts_engine_preference",
     "selected_creative_audio_model_id",
     "post_process_provider_id",
-    "selected_llm_provider_id",
-    "selected_llm_model_id",
     "post_process_cleanup_level",
     "translation_provider_id",
     "app_language",
@@ -370,13 +326,6 @@ pub(super) async fn apply_settings_command(
                 commands::post_process::set_translation_model(app.clone(), provider, model)?;
             }
         }
-        "selected_llm_model_id" => {
-            commands::post_process::set_post_process_model(
-                app.clone(),
-                get_settings_without_secrets(app).post_process_provider_id,
-                setting_string(&value, key)?,
-            )?;
-        }
         "post_process_providers" => {
             let (provider, url) = provider_base_url_from_value(&value, key)?;
             aliases::change_post_process_base_url_setting(app.clone(), provider, url)?;
@@ -407,11 +356,6 @@ fn decode_preference(key: &str, mut value: Value) -> Result<SettingUpdate, Strin
         )
         .map_err(|error| error.to_string())?;
     }
-    let key = if key == "selected_llm_provider_id" {
-        "post_process_provider_id"
-    } else {
-        key
-    };
     preferences::decode(key, value)
 }
 
@@ -535,9 +479,13 @@ mod tests {
         ));
         assert!(decode_preference("app_theme", json!(123)).is_err());
         assert!(decode_preference("app_theme", json!(" ")).is_err());
-        assert!(decode_preference("tts_rate", json!("fast")).is_err());
+        assert!(decode_preference("tts_voice_selection", json!("fast")).is_err());
+        for key in ["selected_llm_provider_id", "selected_llm_model_id"] {
+            assert!(super::command_fields(key).is_err());
+            assert!(decode_preference(key, json!("obsolete")).is_err());
+        }
         assert!(
-            matches!(decode_preference("selected_llm_provider_id", json!(" ollama ")).unwrap(), SettingUpdate::PostProcessProviderId(provider) if provider == "ollama")
+            matches!(decode_preference("post_process_provider_id", json!(" ollama ")).unwrap(), SettingUpdate::PostProcessProviderId(provider) if provider == "ollama")
         );
     }
 }

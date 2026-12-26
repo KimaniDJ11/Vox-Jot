@@ -42,38 +42,85 @@ intentional Meeting/system capture retains its separate capture semantics.
 Run 25 proves the old Convo/PersonaPlex service has no product caller and removes it;
 active reference-audio capture now has its own scoped owner. No model/runtime artifact or benchmark changes are planned.
 
-Latest checkpoint: **Run 31** replaces the frontend's parallel model DTO and
-JSON-string overview with the generated typed native contract. Canonical native
-model definitions now own tuning policy; provider/label/model substring guesses
-are deleted from both frontend and native control selection. Pinned-source and
-argument checks remove discarded controls, correct MLX Exaggeration routing and
-preserve built-in/system options. Decimal-precise native control metadata fixes
-keyboard range alignment; sliders gain accessible names and visible focus.
-Source, generated-fixture, browser, real builtin speech and latency evidence are
-recorded separately in Run 31 below; full provider/installed acceptance remains.
-**All seven stages remain incomplete.** Cargo Audit/Deny still fail on three
-existing updater-transitive ZIP 4.6.1 advisories. Clean versioned OCR and Moonshine
-Tiny publication/mirror remain artifact gates; activated payloads exclude their
-Mac metadata. Canonical manifest/capability/readiness, remaining model mutations,
-readers/warm generations outside the completed slices, Reader/voice/actions and native/provider/platform/physical
-latency acceptance remain. No installed build, hosted payload or mirror copy
-changed. The configured external drive is unavailable at final verification.
-The same five-hour heartbeat remains ACTIVE; next slot: **October 18,
-13:00 America/New_York**, then 18:00, 23:00 and every five elapsed hours.
-Avoid overlapping implementation.
+Latest closed source slice: **Run 75** shares committed native saved voices and
+one finite keyed TTS catalogue/profile/pack owner across Listen, Model Hub, Reader
+and Story. Independent failures retain usable data and have their own retry;
+invalidated actual reads drain before a successor. Required event registration is
+retryable and cleaned on failure. Profile controls and existing background events
+invalidate the shared owner. Missing cast/profile choices require explicit repair;
+loading or failed metadata cannot silently replace them. Run 72 enumeration,
+Run 73 stock materialization and Run 74 canonical selection remain intact.
+See `voice-resources.md`, `voice-configuration.md` and the complete Run 75 entry.
 
-| Stage | Replacement boundary and acceptance                                                                                                                                  | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Dictation session, explicit processing/delivery policy, owned previews/cancellation/recovery; resource-specific background admission and cancellable readiness waits | In progress: dictation session/policy/preview/recovery and resource-specific managed runtimes; Run 22 shared native/web playback and Reader current/prefetched cancellation remain. Run 23 queued speech cancellation is notified off capture and running jobs retain their resources through drain. Higgs/remaining readiness, physical budgets, longer Gemma latency decision and installed acceptance remain                                                                                                         |
-| 2     | Serialized output service; brief native main-thread calls; truthful saved/copied/dispatched/confirmed/uncertain/failed outcomes and readback/history linkage         | In progress: Run 19 replaces output/copy/history/cleanup ownership; Runs 20–21 replace Linux clipboard ownership with one native backend, owned Wayland helper and cached dispatch guard. 19 Wayland/helper and 18 X11 checks pass. External selection restoration/clipboard-manager guarantees, platform/installed acceptance and practical paste/overlay/concurrent hardware latency remain                                                                                                                           |
-| 3     | Owned authenticated/versioned runtime adapters; supervised warm workers; local/cloud transport policy; remove third-party source surgery and per-chunk model reloads | In progress: owned Speech/MLX/provider execution and shared transport remain. Run 25 removes the verified orphan PersonaPlex helper, separates scoped Settings Coach/reference-audio capture, and validates an actual built-in Apple answer. Remaining provider/readiness and model resource preparation intersects Stage 4 installers; physical memory/concurrency budgets, full native readiness, installed/platform and real-provider acceptance remain. Per-engine limits are not physical memory budgets           |
-| 4     | Authoritative manifest/capability/readiness contract and verified atomic installer; synchronized hosted/model-drive artifacts and normal managed setup               | In progress: Runs 26–31 replace shared HF/archive, Refine GGUF, STT and OCR folder preparation with staged receipts/activation, scoped credentials and native drain ownership. Run 30 reconciles OCR mutation/readers; Run 31 replaces catalog DTO/control ownership and unsupported declarations. Canonical cross-domain installation/readiness, remaining model-family mutations/readers, full graph/resource/latency and installed/platform/user-path acceptance plus clean OCR/Moonshine publication/mirror remain. |
-| 5     | One native Reader repository/retention rule and document/audio session, concurrent/restart/delete-error convergence                                                  | In progress: Reader audio uses shared permanent cancellation, scoped current/prefetch admission, retained browser pause/seek/cache behavior and atomic cache activation. Native repository/retention, empty-native convergence, honest deletion failures, document generations, concurrent import/open/delete and restart behavior remain                                                                                                                                                                               |
-| 6     | Canonical voice selection/preset/resource state across all consumers, retryable inventories and shared recording/audio policy                                        | In progress: one native/web playback policy covers Listen speech/Voice Changer output, Reader, Story and history. Reference microphone capture now has a scoped native owner; it still needs shared dictation/playback recording admission in this stage. Canonical voice selection/preset schema, materialization, shared resource catalogs/invalidation and normal-user synthesis/hardware acceptance remain                                                                                                          |
-| 7     | Typed workspace actions, record revisions/query ownership, verified orphan cleanup and behavior-based required native acceptance                                     | In progress: Run 25 deletes the verified orphan conversation service, all 21 native commands/types/permissions, startup helper imports and unused translations. Typed workspace actions, revisions, paginated history, remaining onboarding/listen export cleanup and behavior-based required native acceptance remain                                                                                                                                                                                                  |
+Run 74 deliberately replaced eight flat default fields with a saved reference or
+configured voice value. Saved voices remain; old default-selection storage resets
+to the platform default and can be reselected in Listen. No migration writer or
+flat synchronization is restored by this slice.
+
+The November 7 heartbeat admitted all **1,322** Run 74 files unchanged. Run 75
+finishes with **1,329** files: 32 owned paths, 23 admitted existing (including two
+deleted legacy inventory-status files) and nine new. The 31 non-ledger keys,
+including the two intentional absences, are frozen through final verification.
+All unrelated admitted bytes/modes, seven maintenance paths, branch/HEAD, empty
+index and unrelated diff sections are preserved. The authorized October 18
+checkpoint remains `cd0247ad` plus receipt `9bf67c95`; later work stays local and
+uncommitted.
+
+**Overall remains approximately 65% by effort; all seven stages are incomplete.**
+This is an estimate, not a test-count score. No reliable finish date is established.
+The shared-resource source slice is complete; installed normal-user, real-provider,
+artifact, physical latency, recording-budget and remaining ownership/security gates
+are still required.
+
+Run 75 passes **594 frontend tests in 104 files**, build/typecheck/lint,
+**1,412 default / 1,396 mock native tests**, both native checks, strict all-target
+Clippy and rustfmt. Full mocked-native Chromium passes **142/142**, zero retries.
+A final blank-error rendering correction is confined to two frontend files;
+frontend/browser gates were repeated, with 579 native/binding/permission/manifest/
+diagnostic paths proved identical to the accepted native/provider gates.
+Actual System CLI speech materializes/reuses the canonical voice, preserves the
+explicit default, exercises saved/configured selection and produces two decodable
+chunks (37,263 / 34,002 frames at 22,050 Hz, 823 ms combined), including error,
+cancellation and drain assertions. This does not establish installed Tauri/WebKit,
+physical playback, other-provider/platform or physical end-to-end acceptance.
+
+Controlled cached-resource/committed-settings getter probes (1,024 metadata items,
+2,000 samples per condition) have p95 **84 ns idle / 42 ns with background metadata
+serialization**, one resource load. Native selected-voice borrowed reads have p95
+125 ns in both conditions. These are control diagnostics, excluding React/WebKit,
+IPC, filesystem, model/device and physical end-to-end work. No ranking/corpus is
+changed. No new I/O, network, model load, database, blocking lock, serialization or
+wait is added to recording, inference, post-processing, paste or overlay paths.
+
+November 7 dependency scans still fail: moderate development minimatch; four ZIP
+4.6.1 advisories including `RUSTSEC-2026-0429`; Deny unmaintained zbus-family crates
+and yanked `async-executor 1.14.0`. Audit also reports inherited unmaintained/unsound
+transitives. Prior packaged Python advisories remain; no fresh Python audit is
+claimed. No dependency override, suppression or packaged-exploitability claim is
+made. Whole-repository Prettier retains seven inherited failures. All changed
+source and this prefix/entry are formatted; Run 17–74 history bytes remain exact.
+The strict scoped leak scan has no unresolved findings; generated checksum
+findings are reproduced against retained bytes. Full logs and receipts:
+`output/staged-rewrite/2026-11-07-stage6-shared-voice-resources/`.
+
+All **201 Python/runtime**, **168 hosted artifact** and **eight critical recording/
+audio/worker** paths are unchanged. No hosted artifact changes this slice.
+`/Volumes/AI Storage` (UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`) remains absent;
+prior Reader mirroring is pending. Installed rebuilding/launch/notarization and
+distribution were not performed. The persisted automation remains ACTIVE every
+five hours. Independent source work remains, so no pause/completion action occurs.
+
+| Stage | Replacement boundary and acceptance                                                                                                                                  | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Dictation session, explicit processing/delivery policy, owned previews/cancellation/recovery; resource-specific background admission and cancellable readiness waits | In progress: dictation session/policy/preview/recovery and resource-specific managed runtimes; Run 22 shared native/web playback and Reader current/prefetched cancellation remain. Run 23 queued speech cancellation is notified off capture and running jobs retain their resources through drain. Higgs/remaining readiness, physical budgets, longer Gemma latency decision and installed acceptance remain                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 2     | Serialized output service; brief native main-thread calls; truthful saved/copied/dispatched/confirmed/uncertain/failed outcomes and readback/history linkage         | In progress: Run 19 replaces output/copy/history/cleanup ownership; Runs 20–21 replace Linux clipboard ownership with one native backend, owned Wayland helper and cached dispatch guard. 19 Wayland/helper and 18 X11 checks pass. External selection restoration/clipboard-manager guarantees, platform/installed acceptance and practical paste/overlay/concurrent hardware latency remain                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 3     | Owned authenticated/versioned runtime adapters; supervised warm workers; local/cloud transport policy; remove third-party source surgery and per-chunk model reloads | In progress: owned Speech/MLX/provider execution and shared transport remain. Run 25 removes the verified orphan PersonaPlex helper, separates scoped Settings Coach/reference-audio capture, and validates an actual built-in Apple answer. Run 51 integrates VibeVoice with the owned managed worker. Run 52 owns explicit selection/preview preparation cancellation and real child drain. Run 53 retains managed prepared graph/model/use/execution claims through exact drain; Run 54 includes managed voice inventory and all native callers; Run 55 gates readiness on exact cached worker component observations; Run 56 owns atomic provider environment generations and process-held leases; Run 57 gives all managed workers one bounded background idle lease, preserving active/prepared jobs. Remaining runtime graph/capture ownership, physical memory/concurrency budgets, full native readiness and installed/platform/real-provider acceptance remain. Per-engine limits are not physical memory budgets |
+| 4     | Authoritative manifest/capability/readiness contract and verified atomic installer; synchronized hosted/model-drive artifacts and normal managed setup               | In progress: verified shared HF/archive, Refine GGUF, STT/OCR transactions and generation readers; generated native configuration/control descriptors and actual engine readiness; Runs 39–55 replace local-LLM ownership, managed Speech canonical metadata/adapter, startup path writers and managed/native/MLX/LFM/VibeVoice input generations. Remaining physical resource/other-runtime graph ownership, remaining cross-domain UI inventory generations, full fresh-provider environment acceptance, remaining setup owners, cross-domain manifest/readiness consolidation, full graph/resource/latency budgets, installed/platform/user acceptance and clean OCR/Moonshine provenance/publication/mirror remain.                                                                                                                                                                                                                                                                                                     |
+| 5     | Native Reader repository and document/audio session; single retention, disposable view state, owned requests/playback/synthesis/cancellation                         | In progress: Runs 58–70 own atomic repository/generations, actual helper/speech drain, shutdown, restart reconciliation, reserved opens, independent managed runtimes and verified offline alignment with truthful retry. Run 71 owns page/native request lanes, one page-state snapshot, view visibility, actual worker drain and source/page identity. Source ownership boundaries and shared canonical voice resources are implemented; physical budgets and required installed/provider/platform/end-to-end acceptance remain.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 6     | Canonical voice selection/preset/resource state across all consumers, retryable inventories and shared recording/audio policy                                        | In progress: Run 72 owns shared keyed voice enumeration; Run 73 owns atomic native stock materialization. Run 74 replaces flat voice settings with a canonical saved reference/configured value, conditional asynchronous edits, borrowed routing and one default speech snapshot. Run 75 replaces saved-library read caches and catalogue/profile/pack lifetimes with committed settings and one finite keyed resource owner, independent errors/retry and shared invalidation. Remaining recording-admission boundaries/budgets and normal-user native/provider/hardware acceptance remain.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 7     | Typed workspace actions, record revisions/query ownership, verified orphan cleanup and behavior-based required native acceptance                                     | In progress: Run 25 deletes the verified orphan conversation service, all 21 native commands/types/permissions, startup helper imports and unused translations. Typed workspace actions, revisions, paginated history, remaining onboarding/listen export cleanup and behavior-based required native acceptance remain                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Native acceptance, real providers, artifact publication when changed, latency and platform coverage are gates alongside these stages, not optional final polish. Required skips are incomplete/blocked. Do not pause as complete until those gates pass.
-
 ## Run 17 admission: October 14, 14:45 scheduled slot
 
 Heartbeat received at 14:49 Eastern. Branch/HEAD remain `codex/quality-rewrite`
@@ -5995,3 +6042,6997 @@ The five-hour schedule remains ACTIVE with its existing anchor and chat;
 continue Stage 4's canonical manifest/readiness ownership at the next slot.
 The overall estimate remains approximately 60 percent, all seven stages remain
 incomplete, and the audit/native/provider/latency gates above remain explicit.
+
+
+## Run 33 — October 18 23:00 Eastern: STT readiness and canonical catalog
+
+### Admission and boundary map
+
+Resumed from local receipt `9bf67c95ddfcacb13984cb2bdaa499028acaa517`; the
+requested checkpoint is complete. No competing editor was active. Preserve the
+seven maintenance paths recorded above. Admission hashes and check logs live in
+`output/staged-rewrite/2026-10-18-stage4-stt-readiness/`. This run authorizes
+implementation and practical source/browser checks; no additional commit, push,
+installed-app operation or publication is being performed.
+
+Before replacement, `commands/models.rs::build_stt_catalog` treated file
+availability plus selected settings as ready/active and fetched duplicate
+`hf_stt::` rows from a remote collection. Actual prepared identity belongs to
+`model_preparation::EngineSlot`, execution to each transcription resource, and
+queue admission to `ModelPreloads`. Settings `selected_model` drives actual
+dictation, while auxiliary selected STT fields could disagree in catalog reads.
+`ModelsSettings` and onboarding share `ModelCard`/`HubModelCard`; selected cards
+used the label Active without native proof. These are the replaced boundaries.
+
+The target contract is the generated `ModelReadinessState` enum: missing,
+installed, preparing, ready, blocked and failed. STT observes the slot's actual
+activation/removal plus preparation tickets and a weak owned-worker liveness
+signal. Prepared identity remains visible while inference borrows the engine.
+Per-model attempt records separate running/queued work; stale completion/drop
+cannot overwrite a newer retry. Catalog observers use cached atomic projections
+without the engine or queue mutex, file probing, network, model loads or waits.
+Only cold preparation publishes its attempt; activation/removal publishes the
+resident identity, and warm take/restore does not add work.
+
+`build_stt_catalog` now projects only canonical native inventory, with selection
+from the execution setting and active/runnable from actual native readiness.
+The redundant persisted `selected_stt_model_id`/`selected_stt_provider_id` settings,
+normalization, write-rule synchronization, deletion checks and duplicate provider
+mapping are removed in this slice. Read-only overview fields with those names
+are derived from `selected_model` and native metadata. Generic Local API settings
+continue to direct STT selection through its authenticated side-effectful command.
+Collection-only duplicate rows and their STT collection network fetch are
+removed. The superseded inbound collection-ID mapper, alternate provider
+acceptance and unused provider-icon aliases are removed too. Selection accepts
+the canonical provider/model pair advertised by the catalog.
+Apple/system inventory remains. Other TTS/LLM producers adopt the generated enum
+mechanically; deeper cross-domain readiness ownership is still unfinished. The
+owned Speech runtime's unchanged external `downloaded` status normalizes to
+installed only at the native protocol boundary; unknown wire states fail closed.
+
+`ModelsSettings` supplies native readiness to both installed/available cards,
+rejects superseded catalog responses and exposes a retryable refresh error.
+Selected and resident Active labels are separate; failed/blocked reasons are
+readable inline. Selection, download/cancel and inline destructive confirmation
+remain accessible. Onboarding without native proof says Selected. Listen's two
+installation predicates now consume installed, and generated bindings cover all
+callers. UX guardrails apply to status/focus/contrast and unchanged primary flows.
+
+### Validation and continuation
+
+Behavioral, type/build/lint, native source and browser checks are in progress;
+no installed-app, real-provider or physical latency acceptance is inferred.
+No hosted payload, runtime/model manifest, checksum or ranking was changed.
+The five-hour automation remains ACTIVE. All seven stages remain incomplete;
+finish this slice's checks, then continue cross-domain manifest/readiness
+ownership and the previously recorded runtime/output/platform gaps.
+
+### Completed source scope and removed authorities
+
+| Paths | Owner and callers changed | Behavioral evidence |
+| --- | --- | --- |
+| New `model_preparation/readiness.rs`; `model_preparation.rs`; `managers/transcription.rs` and mock | `EngineSlot::activate_observed`/remove publish actual residence; queued preload, explicit cold load, realtime cache miss, background file work and dictation pass preparation tickets. Warm take/restore retain the same engine generation. Cancellation publishes its terminal phase before a catalog-refresh event; activation is authoritative even before the factory returns. OS worker spawn and supervisor failures retain retryable failure state. Mock mode advertises installed/missing, never mock Ready. | Resident borrow/remove/stale restore; simultaneous running/waiting models; cancelled queue entries/native drain; stale completion and failure reporter; panic/drop/retry; independent catalog reads while both execution-slot and queue mutexes are held. |
+| `owned_speech_runtime.rs`, `owned_pcm.rs` | Actual owned-session liveness supplies a weak observer. No new health request, process/model lease or inference probe. MLX, Gemma and Higgs wrappers share the same observation boundary. | Session stop/drop becomes failed; observer does not increase strong lease count. Existing owned-runtime/PCM native tests are included in the Rust suites. Python artifacts and protocol are unchanged. |
+| `model_platform.rs`, `commands/models.rs`, `tts.rs`; generated `src/bindings.ts` and canonical native fixture | Generated six-state contract; canonical STT inventory and provider validation; execution setting drives selection, actual foreground resource drives Active and Ready. TTS/LLM enum conversions are mechanical and do not complete those domains' readiness owners. External Speech `downloaded` normalizes to installed; unknown external status labels map to blocked. | Canonical inventory cardinality/unique IDs and Apple/system preservation; all canonical model/provider pairs, Qwen ownership, selected/preparing versus resident active state, failure details; enum serialization and runtime boundary mapping. Generated bindings regenerate identically, and the TTS control contract stays unchanged. |
+| `settings.rs`, `write_rules.rs`, `managers/model.rs`, `http_api/settings_contract.rs`, `components/ui/ProviderIcon.tsx` | Removed persisted STT model/provider mirrors, default reconciliation, write-rule mirroring, deletion/fallback synchronization helper, duplicate provider mapping, STT collection fetch/constants/mapper/alternate selection branch and two unused icon aliases. All model selections, disconnect compare-and-set, deletion fallback and rule snapshots use `selected_model`. Read-only overview selection fields are derived. Authenticated Local API/MCP routes and settings transactions remain. | Round-trip test proves obsolete settings cannot override or be written alongside the canonical execution setting. Existing settings, write-rule, mutation, public API and command-contract tests pass. No temporary STT alias migration path remains. |
+| `ModelsSettings.tsx`, `ModelCard.tsx`, `HubModelCard.tsx`, Listen's `useListenSpeechState.ts` | Both Model Hub lists use native readiness. Superseded success/error responses are ignored; a refresh failure removes stale readiness badges and provides Retry. Failed/blocked reasons are readable inline. Shared onboarding consumers say Selected without native readiness proof. Every selectable card has a visible Select button, including cards with nested delete/source controls; pending selection keeps the same focusable button, reports aria-disabled and prevents repeated requests. Listen's two installed predicates use the generated installed state. | All six badge states; selection versus activity; readable failure/retry; stale success/error fencing and recovery; pending focus retention and duplicate suppression. Real Chromium checks keyboard Enter, focus styling, a 44px target, model-state events, failed snapshot and explicit Retry with mocked native IPC. Download/delete confirmations remain unchanged and covered. |
+
+Only these source boundaries were replaced. Other TTS/LLM producers still infer
+some runnable/active state from files or configuration, and the combined overview
+still waits for the existing TTS collection/catalog refresh. This is an explicit
+remaining Stage 4 boundary, not evidence of cross-domain readiness completion.
+The new enum does not establish actual synthesis, credential or model readiness.
+
+### Final verification and latency evidence
+
+Current-scope logs are in
+`output/staged-rewrite/2026-10-18-stage4-stt-readiness/`.
+
+- Frontend: **466 tests in 89 files pass**, with full build, lint, strict browser
+  test types and generated-notice checks passing in `frontend-results.json`.
+  Focused readiness coverage is **14 component tests**,
+  including delayed selection and out-of-order snapshots. Initial test-mock
+  initialization and an unused test import were corrected; their failed logs
+  are retained where not superseded by final passing runs.
+- Native source: **1,084 default Rust tests pass, 61 ignored**; **1,068 CI-mock
+  tests pass, 49 ignored**. The new ignore is an explicitly run opt-in CPU timing
+  test, not a skipped required native acceptance flow. Default/mocked all-target
+  Clippy with warnings denied, locked Cargo check and rustfmt pass.
+  `native-final-results.json` records the sequence; the final canonical-provider
+  cleanup has a separate full default run and final default/mocked checks.
+- Browser: **55/55 Chromium scenarios pass** (`browser-all-final.log`), plus
+  the focused final readiness flow. They use production components with mocked IPC. They cover selection/preparation,
+  readable worker failure, snapshot retry, preserved keyboard focus through a
+  delayed native selection and no duplicate selection requests. They do not
+  establish installed-app, native destination, real-provider or platform proof.
+- Security/dependencies: Bun audit passes. Cargo audit and deny still fail on
+  updater ZIP `RUSTSEC-2026-0367`, `-0368`, `-0369` and existing maintenance
+  advisories, including zbus_names/zvariant/zvariant_derive. There is no new
+  dependency, suppression or clean-audit claim. Scoped before/current secret
+  scanning found **zero leaks across 46 before/current text versions from 24
+  changed paths**, including both new source files (`gitleaks-final.log`). The
+  prior broader checkpoint scan remains partial and is not promoted to completed security coverage.
+- Latency: no added recording/inference/post-processing/paste/overlay network,
+  disk, database, model load or wait. Warm engine take/restore is unchanged.
+  Cold preparation publishes small metadata snapshots, and observation avoids
+  engine/admission locks. For **64 catalog rows over 4,000 samples** in the
+  unoptimized native unit binary, idle projection **p50/p95 25.291/38.666 µs**;
+  under continuous concurrent cold-publication load **28.000/32.375 µs**. These
+  are narrow CPU measurements, not a before/after whole-app or provider latency
+  benchmark. Physical concurrent recording/inference/paste and memory acceptance
+  remain required. UX uses existing readable text tokens and button contrast,
+  a visible focus ring, keyboard actions and inline destructive confirmations.
+
+The final preservation proof confirms all seven inherited maintenance paths
+remain byte-identical to admission and all other tracked/untracked source
+changes are within this 24-path slice (`final-preservation-proof.json`). The real index
+is unchanged and no new commit, push, merge, installed-app operation, model
+benchmark or publication occurred. No hosted runtime/model payload, manifest,
+checksum or ranking changed; no mirror write is required for unchanged artifacts.
+The expected external mirror was not mounted at the live check (`external-storage.json`);
+prior OCR/Moonshine artifact reconciliation remains open.
+
+### Exact next action
+
+Continue Stage 4 from `commands/models.rs::build_model_platform_overview`,
+`TtsManager::domain_catalog`, `build_llm_catalog` and their actual preparation
+owners. Separate STT readiness refresh from the unrelated TTS collection/runtime
+work; replace remaining TTS/LLM file/configuration readiness guesses with actual
+preparation/credential/session state. Keep refresh/preparation out of recording
+and inference. Reconcile the cross-domain canonical manifest, mutation revisions,
+deleted-model metadata cleanup, graph activation rollback and remaining warm
+generations before claiming Stage 4 complete.
+
+Carry forward Stage 3's managed Speech cancellation/drain and sidecar shutdown
+admission, Windows same-process selection destination verification, native
+installed/platform/provider acceptance, hosted artifact reconciliation and
+physical latency gates. Reader repository/retention, canonical voice resources,
+workspace/history actions and final required-flow acceptance remain Stages 5–7.
+No stage or overall goal is declared complete; the approximate overall scope
+estimate remains about 60 percent rather than a test-count percentage.
+
+The automation was verified ACTIVE in this chat with its existing five-hour
+anchor. Next starts: **October 19 at 04:00, 09:00 and 14:00 America/New_York**,
+then every five elapsed hours. Independent source work remains available; keep
+the automation running.
+
+
+## Run 34 — October 19 04:00 Eastern: independent domain catalog queries
+
+### Admission, current behavior and target owner
+
+Continue Run 33 without resetting its uncommitted source. HEAD remains the
+reviewed checkpoint receipt `9bf67c95ddfcacb13984cb2bdaa499028acaa517` on
+`codex/quality-rewrite`. No other live editor or compiler owned this checkout
+at admission; previous review agents are completed or errored. All admission
+fingerprints and before-versions are in
+`output/staged-rewrite/2026-10-19-stage4-domain-catalog/`. Preserve all seven
+inherited maintenance files and every prior rewrite change outside this slice.
+
+Current behavior: `ModelsSettings` requests `get_model_platform_overview` on
+model/selection refresh. `build_model_platform_overview` waits for both the TTS
+remote collection request and `TtsManager::domain_catalog` before reading STT
+readiness. STT therefore depends on unrelated runtime/network preparation even
+though its own projection is cached. The previous native STT readiness owner,
+settings/selection authority, request generations and inline retry are sound
+and remain.
+
+Target: one generated domain-catalog query chooses exactly one lazy source.
+STT reads canonical native inventory plus actual engine readiness; LLM and TTS
+retain their current respective builders. The aggregate overview uses those
+same sources for callers that need every domain and selection metadata.
+`ModelsSettings` consumes the STT-only query with its existing generation/error
+policy; the aggregate-overview dependency is removed from that panel. Register
+the new native command, desktop permission, generated bindings, canonical test
+contract and all affected source/browser fixtures together. No new domain
+source of truth, readiness guess, cache, poll, startup preparation or fallback
+transport is introduced.
+
+The request is a settings/Model Hub read path. It removes unrelated TTS network/
+runtime waits and adds no recording, inference, output, overlay or model-load
+work. Preserve download/cancel, Select, visible readiness/retry, keyboard focus,
+44px targets, existing text contrast and inline deletion confirmation under the
+UX guardrails. This slice does not mark deeper TTS/LLM readiness, canonical
+manifest ownership, installed/provider/platform acceptance or the overall goal
+complete. No hosted artifact or benchmark changes are planned. No new commit,
+push, app rebuild or publication is authorized by this heartbeat.
+
+The full caller trace also identified TTS-only Story metadata, the shared voice
+catalog hook (initial/storage-change refresh), and Listen's speech catalog state.
+They consume only TTS providers/models and will use the same domain query; no
+selection or preset schema is derived anew. TTS selection's duplicate collection/
+merge sequence will call the same native domain builder. Cross-domain language
+sync, health and authenticated public API overview callers retain their existing
+aggregate/selection contract. Their source paths are explicitly included in
+this slice before replacement; the previous Listen changes remain intact.
+
+
+### Completed source scope, callers and deleted authorities
+
+| Paths | Trigger, owner and resulting behavior | Verification / remaining limit |
+| --- | --- | --- |
+| `src-tauri/src/commands/models.rs` | `get_model_catalog(domain)` runs the selected lazy source on the existing background-worker boundary. `build_domain_catalog` is shared by that query, the full overview and TTS selection. STT never constructs the TTS runtime/collection or LLM source; LLM does not inspect STT/TTS. Removed both duplicated TTS collection/join/augmentation sequences. No whole source file was deleted. | Three new tests cover STT and LLM isolation plus real background workers with a deliberately suspended TTS source. Existing canonical inventory/provider/selection tests pass. TTS and LLM readiness semantics are retained, not declared complete. |
+| `src-tauri/src/lib.rs`; `src-tauri/permissions/app-commands.toml`; generated `src/bindings.ts`; `tests/contracts/native-api.ts` | Registered the typed native domain query and desktop permission with its generated `ModelDomain`/`DomainCatalog` contract. Overlay permissions and authenticated public API/MCP contracts are unchanged. | Binding generation succeeds; command/permission contract tests, default/mock native checks and frontend/browser types pass. No raw IPC fallback or second descriptor schema. |
+| `src/lib/modelPlatform.ts`; `src/lib/modelPlatform.test.ts` | Thin generated-command wrapper returns the requested catalog or throws the native/transport failure. Aggregate wrapper remains for aggregate callers. | All three domain values, native and transport errors, explicit retry and retained aggregate/selection calls are covered. |
+| `src/components/settings/models/ModelsSettings.tsx`; `src/components/settings/models/ModelsSettings.test.tsx` | Model/selection events and explicit Retry request STT directly. Existing request generations, native readiness, stale-error suppression, Select buttons, focus and download/deletion controls remain. The panel no longer depends on the aggregate overview. | Component out-of-order success/error and retry tests pass. Chromium verifies Ready and keyboard selection while unrelated aggregate TTS is pending or failed, plus preparation/failure/retry and focus continuity. IPC is mocked; installed runtime remains unverified. |
+| `src/components/settings/general/listen/useListenSpeechState.ts`; `src/hooks/useTtsVoiceCatalog.ts`; `src/components/story-studio/StoryStudioSection.tsx` | Listen catalog refresh, shared voice-catalog initial/storage refresh and Story expression metadata request TTS only. Private state holds `DomainCatalog`; selection, voice/preset materialization, inventory-error behavior and renderable controls retain their existing owners. Removed these sole-domain aggregate dependencies. | Full frontend tests/build/lint pass. Listen tuning/absence browser flows pass while the aggregate overview is failed/pending, with only the TTS query observed. Actual voice listing, preset creation and decodable provider synthesis remain required Stage 6/native acceptance. |
+| `tests/app.spec.ts` | Native mock implements the generated domain query with separate STT versus aggregate fault controls. Two new browser cases assert STT independence; existing readiness and two TTS tuning cases exercise aggregate faults. Corrected an inherited pinned-delivery mock to return the native vector instead of a second typed-result wrapper. | All 57 Chromium scenarios pass after the fixture correction. The pinned recovery implementation and shutdown implementation are unchanged. No required scenario was skipped and no timeout was increased. |
+
+Retained aggregate callers were traced: `stores/settings/languageActions.ts`
+coordinates STT/TTS language and selection, `settings/FeatureHealthCheck.tsx`
+uses all three domains, and `http_api/mod.rs::handle_model_platform` exposes the
+authenticated complete overview to public API/MCP/CLI consumers. Their response
+and selection contracts remain. The TTS-disabled branch of language sync still
+requests the aggregate and is an explicit follow-up optimization requiring
+action-level tests; this run does not claim every conditional sole-domain branch
+has been converted. The aggregate still waits for TTS as its complete contract
+requires. No new poll, cache, runtime lease or startup preparation was added.
+
+### Final verification, review and latency evidence
+
+Evidence is in `output/staged-rewrite/2026-10-19-stage4-domain-catalog/`.
+The complete 14-path slice was reviewed against admission before-versions,
+including inherited changes inside touched files; `review.diff` records only
+this run and `complete-cumulative-scope.diff` records the cumulative worktree.
+
+- Frontend: **470 tests in 89 files pass**, plus build, lint, strict browser
+  test types, formatting and notice checks. Focused domain/contract/component
+  coverage is **14 passing tests**. See `frontend-results.json`,
+  `frontend-focused.log` and `final-small-results.json`.
+- Native source: **1,087 default tests pass, 61 ignored**; **1,071 CI-mock
+  tests pass, 49 ignored**. No new ignored test. Both all-target Clippy modes
+  with warnings denied, locked Cargo check and rustfmt pass. The final full
+  sequence follows the shared TTS-selection builder change; see
+  `native-final-results.json`. Seven focused catalog tests also pass in
+  `native-concurrency-final.log`.
+- Browser: **57/57 Chromium scenarios pass** (`browser-all-confirmed.log`).
+  An earlier expanded run passed 56 and timed out after 30 seconds in the
+  existing quit-status scenario (`browser-all-final.log`). Its snapshot also
+  exposed the inherited double-wrapped pinned-delivery fixture, which emitted
+  an unrelated recovery toast; the fixture is corrected. The timeout's cause
+  is not established. The quit flow then passed **3/3 traced isolated repeats**
+  (`browser-quit-investigation.log`) and the entire suite passed. Production
+  shutdown/recovery code, timeout settings and required-flow coverage were not
+  changed to obtain that result. Browser IPC is mocked; real WAV decoding in
+  existing playback cases does not establish provider or installed-app proof.
+- Security/dependencies: Bun audit passes. Cargo audit and deny remain blocked
+  by existing updater ZIP `RUSTSEC-2026-0367`, `-0368`, `-0369` and maintenance
+  advisories including zbus_names/zvariant/zvariant_derive. No dependency was
+  changed or finding suppressed (`security-results.json`). Final scoped
+  Gitleaks checks cover **28 before/current text versions from all 14 paths**
+  with zero findings; only the existing exact `hf_tts_collection_[0-9]+`
+  fixture false positive is excluded. This does not complete the prior broad
+  checkpoint security scan or resolve the dependency gate.
+- Latency and UX: STT refresh avoids the unrelated TTS runtime/network wait.
+  Existing inventory availability checks remain on the background catalog
+  path. Recording, inference, post-processing, paste and overlay work is
+  unchanged; no added model load, disk/database work, blocking lock or wait on
+  those paths. One unoptimized native fixture measured **2,285 microseconds
+  for 42 canonical rows** through the actual background-worker helper while
+  an independent TTS source remained deliberately suspended. This single
+  worker/metadata sample is not a before/after benchmark, percentile, real
+  provider timing or physical concurrent-load acceptance. Keyboard Enter,
+  visible focus, existing 44px targets, readable status/error text and inline
+  destructive confirmations were preserved under the UX guardrails.
+
+The final preservation proof checks all 1,213 admission paths. Every change is
+inside the 14 owned paths; the seven inherited maintenance paths and all prior
+Run 33 work outside the slice remain byte-identical to admission. The real index
+and HEAD are unchanged (`final-preservation-proof.json`). No commit, push,
+merge, installed-app rebuild, model benchmark or product publication occurred.
+No hosted runtime/model payload, manifest, checksum or ranking changed, so no
+mirror/hosted write is required for this slice. Prior artifact reconciliation
+and required real-provider, installed/platform and physical latency evidence
+remain open; no current drive-availability claim is made here.
+
+### Exact next action and schedule
+
+Continue Stage 4 from `TtsManager::domain_catalog`, `build_llm_catalog` and the
+actual preparation/credential/session owners. Replace remaining file/config
+readiness guesses, keeping preparation and refresh outside recording/inference.
+Reconcile the authoritative cross-domain manifest, mutation revisions,
+deleted-model metadata, graph activation rollback and remaining warm generations
+before declaring Stage 4 complete. Cover language-sync actions before replacing
+its remaining conditional aggregate dependency.
+
+Carry forward managed Speech cancellation/drain, sidecar shutdown admission,
+Windows same-process field-destination safeguards, required hosted artifact
+reconciliation, installed/provider/platform acceptance and physical latency
+verification. Reader repository/retention, shared voice resources/audio,
+workspace/history actions and final required-flow acceptance remain Stages 5–7.
+All seven stages and the overall goal remain open. The coarse overall estimate
+remains approximately **60 percent**; passing test counts are not goal coverage.
+
+The automation is verified **ACTIVE** with the existing five-hour anchor
+(`automation-status.json`). Next starts: **October 19 at 09:00, 14:00 and 19:00
+America/New_York**, then every five elapsed hours. Independent source work
+remains available; keep the automation running.
+
+
+## Run 35 — October 19 09:00 Eastern: owned local LLM readiness
+
+### Admission and replacement map before implementation
+
+Continue the uncommitted Run 33–34 work on `codex/quality-rewrite` at receipt
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`. No other live implementation owner
+or build was found. Fingerprint all admission paths and preserve the seven
+maintenance files plus earlier source work outside this slice. Evidence:
+`output/staged-rewrite/2026-10-19-stage4-local-llm-readiness/`.
+
+Current local LLM execution is owned by `local_llm::RuntimeProcess` and
+`ensure_server`; model files alone currently make Refine rows runnable and the
+configured LLM overview invents Ready/Active. A provider-level running boolean
+cannot establish which model is prepared. Refine's `active` means selection,
+and `runnable` actually gates lazy preparation. Target: reuse the engine
+preparation/readiness owner for the actual local process, publish preparation,
+activation, failure, process exit, replacement, idle stop and explicit shutdown;
+project that same observation in Refine and the generated LLM domain catalog.
+Native liveness inspection stays on background catalog reads with nonblocking
+process admission. Warm inference keeps the existing resolution/health requests;
+no extra network, disk, model load, serialization or blocking lock is added.
+
+Replace the Refine descriptor's misleading selection/action field names with
+`selected` and `can_select`, update all native constructors, generated contracts,
+frontend consumers and browser fixtures together. Local rows additionally carry
+native readiness and readable issues; cold installed models remain selectable,
+and selected failed/stopped models have an explicit accessible preparation
+retry. Cloud/Ollama/TTS readiness still needs its own actual provider execution
+observation; this slice does not claim those boundaries complete. Preserve
+Apple/system entries, existing setup/import/cancel/privacy/generation/settings
+transactions and all download/deletion confirmations. Apply UX guardrails for
+visible state, focus/keyboard access, existing contrast and target sizes.
+
+Planned source paths are in `owned-paths.json`; expand the map before any
+additional boundary is edited. No hosted artifact/checksum/manifest/ranking
+change is planned, no new commit or installed-app rebuild is authorized.
+Implementation, behavioral/native/browser checks and practical source timing
+remain in progress. Refresh this section with exact validation and next action
+before ending the run. Keep the five-hour automation ACTIVE.
+
+
+The selection trace found writable `selected_llm_provider_id`/`selected_llm_model_id`
+mirrors in settings, native command adapters, startup Ollama reconciliation,
+Refine deletion/selection, preference updates and public settings commands.
+The execution owner is already `post_process_provider_id` plus
+`post_process_models`; the mirror fields can disagree after settings/rule
+changes. Extend this same selection-contract slice to remove both persisted
+mirrors, their defaults/synchronization and public alias setters together.
+Read-only model-overview selection fields remain derived from execution settings.
+The six additional source paths and their before-versions were recorded in
+`owned-paths.json` before editing. Canonical preference transactions, API auth,
+startup compare-and-set and deletion fallback remain complete.
+
+
+The first mock-build gate exposed that the formerly STT-only readiness module
+was compiled out of the CI-mock library, although local LLM execution still
+exists there. Move the shared owner to unconditional `model_readiness.rs` and
+remove `model_preparation/readiness.rs`; update the actual engine-slot,
+transcription and local-LLM imports rather than leaving a compatibility export.
+Only STT-specific observer methods remain gated with the STT engine. Expanded
+before-versions include `model_preparation.rs` and transcription's import change;
+its earlier Run 33 implementation remains intact. This is a shared ownership
+move, not a mocked replacement for local LLM readiness.
+
+
+Final latency review rejected full Refine catalog invalidation for the new
+runtime-status event: it would repeat filesystem/HF/provider discovery during
+cold post-processing preparation. Extend this slice with a generated cached
+readiness projection and a small `useRefineCatalog` owner. Runtime events query
+only cached selection/readiness plus nonblocking child liveness; full metadata
+refresh remains tied to existing mount/focus/storage/install triggers. Separate
+catalog and status errors/generations, merge a newer status snapshot over an
+older full response, and defer an early status request until metadata exists.
+Map and back up `model_platform.rs` and desktop permissions before changing them;
+new hook and behavioral tests are recorded in `owned-paths.json`. Remove the
+component's superseded catalog state/request implementation in the same slice.
+
+
+### Completed source scope and all affected callers
+
+| Paths | Ownership replacement, trigger and deleted path | Evidence / limit |
+| --- | --- | --- |
+| `src-tauri/src/local_llm.rs` | Actual process preparation, health completion, exit observation, replacement, idle stop and shutdown publish readiness. Model-path metadata uses ArcSwap instead of its former read/write mutex. Abandoned cold loads move their existing start permit into blocking kill/reap cleanup; stale cleanup cannot remove a newer generation. Expired idle generations are checked under process ownership and active requests defer idle stop. | Real child-process tests cover cancellation/drain admission, stale cleanup, exit/failure/retry, residence versus selection/activity and idle expiry. Cached status does not wait while the process mutation mutex is held. Existing warm file-identity and health checks remain; no extra inference probe. Client activity is an observation, not proof of uninterruptible HTTP-server drain. |
+| New `src-tauri/src/model_readiness.rs`; deleted `src-tauri/src/model_preparation/readiness.rs`; `src-tauri/src/model_preparation.rs`; `src-tauri/src/managers/transcription.rs` | One shared preparation/residence owner serves STT slots and local LLMs. The former nested owner is deleted, with direct imports updated and no compatibility re-export. Optional weak request activity does not retain the runtime. Failed retry details survive an ended prepared generation. STT-only helpers remain gated with that engine, while shared readiness compiles in mock libraries too. | Existing slot/queue/cancellation/weak-lifetime tests remain in both Rust suites. Transcription changes outside the owner move are an import update; audio/STT algorithms, leases and warm take/restore remain intact. |
+| `src-tauri/src/llm_client.rs` | All ordinary local-LLM chat/schema/streaming callers observe request activity around their existing request. Warm preparation and UI selection do not invent active inference. | Native counter/overlap/drop tests and the real GGUF diagnostic exercise the activity boundary. Actual provider cancellation/drain and request admission remain Stage 3 work. |
+| `src-tauri/src/commands/models.rs`; `src-tauri/src/refine_models.rs` | Local LLM descriptors use the prepared-process owner. Refine `active`/`runnable` are replaced with `selected`/`can_select`; all local/HF/Ollama/LM Studio/managed constructors, sorting, selection and deletion callers are updated. Refine adds native readiness/issues. A selected cloud configuration retains selection when its credential is absent. | Native projections test installed/preparing/ready/failed/missing independently from selection and action eligibility, credential absence and removed JSON field names. Other model-platform LLM providers still need actual readiness producers; their configured-file guesses are not declared repaired. |
+| `src-tauri/src/settings.rs`; `src-tauri/src/settings/update.rs`; `src-tauri/src/settings/update/tests.rs`; `src-tauri/src/commands/post_process.rs`; `src-tauri/src/http_api/settings_contract.rs`; `src-tauri/src/lib.rs` | Removed persisted `selected_llm_provider_id`/`selected_llm_model_id`, their defaults/normalization, provider/model synchronization, startup Ollama mirror repair, Refine mutation mirrors and public alias setters. `post_process_provider_id` plus `post_process_models` is the sole execution choice. The public overview retains derived read-only selection fields. A nonblocking cached projection reads only those two strings for status refresh; it cannot initialize a store or read credentials. | Serialization proves obsolete fields cannot override or be written alongside canonical choices. Preference, policy, startup compare-and-set, deletion fallback, settings and public API tests pass. Removed preference aliases reject writes; canonical command routes and authentication remain. No storage compatibility bridge is left. |
+| `src-tauri/src/model_platform.rs`; `src-tauri/permissions/app-commands.toml`; `src-tauri/src/lib.rs`; generated `src/bindings.ts`; `tests/contracts/native-api.ts` | Shared `ModelReadiness` is generated. `get_refine_model_readiness(model_ids)` returns cached canonical selection and native states from existing owners on a background worker. It performs no model discovery, filesystem/HTTP/keychain call, store fallback or blocking admission. Register its app permission and generated/fixture contract together; overlay access is unchanged. | Typed contract/permission tests, generation, frontend types and default/mock builds pass. Held-process-lock testing establishes nonblocking observation. Public Local API/MCP/CLI full-overview adapters retain their authenticated route and derived selection contract; no new public endpoint was introduced. |
+| `src/components/settings/llm/useRefineCatalog.ts`; `useRefineCatalog.test.tsx`; `RefineModelsSettings.tsx` | One hook owns metadata and cached-status requests, independent errors, generations, early invalidation and newer-status merging. Deleted the component's old catalog request/state implementation. Worker events and local selection completion use the cached getter; existing mount/focus/storage/install triggers retain full discovery. Native failures remain readable, unverified Ready badges clear and each resource has its own Retry. Selected failed/stopped local models can prepare again, and selected models with a missing runtime retain Set Up & Use. | Seven hook tests cover no repeated discovery, independent failures/retry, stale success/error, deferred initial status, newer-state merging and incomplete snapshots. Browser asserts a worker preparation/failure/retry cycle does not increase full-catalog request count. Select remains focusable with a 44px target and suppresses repeated requests. Missing-credential and runtime setup flows remain keyboard accessible. |
+| `src/components/settings/llm/RefineModelsSettings.tsx`; `tests/app.spec.ts` | Status labels distinguish selection, available setup and native readiness. Removed competing autofocus/frame focus ownership in the credential dialog; one layout effect focuses before paint and restores its opener, while the existing key handler traps Tab and handles Escape. Updated all typed native fixtures and added five browser flows. | Final **62/62** browser scenarios pass. Three traced repeats each of quit status and credential focus pass. Destructive/download cancellation confirmation and existing source controls retain their handlers; no window.confirm, new navigation step or timeout extension. |
+| `docs/architecture/staged-rewrite-progress.md` | Updated this current scope, top inventory, contracts, evidence, remaining gates and exact continuation. | Before/current review and preservation fingerprints cover every owned path, including moved and new files. |
+
+The source scope is **23 paths**, including one deleted nested readiness source
+and three new files (shared owner, hook and hook tests). All consumers discovered
+through command/type/setting/provider aliases were traced. Remaining occurrences
+of `selected_llm_*` are read-only overview projections and negative tests, not
+writable settings or synchronization. Generated Refine fields have no old-name
+fallback. Full metadata and cached status share the same underlying readiness
+owner; the new query is a projection, not a second runtime/selection authority.
+
+### Final verification and review
+
+Evidence root: `output/staged-rewrite/2026-10-19-stage4-local-llm-readiness/`.
+
+- Frontend: **477 tests in 90 files pass**, plus build, lint, strict browser
+  types, formatting and notices (`acceptance-results.json`). The focused
+  hook/command pass is **11 tests**, including seven new controller tests.
+- Native source: **1,098 default tests pass, 61 ignored**; **1,082 CI-mock tests
+  pass, 49 ignored**. No new ignored test. Default/mock all-target Clippy with
+  warnings denied, locked Cargo check and rustfmt pass. `native-final-results.json`
+  contains the final default/check/Clippy results and a mock test build failure
+  from exhausted disk, not an assertion failure. `native-retry-results.json`
+  records the identical mock command passing after generated-cache cleanup.
+  Earlier nonminimal-boolean and mock-module compilation errors were fixed;
+  the shared module now has a single always-compiled owner.
+- Browser: **62/62 Chromium scenarios pass** in the final sequential run
+  (`browser-all-accepted.log`, `acceptance-results.json`). Earlier selectors
+  accidentally matched unrelated provider Ready labels, and delayed metadata
+  fixtures assumed a particular initial mount count; selectors are scoped and
+  the next response is explicitly armed. A full run then exposed the credential
+  dialog's frame-before-focus Escape gap and an existing first-test quit timeout
+  (`browser-all-before-layout-focus.log`). The dialog now focuses synchronously.
+  Both focused cases passed **3/3 traced repeats each**, followed by the passing
+  full suite. Quit-timeout cause remains unconfirmed; shutdown production code,
+  timeouts and required-flow coverage were unchanged. Passing traces are copied
+  under `focus-traces/` with hashes. Browser IPC remains mocked.
+- Real-provider diagnostic: the existing opt-in GGUF fixture passes **1/1** using
+  a checksum-verified **105,454,432-byte** publisher model, one model file at HF
+  commit `09816acd5d99df7be770d85ea30822623dab342c`, and the pinned llama.cpp
+  `b10516` runtime (`real-provider.log`). It checks preparation/Ready, activity
+  around a nonempty real chat response, byte-identical atomic replacement
+  rejection, child exit/failure and owned reap. Preparation including transfer
+  measured **12,835.207 ms**, load polling **1,238.006 ms**, one chat **68.844 ms**.
+  These are disposable native fixtures and readiness diagnostics, not full-suite
+  quality/ranking, installed-app, or normal catalog-to-app acceptance. Model and
+  runtime bytes were not changed or copied into the user's stores.
+- Timing: over **4,000 samples**, the added request-activity guard's narrow
+  metadata work under concurrent catalog observation measured **p50 42 ns,
+  p95 84 ns** in an unoptimized unit binary (`native-focused-final.log`). This
+  excludes the full warm-readiness query and inference/paste/overlay paths.
+  The retained file-metadata diagnostic is for a prior change and is not promoted
+  to a before/after measurement for this slice. Warm inference retains its
+  existing filesystem/health work; new state is small atomic/cached metadata.
+  Worker events no longer trigger full discovery. Cached status reads do not
+  block settings/process mutation or consult disk, HTTP, keychain or models.
+  Physical end-to-end and concurrent-load timing/memory acceptance remain open.
+- Security/dependencies: Bun audit passes. Cargo Audit/Deny still fail on
+  updater-transitive ZIP `RUSTSEC-2026-0367`, `-0368`, `-0369`, with existing
+  maintenance/platform advisories including zbus_names/zvariant/zvariant_derive.
+  There is no dependency change, suppression or clean-audit claim. Final scoped
+  default-rule Gitleaks covers **42 before/current text versions from 23 paths**
+  with zero findings; the sole exception remains the exact existing
+  `hf_tts_collection_[0-9]+` fixture false positive. The earlier broad checkpoint
+  secret scan remains partial and is not promoted to complete coverage.
+
+Disk recovery was limited to **94 generated Vox Jot debug incremental cache
+directories**, with no live compiler. Free space rose from **0.215 to 24.801 GiB**
+(`cache-cleanup.json`), after which the mock suite passed. Source, model/runtime
+stores, installed app, release bundles and notarization material were untouched.
+The final source-preservation proof checks all **1,213 admission paths** and the
+new/moved files. Seven inherited maintenance files and prior rewrite work outside
+these mapped paths remain byte-identical. The frozen non-ledger source scope
+matches validation, staging is empty and HEAD remains `9bf67c95`. No commit,
+push, merge, installed-app operation or product distribution occurred.
+
+No Python runtime/adapter, hosted payload, model/runtime manifest/checksum,
+benchmark row/rank or external copy changed; no artifact synchronization is
+claimed or required for unchanged bytes. `external-storage.json` confirms the
+expected AI Storage UUID and existing mirror at
+`/Volumes/AI Storage/Apps/Models/VoxJot`. Its prior access blocker is cleared;
+clean OCR/Moonshine artifact reconciliation is still outstanding. Required
+installed macOS, native destination, Windows/Linux, fresh-host provider and
+physical latency acceptance remain separate from the source/browser/fixture
+results above.
+
+### Exact next action
+
+Continue Stage 4 from `TtsManager::domain_catalog`, `build_llm_catalog`'s remaining
+remote/managed producers and the actual preparation/credential/session owners.
+Complete the canonical cross-domain manifest and readiness/action descriptors,
+installation/receipt reconciliation, file-version/warm-generation invalidation,
+terminal preparation metadata cleanup and mutation revisions. Native local LLM
+session authentication, HTTP cancellation/drain and competing request admission
+still need Stage 3 reconciliation; client activity alone does not prove backend
+inference has drained. Resolve prior OCR/Moonshine artifacts against current
+provenance and authorization requirements now that the mirror is available.
+
+Carry forward the Windows same-process field-destination safeguard, remaining
+output/platform acceptance and Stages 5–7's Reader repository, canonical voice
+resources, typed workspace/history actions and required-flow acceptance runner.
+All seven stages and the overall goal remain incomplete. The last coarse scope
+estimate remains approximately **60 percent**, not a percentage derived from
+passing tests. Independent source work remains available.
+
+Automation is verified **ACTIVE** (`automation-status.json`), with next starts
+**October 19 at 14:00 and 19:00, October 20 at 00:00 America/New_York**, then every
+five elapsed hours. Continue the next coherent slice without overlapping edits.
+
+
+## Run 36 admission: October 19, 14:00 scheduled slot
+
+HEAD remains `9bf67c95` on `codex/quality-rewrite`. Prior review agents are
+completed/errored; no competing compiler or implementation worker is active.
+Admission fingerprints and before versions are in
+`output/staged-rewrite/2026-10-19-stage4-mlx-tts-readiness/`. Preserve all inherited
+maintenance and Run 33-35 changes. No commit or installed-app rebuild is authorized.
+
+Mapped MLX TTS boundary: `TtsManager::mlx_audio_runtime_state` calls installed
+weights Ready; domain projection infers activity from selection. Execution already
+uses authenticated owned `MlxTtsLease` acquire/voices/synthesis/release, an actual
+process liveness signal, one shared MLX resource gate and reaped cancellation.
+Target: extend the existing native readiness owner with counted model claims;
+Sidecar preparation owns its attempt through environment/load errors and the
+confirmed lease publishes readiness. Only actual synthesis counts as activity.
+Final release conservatively returns Installed: the backend's idle GPU cache
+without a held native model claim does not establish a prepared execution lease.
+Process exit/restart, overlap, failed/cancelled preparation and stale releases
+must preserve exact ownership. Remove installed-as-Ready and selected-as-active
+for MLX rows. Native readiness remains distinct from UI action eligibility, so
+installed/retryable models stay accessible through Listen, presets and automatic
+language selection. Other TTS/remote providers remain the next unfinished slice.
+
+Latency boundary: add small cached/atomic observation to existing preparation
+and synthesis ownership; no new disk/HTTP/model load, blocking mutex, polling or
+extra await on inference/recording/output. Existing catalog discovery retains
+its current trigger; this slice adds no runtime-event catalog rediscovery.
+Use UX guardrails for visible preparation/failure/selection, existing card/focus
+patterns, contrast, inline destructive confirmation and keyboard activation.
+No adapter/artifact/model/benchmark payload change is planned.
+
+
+Run 36 scope refinement: source/browser tracing found that Installed TTS would
+trigger the web's old `prepare_sidecar_engine` plus catalog refresh before the
+actual native preview. Native playback already owns that preparation. Delete
+the provider-only preflight command, registration, permission, wrapper and
+generated caller together; saved/draft previews retain visible preparation
+status and call their canonical native operation once. Preserve the existing
+model-install transaction. Native clone-profile selection now tests managed
+preparation eligibility instead of a momentary execution lease. Existing cards
+with nested controls expose no keyboard primary action, so TTS adds an explicit
+44px Select/Retry button in the existing footer slot, preserving mouse/card
+actions and inline destructive confirmations. Expanded paths were backed up
+before edits; the generated contract fixture is refreshed with bindings.
+
+
+### Run 36 completed source scope and callers
+
+| Paths | Replaced behavior and affected callers | Verification / limit |
+| --- | --- | --- |
+| `src-tauri/src/model_readiness.rs` | Extended the existing observation owner with counted confirmed model claims and separate atomic execution activity. Peers share counters only for the same canonical model and owned process signal; stale releases cannot revoke a replacement. Last claim release returns Installed, regardless of an unclaimed Python idle cache. Existing STT/local-LLM slot semantics remain. | Native overlap, last release, process death, replacement, cancelled/failed retry, missing installation and concurrent observation tests. This is observation of held leases; it does not infer unclaimed GPU cache residence. |
+| `src-tauri/src/mlx_tts_runtime.rs`; `src-tauri/src/sidecar.rs`; `src-tauri/src/owned_speech_runtime.rs` | Sidecar owns one MLX readiness observer and begins a canonical preparation before environment setup. Early errors/cancellation and abandoned attempts resolve their exact ticket. Only a valid authenticated acquire reply and live session publish a claim. The actual synthesize request holds activity after existing MLX admission; lease Drop retains release/reap ownership. The process's existing weak liveness signal is available in mock builds too. | Default/mock Rust suites, Clippy, real owned-worker acquire/voices/audio/cancel/reap/restart. No new HTTP call, model load, blocking admission or polling is added. Existing protocol authentication and resource admission are unchanged. |
+| `src-tauri/src/tts.rs`; `src-tauri/src/tts/catalog.rs` | Both canonical preparation call sites pass the actual model ID. MLX native catalog projection uses the shared claim owner instead of installed-as-Ready; runtime activity is projected independently from selected configuration. The external catalog's optional activity field defaults false instead of guessing from selection. Installed assets, readiness, action eligibility and selected settings remain separate facts. | Native real-provider and snapshot tests. Other system/binary/managed TTS and remote LLM readiness producers remain unfinished. These are catalog snapshots; shared resource events/cached observation across consumers remain a later Stage 4/6 slice, not a claim of continuously fresh UI status. |
+| `src-tauri/src/model_platform.rs`; `src-tauri/src/commands/models.rs`; `src/lib/modelPlatform.ts`; `src/lib/modelPlatform.test.ts`; `src/lib/languageSync.ts`; `src/components/settings/general/listen/utils.ts` | Explicit native states and load capability govern permission to prepare/retry an installed model. Actual readiness still governs `runnable`. Native TTS selection retains clone profiles for installed/retryable models; web draft/voice tooling and automatic language selection retain their managed preparation route. Blocked/missing assets remain unavailable. Removed the old eligibility check that required a momentary ready claim. | Native clone-selection policy test and seven web eligibility cases; language and Listen utility suites pass. No provider-name/label inference was introduced. The native DTO remains generated; the small web policy renders its states/capability flags. |
+| `src/components/settings/general/listen/sections/EngineLibraryPanel.tsx`; `tests/app.spec.ts` | Cards show Selected separately from native activity/readiness, keep all three status badges visible, render preparation failures inline and expose 44px keyboard Select/Retry actions in the existing footer. Duplicate preparation and active selection are guarded while the action remains focusable. Card/mouse selection, source links, removable model actions and inline destructive confirmation remain. | Five added browser flows cover installed/failed selection, canonical preview, preparing suppression and selected/active/Ready visibility. Contrast uses existing readable components/tokens; keyboard focus, minimum target and visible error checks pass. Navigation and primary workflow steps are unchanged. |
+| `src/components/settings/general/listen/useListenSpeechState.ts`; `src/lib/ttsVoicePresets.ts`; `src/lib/ttsVoicePresets.test.ts`; `src-tauri/src/commands/tts.rs`; `src-tauri/src/lib.rs`; `src-tauri/permissions/app-commands.toml`; generated `src/bindings.ts`; `tests/contracts/native-api.ts` | Deleted `prepare_sidecar_engine`, its command registration/permission, generated call, web wrapper and both saved/draft preview call sites. Native synthesis already owns provider preparation. Previews retain visible preparation status and invoke their canonical native operation once, without the old web prepare RPC and full-catalog wait. Error normalization remains tested on the actual preview command. The contract fixture is refreshed from generated bindings, replacing its previously appended readiness type copies. | Command/permission/generated-contract tests, strict browser types and full browser preview assertions. Repository search finds no live old command/wrapper caller; the only remaining reference is a negative browser assertion. Authenticated public Local API/MCP/CLI routes are unchanged. No compatibility preflight remains. |
+| `src-tauri/src/tts/tests.rs`; `src-tauri/src/tts/execution/tests.rs` | All six direct fixture acquire callers carry canonical observation tickets. Real Kitten fixture adds observed Preparing/Ready, actual activity, peer release, failure after cancellation/reap and Installed after final release. Existing preset, tempo, audio, recording priority and stale-process restart checks remain. | Real packaged-environment/provider diagnostic passes; not installed-app or GUI catalog-to-preview acceptance. |
+| `docs/architecture/staged-rewrite-progress.md` | Current scope, contracts/deletions, evidence, remaining gates and exact continuation. | All 25 mapped paths are reviewed against their admission copies. No whole source file was deleted or added in this run; obsolete command/function/call paths were deleted together. |
+
+### Run 36 verification and practical timing
+
+Evidence root: `output/staged-rewrite/2026-10-19-stage4-mlx-tts-readiness/`.
+
+- **Frontend source:** **484 tests in 90 files pass**, plus production frontend
+  build, lint, strict browser types, formatting and notices. `acceptance-results.json`
+  records the complete commands. Its formatting row initially failed on one
+  fluent locator chain in the new browser test. A subsequent Prettier pass
+  normalized only that chain; `format-only-proof.json` confirms identical
+  TypeScript ASTs after excluding position/trivia metadata, and
+  `format-retry-results.json` confirms formatting/types pass. No production logic
+  changed after those acceptance checks.
+- **Native source:** **1,104 default Rust tests pass, 61 ignored**; **1,088
+  CI-mock tests pass, 49 ignored**. No new test was ignored. Default and mock
+  all-target Clippy deny warnings; locked Cargo check and rustfmt pass
+  (`native-final-results.json`). Shared STT/local-LLM and output/audio policy
+  regressions remain covered. The focused observation suite passes 11 tests
+  with one prior opt-in ignored diagnostic.
+- **Browser:** final **67/67 Chromium scenarios pass** (`browser-all.log`). IPC
+  is mocked. The first focused checks exposed that a nested remove control
+  suppressed the card's root keyboard action, and that Installed would trigger
+  the old web preflight command. The explicit footer action and deleted
+  preflight fixed those behaviors. The first broader run passed 65 scenarios;
+  review then identified the third status badge would overflow. All three stay
+  visible now, with two additional busy/status tests. No timeout increase or
+  required-flow skip. Unit/browser selection and preview payloads use canonical
+  provider/model IDs; this is not installed Tauri/WebKit/native output proof.
+- **Real provider diagnostic:** the existing opt-in Kitten micro fixture passes
+  **1/1** with the app-owned versioned MLX TTS adapter, a verified packaged core
+  fixture and canonical app-support weights. A fresh disposable managed Python
+  environment took **41,129 ms**; model acquire **60 ms**; the first chunk with
+  concurrent activity observation **389.973 ms**. Twenty warm chunks measured
+  **p50 148.414 ms / p95 150.263 ms**. All eight catalog voices produced non-silent,
+  decodable mono PCM; tempo changed frames from **123,600 to 90,000**. Actual
+  recording preemption plus dictation admission measured **16.649 ms** and
+  cancellation/reap **48.889 ms**. Peer claims, actual activity, cancelled queued
+  preparation, process failure/restart and stale-owner rejection pass. These are
+  diagnostic fixture timings and per-provider evidence, not full quality/ranked
+  benchmarks, fresh-host GUI/installed acceptance or general latency budgets.
+- **Hot-path observation:** 4,000 activity-guard samples under concurrent native
+  catalog reads measured **p50 42 ns / p95 167 ns** in an unoptimized unit binary
+  (`readiness-final.log`). This is the added atomic metadata only. Preparation
+  also publishes small cached metadata; no new I/O, await, model load, blocking
+  lock or serialization was added to recording/inference/output. Preview removes
+  a redundant web preparation RPC and full-catalog wait. No total speedup is
+  inferred from the isolated measurements; end-to-end native concurrent-load,
+  physical memory and output/overlay acceptance remain open.
+- **Security/dependencies:** Bun audit passes. Cargo Audit/Deny continue to fail
+  on the existing updater-transitive ZIP `RUSTSEC-2026-0367`, `-0368`, `-0369`,
+  plus existing maintenance/platform warnings including zbus_names/zvariant/
+  zvariant_derive. Audit reports three vulnerabilities and seven allowed warnings.
+  No dependency bytes or advisory suppression changed. Final scoped Gitleaks and
+  preservation receipts cover this run separately from prior partial broad scans.
+
+The final source fingerprints are bound to the passing native/frontend/browser
+scope; the only later test edit is the proved formatting-only chain. The
+seven inherited maintenance files and all prior work outside these 25 paths
+remain unchanged. `final-preservation-proof.json`, `review.diff`,
+`review-scope.json` and `gitleaks-final-result.json` record the final evidence.
+No commit, staging, push/merge, installed-app build, product distribution, model
+cleanup or external mirror mutation occurred. No runtime adapter/model payload,
+hosted checksum/manifest or benchmark rank changed, so no artifact synchronization
+is claimed. The disposable diagnostic environment/audio do not alter the user's
+model/runtime installs. No Python source change required a separate Python suite.
+
+AI Storage remains mounted with UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` and
+existing `/Volumes/AI Storage/Apps/Models/VoxJot` mirror (`external-storage.json`).
+This confirms access, not a fresh mirror checksum/file-count reconciliation.
+The separate prior OCR/Moonshine artifact reconciliation remains open.
+
+### Exact next action after Run 36
+
+Continue Stage 4 with actual preparation/runtime/credential owners for the
+remaining system/binary/managed TTS and remote/managed LLM catalog producers.
+Reconcile the canonical cross-domain manifest, receipts, model-family mutations,
+file-version/warm-generation invalidation, terminal attempt cleanup and native
+selection/action eligibility. Connect catalog consumers to shared keyed resource
+invalidation and cached status observation without turning runtime events into
+full filesystem/HF/network catalog refreshes. Keep all existing voice/preset/
+profile preview and cancellation paths accessible as that ownership is replaced.
+
+Carry forward Stage 3 local-LLM session authentication/cancel-drain/admission,
+OCR/Moonshine artifact provenance/publication/mirror reconciliation, Windows
+same-process destination protection, remaining output/platform acceptance,
+Reader repository/retention, canonical voice configuration/resources and typed
+workspace/history/native acceptance work. Snapshot readiness and a real single
+provider diagnostic do not complete the installed app or other provider families.
+The overall scope estimate remains approximately **60 percent**, not test-derived.
+All seven stages and their required acceptance gates remain incomplete.
+
+Automation remains verified **ACTIVE**, with next starts **October 19 at 19:00,
+October 20 at 00:00 and 05:00 America/New_York**, then every five elapsed hours
+(`automation-status.json`). Resume the next coherent slice without overlapping
+implementation.
+
+## Run 37 continuation: October 20, 05:00 scheduled slot
+
+The October 19 19:00 and October 20 00:00 heartbeats arrived during provider
+boundary mapping; no implementation from those admissions is claimed. Continue
+the mapped boundary now rather than restart the assessment. HEAD remains
+`9bf67c95` on `codex/quality-rewrite`; prior review agents are finished and no
+competing compiler/editor is active. Admission fingerprints/backups are in
+`output/staged-rewrite/2026-10-20-stage4-provider-eligibility/`. Preserve all
+inherited maintenance and earlier source work. No commit or installed rebuild.
+
+Mapped boundary: `build_llm_catalog` marks every non-Ollama configuration Ready
+without checking model, endpoint, credential or local-privacy eligibility. Refine
+has its own credential exceptions, labels a configured cloud service running
+and uses a different model-default lookup. Its selection guard repeats a subset
+of those rules; the HTTP client can still send a request with a required empty
+credential. Target one native pure provider-configuration/credential policy,
+shared by public catalog, managed Refine descriptors, selection and request
+auth validation. Configuration eligibility is not proof of remote model
+residence or network reachability: external configurations remain Installed
+until an actual execution owner can establish more. Apple keeps its actual
+platform capability result and Vox Jot Local keeps its existing lease owner.
+Separate provider/model selection, credential setup and execution activity.
+
+Use cached credential-status metadata for catalog/selection, actual supplied
+credential for HTTP admission, and the already-parsed endpoint for request
+locality. No new probe, model load, disk/keychain read, wait or blocking lock
+on recording/inference/output. Apply UX guardrails to Configured/Blocked labels,
+visible issues and existing accessible credential/selection recovery. No runtime
+artifact/model/checksum/benchmark change is planned.
+
+
+### Run 37 replacement and affected callers
+
+The completed source boundary is native managed-LLM **configuration eligibility**,
+not remote execution readiness. No DTO schema or generated binding changes were
+needed. `installed` on a managed-provider descriptor means a model configuration
+exists, not that remote weights have been observed. Refine renders this as
+**Configured**; only the Apple system capability or existing owned local-runtime
+lease can report Ready. Selection never sets active. All edits remain uncommitted.
+
+| Path | Trigger / caller | Changed behavior | Evidence / remaining gap |
+| --- | --- | --- | --- |
+| `src-tauri/src/llm_provider_policy.rs` (new), `src-tauri/src/lib.rs` | Native public catalog, managed Refine constructors and selection policy | One pure model-default / credential / endpoint / privacy eligibility policy; Missing, Installed, Ready and Blocked remain distinct. Cached credential status only; no platform/network/filesystem/keychain work in the policy. | Native truth-table and concurrent metadata diagnostic; no real-cloud readiness assertion. |
+| `src-tauri/src/commands/models.rs` | Background `build_domain_catalog` → `build_llm_catalog`, public catalog callers; all four existing helper call sites updated plus new projection fixtures | Evaluate each configuration once for provider/model projection. Complete external config is Installed, not runnable or active; Apple reads platform capability once on the deferred LLM query. Vox Jot Local retains its existing readiness owner. | Public/native projection fixtures, local readiness and domain independence tests. Installed GUI/platform capability still requires native acceptance. |
+| `src-tauri/src/refine_models.rs` | `get_refine_model_catalog_impl` → managed provider status/model; `set_refine_model_selection_impl` and import/install selection → `select_refine_model` → commit gate | Managed status no longer claims a configured cloud service is running. Keep selected models with missing credentials or empty config visible. Same policy validates explicit candidate model before preparation and again against current settings at commit. Apple capability is obtained once outside the transaction. Defaults match the public catalog. | Credential revocation, privacy/endpoint edits, unknown provider, supported/unsupported Apple and default/empty configuration fixtures. Existing request generation/cancellation and local/Ollama/LM Studio validation remain. |
+| `src-tauri/src/http_transport.rs`, `src-tauri/src/llm_client.rs` | `provider_request`: OpenAI normal/streamed chat, Ollama chat/warm and model listing | Use the already parsed destination's locality and common credential exemption rule to reject a required empty/whitespace key before constructing/sending a request. Preserve same-origin operations, redirect rejection, local proxy bypass and sensitive header flags. | Native request-construction tests and actual loopback redirect fixture; no paid/cloud request or credential access performed. |
+| `src-tauri/src/commands/post_process.rs` | `fetch_post_process_models` → common client | Delete its separate key-exemption guard, which disagreed on loopback endpoints; actual model listing uses the shared transport/request admission. Apple and Vox Jot Local retain their native model-list branches. | Common request guard fixtures and repository checks. Settings advisory UI remains a separate unfinished consumer below. |
+| `src/components/settings/llm/RefineModelsSettings.tsx` | Main/detail Model Hub Refine cards, API-key dialog, keyboard card activation | Managed Installed is labeled Configured. Keep all three Selected/API/Blocked badges visible, show native reasons inline and prevent a blocked non-actionable card from presenting a no-op click. Existing credential setup, focus return and local Select/Retry remain accessible. | Chromium fixtures for cloud keyboard selection without Ready, selected blocked reason and missing-key dialog Escape/focus return; UX heuristics checked. No navigation, colors, timing or new rendering fetches introduced. |
+| `tests/app.spec.ts` | Strict native-IPC browser harness | Managed selection fixtures retain configuration state instead of inventing Ready; two new behavior scenarios and expanded credential scenario. | Browser evidence remains mocked native IPC. |
+| `docs/architecture/staged-rewrite-progress.md` | Run continuation | Scope, removed authorities, changed contracts, evidence and next action recorded. | Source and evidence preservation checked separately at run close. |
+
+Deleted old paths within these files: Refine's `configured_model_id`,
+`managed_provider_requires_api_key`, `managed_provider_has_api_key`, single-use
+`validate_provider_exists`, repeated per-constructor Apple availability calls,
+public non-Ollama installed-as-Ready inference and model-list command's separate
+`needs_api_key` guard. There is no compatibility bridge or second native
+configuration policy left for these callers. No whole source file was removed.
+
+### Run 37 validation and latency
+
+Evidence directory: `output/staged-rewrite/2026-10-20-stage4-provider-eligibility/`.
+Focused native policy/projection/request checks passed. The first browser/type
+attempt exposed an incorrect test field (`command` vs harness `cmd`), the hidden
+third status badge and two locators assuming a local-only Select action. The
+field/locators were corrected and the actual badge visibility repaired; the
+three focused browser scenarios and browser typecheck then passed. Original
+failure logs remain alongside the retries; none are represented as success.
+
+Frontend unit suite passed **484 tests / 90 files**, build/typecheck/lint,
+browser types, scoped Prettier and generated license notices checks passed.
+Default Rust suite passed **1,116 tests**, with **62 opt-in tests ignored**;
+this includes 12 new source behavior tests and leaves required ignored acceptance
+incomplete. Final broader checks and preservation results are recorded at close below.
+
+The optional `cached_policy_admission_timing_under_catalog_load` diagnostic
+passed: 10,000 samples with four concurrent 10,000-iteration catalog workers.
+Debug-build request predicate measured **p50 42 ns / p95 83 ns**; cached metadata
+eligibility measured **p50 3,250 ns / p95 3,375 ns** (`policy-timing.log`). This
+measures the pure request predicate and metadata evaluation, not a full request,
+end-to-end paste/dictation timing or a before/after app speedup. Successful request
+admission adds a constant predicate/trim check, no URL reparse, network, disk,
+keychain, model load, blocking lock, serialization or wait. All endpoint parsing
+for policy projection stays on explicit/background catalog or selection work.
+The deferred Apple catalog query replaces repeated checks with one check;
+app initialization remains untouched. Practical installed-app and concurrent
+real-provider hot-path latency remain unverified.
+
+Bun Audit reports zero vulnerabilities. Cargo Audit and Cargo Deny still fail on
+the inherited updater's `zip 4.6.1` advisories `RUSTSEC-2026-0367`, `-0368`,
+`-0369`, with existing maintenance/platform advisories. The dependency/lockfiles
+are not modified by this slice; this is an outstanding dependency gate, not a
+newly introduced issue or a clean security result.
+
+### Run 37 limitations and exact next action
+
+Stage 4 remains incomplete. Continue by replacing Settings/home advisory
+credential/readiness heuristics (`usePostProcessProviderState`,
+`PostProcessSetupStatus`, `useDictationReadiness`) with projections of the native
+policy, keeping setup/model listing independent of having a selected model and
+using cached shared resources rather than new hot-path fetches. Those web
+advisories are not migrated by Run 37 and are not claimed as a single cross-app
+readiness contract. Then connect remaining Ollama/LM Studio/system/binary/managed
+TTS producers to actual execution/preparation owners and keyed invalidation.
+Do not change Installed to Ready for an external configuration until owned
+execution/capability evidence exists. Preserve usable cloud/custom selection and
+credential recovery as those adapters are replaced.
+
+Carry forward canonical manifest/receipt/model-version/warm-generation
+invalidation and terminal attempt cleanup; Stage 3 local-LLM owned-session
+handshake/cancel-drain/admission; OCR/Moonshine artifact provenance/publication/
+mirror reconciliation; Windows same-process destination protection and remaining
+output/platform acceptance; Reader repository/retention; canonical voice
+configuration/resources; typed workspace/history and behavior-based required
+native acceptance. The coarse overall estimate remains about **60 percent**,
+not a test-derived metric, and all seven stages retain required work.
+
+No installed-app rebuild, commit/push/merge, product publication, hosted runtime/
+model/checksum/manifest or benchmark rank change occurred. No Python source
+changed. Real-cloud execution/availability, production installed macOS,
+Windows/Linux desktop behavior and full hot-path timing were not tested in this
+slice. Earlier real Kitten evidence remains only its explicitly scoped Run 36
+diagnostic, not new coverage for these providers.
+
+AI Storage's expected UUID/mirror is currently **not mounted/accessible**:
+`/Volumes/AI Storage/Apps/Models/VoxJot` does not exist and the mounted-volume
+inventory has no `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` (`external-storage.json`).
+This changes the prior connected-drive observation. No changed payload required
+copying in Run 37; pending artifact reconciliation needs the mirror available.
+Independent source work remains and the automation stays **ACTIVE**, with next
+starts **October 20 at 10:00, 15:00 and 20:00 America/New_York**, followed by
+every five elapsed hours (`automation-status.json`).
+
+
+### Run 37 close: reviewed source and required checks
+
+| Evidence category | Result | Scope / limitation |
+| --- | --- | --- |
+| Source frontend | 484 tests / 90 files passed; production frontend build/typecheck, lint, browser types, scoped formatting and license notices passed | `acceptance-results.json`; existing Vite chunk-size warning remains. |
+| Source native | Default 1,116 passed / 62 ignored; mock feature 1,100 passed / 50 ignored | `native-final-results.json`; source test binaries on this Mac, not an installed app or cross-platform desktop acceptance. |
+| Rust static checks | Default and mock all-target Clippy with `-D warnings`, Cargo check and formatting passed | No native compiler errors or warnings in this slice. |
+| Browser behavior | All 69 Chromium scenarios passed, including the three focused managed-provider flows | Native IPC is mocked; selection, status, dialog keyboard access and focus return verified in the browser. |
+| Concurrent metadata | Opt-in 10,000-sample timing diagnostic passed under four concurrent catalog workers | Request predicate p50/p95 42/83 ns; metadata eligibility 3,250/3,375 ns. Expected practical hot-path latency unchanged; no end-to-end latency claim. |
+| Dependency/security | Bun Audit passed (zero); Cargo Audit/Deny failed existing updater ZIP/maintenance advisories | Dependency gate remains open; exact logs retained. |
+| Secret/leak scope | Gitleaks passed, zero findings over 19 before/current text versions of all 10 owned paths | `gitleaks-final.json`; sole inherited exact collection-fixture exception `hf_tts_collection_[0-9]+`, no new exception. |
+| Review / preservation | Complete 10-path before/current slice reviewed; whole working-tree `git diff --check` passed; all 1,215 admission sources checked, no unexpected edits, all seven protected maintenance files preserved | `slice.patch`, `preservation-final.json`; nine source/test hashes equal the frozen versions used for checks. |
+| Delivery / external state | HEAD still `9bf67c95`, index empty, source remains uncommitted; no installed rebuild or distribution. Heartbeat ACTIVE; expected external mirror unavailable | Installed macOS, real cloud, Windows/Linux, artifact reconciliation and complete latency acceptance remain required. |
+
+The one new source is `llm_provider_policy.rs`; the nine existing owned paths are
+listed above and in `owned-paths.json`. Other inherited work is preserved, including
+prior readiness and lease changes. No benchmark data, runtime payload or hosted
+manifest/checksum changed. Continue the exact next action above at the next slot;
+do not restart the audit or count this slice as Stage 4/native completion.
+
+
+## Run 38 admission: October 20, 10:00 scheduled slot
+
+Continue Run 37's exact next boundary. HEAD/index remain `9bf67c95`/unstaged;
+no prior review agent or compiler is editing this checkout. Admission fingerprints
+and before images are in `output/staged-rewrite/2026-10-20-stage4-settings-policy/`.
+Preserve inherited source and the seven maintenance files. No commit, installed
+rebuild or runtime/model/artifact change is authorized or planned in this slice.
+
+Mapped behavior: `usePostProcessProviderState`, `PostProcessSetupStatus` and
+`useDictationReadiness` separately infer endpoint locality and required keys.
+Their rules disagree on anonymous custom/LM Studio/owned-local providers; Home
+can report setup ready without a selected model. Settings repeats Apple probes
+and clears saved Ollama choices after model discovery. Target: generated native
+configuration/listing descriptors derived from the existing pure native policy;
+one keyed, deduplicated, generation-safe UI resource for Settings/Home. Evaluate
+only cached configuration metadata on an explicit/background query; no work or
+await on recording/inference/output. Listing eligibility stays independent of
+having a model selected. UI renders loading/error/retry and native reasons while
+preserving editable model/key/endpoint setup, built-in recovery, keyboard/focus
+and existing tokens. The projection is advisory for the supplied UI settings;
+execution still validates actual native settings and actual credentials.
+
+
+### Run 38 replacement, contracts and all callers
+
+The supplied heartbeat timestamp is October 20, 14:14 UTC. The actual admission
+fingerprint is October 21, 03:25 UTC (October 20, 23:25 Eastern); validation logs
+use their actual UTC execution time. Do not infer continuous work or completed
+intervening runs from the schedule. HEAD remains `9bf67c95` on
+`codex/quality-rewrite`, with no staged changes or competing checkout editor.
+
+Scope clarification after tracing: `useDictationReadiness` is used by the
+**Output & Paste settings checklist** (`DictationReadinessChecklist`), not a Home
+component. Initial admission referred to Home from the earlier ledger; no Home
+migration is claimed. ModelsHero and TranslationProviderSettingsCard had further
+route/listing guesses in the same settings surface and now use the same native
+projection. Native execution still checks its own settings/real credential;
+client-supplied advisory metadata never authorizes a request or supplies a secret.
+
+| Path / owner | Trigger and changed contract | Removal / preserved behavior |
+| --- | --- | --- |
+| `src-tauri/src/llm_provider_policy.rs` | Generated `PostProcessConfigurationInput` and `PostProcessProviderConfiguration`; `project_configuration` shares `evaluate_properties` with native catalog/Refine admission | One implementation of defaults, locality, privacy, endpoint and key rules. `can_list_models` and listing issues are independent of `can_select`/selected model. Preserve actual Apple capability and missing/installed/blocked/ready distinction; external configuration never invents activity or executable readiness. |
+| `src-tauri/src/commands/post_process.rs` | New `get_post_process_configuration` background command projects only supplied cached provider/model/credential-status metadata and probes the actual system capability once | No settings lock, filesystem/keychain read, network/provider probe, runtime preparation or model load. Actual fetch/selection/HTTP guards remain authoritative for execution. |
+| `src-tauri/src/lib.rs`, `src-tauri/permissions/app-commands.toml`, `src/bindings.ts`, `tests/contracts/native-api.ts` | Register/permit/export new command and generated types; native test contract recopied from generated bindings and formatted | Delete superseded `check_apple_intelligence_available` registration, permission and wrapper. No HTTP/MCP route or public authentication change. |
+| `src-tauri/src/commands/mod.rs` | Remove old frontend-only Apple availability command | Native Apple bridge and actual platform checks remain; no compatibility shim. |
+| `src/stores/providerConfigurationStore.ts` (new) | One UI configuration resource per webview; deduplicated in-flight requests, generation checks, provider-coverage validation, bounded 32-key success cache, explicit force refresh | Older success/failure cannot replace current settings. Missing/foreign/duplicate response rows fail visibly. Failure clears unverifiable data and remains retryable. No private key is an input or cache key. |
+| `src/hooks/useProviderConfiguration.ts` (new) | Settings slices build a memoized metadata-only input/key; shared resource supplies status to all settings consumers; focus refresh is deduplicated | No recording event, model inventory, provider network or runtime work. Unrelated settings changes/re-renders reuse the existing key. Unknown state is retained as unknown. |
+| `src/components/settings/PostProcessingSettingsApi/usePostProcessProviderState.ts` | Provider selection, native locality filter, API/model fields and model listing use descriptors; actual saved provider stays visible with its native issue | Remove independent locality/key rules, repeated Apple calls, implicit provider substitution, Ollama discovery-driven model clearing and the verified-unused `apiKey` / `handleModelChange` adapter fields. Keep explicit refresh, creatable/manual model choice, key/endpoint editing and existing eligible Ollama initial listing. |
+| `src/components/settings/post-processing/PostProcessingSettings.tsx` | API/setup/preview/adaptive-selection UI renders native key requirement and issues, loading/error/retry; missing built-in model can use native canonical default | Delete `providerAllowsEmptyApiKey`, duplicate credential/model setup checks and Apple-local state. Blocked preview retains setup recovery. Unknown locality does not claim a cloud route. Visible errors and keyboard recovery use existing tokens/components; no browser confirm. |
+| `src/hooks/useDictationReadiness.ts` | `postProcessingGate` displays native configuration issues/state; hook exposes native status error/retry to checklist | Delete `postProcessProviderNeedsCredentials`. A configured external model is described as Configured, not proven ready. Missing model or unavailable status no longer reports key-only success. |
+| `src/components/app-sections/settings.tsx` | Output checklist inline retry; ModelsHero and TranslationProviderSettingsCard use shared native locality/listing/built-in metadata | Remove substring/ID route inference and unconditional translation discovery. Existing translation drafts/save and model setup stay available; blocked listing has a native reason. |
+| `src/lib/providerPrivacy.ts`, `src/lib/providerPrivacy.test.ts` (deleted) | No product or script caller remains | Delete the superseded web URL policy and its two tests. Native projection tests retain loopback/lookalike/user-info vectors and add fragment rejection. |
+| `src/stores/providerConfigurationStore.test.ts`, `src/hooks/useProviderConfiguration.test.tsx` (new), `src/hooks/useDictationReadiness.test.ts` (replaced) | Resource, hook and presentation behavior acceptance | Dedupe, stale success/error, incomplete rows, bounded cache, retry, secret exclusion and unrelated-settings load; no frontend policy reimplementation. |
+| `tests/app.spec.ts` | Strict native IPC fixture uses the new descriptor; five new normal UI scenarios plus updated Apple-unavailable scenario | Verify custom discovery→model selection, API status keyboard retry, canonical Apple default recovery, no recording probes, Output retry and saved Ollama model retention after an empty list. Old command appears only in a negative assertion. |
+| `docs/architecture/staged-rewrite-progress.md` | Durable slice ledger and next action | No stage/installed-app completion claim. |
+
+Deleted whole source paths: `src/lib/providerPrivacy.ts` and its now-orphan test.
+New source/test paths: the configuration resource, its test, the hook and its test.
+All 20 owned paths are listed in `owned-paths.json`. Model-list discovery itself
+still belongs to the existing settings provider actions; Run 38 unifies the
+**configuration** resource and policy, not every resource/inventory in Stage 6.
+
+### Run 38 behavioral verification and latency
+
+Evidence: `output/staged-rewrite/2026-10-20-stage4-settings-policy/`.
+
+- Native policy/projection tests cover listing with no selected model, required
+  key/privacy/invalid endpoint, actual loopback versus lookalike/user-info/fragment
+  endpoints, native defaults and supported/unsupported Apple recovery. Default
+  suite: **1,120 passed / 62 ignored**; mock feature: **1,104 passed / 50 ignored**.
+  Default/mock all-target Clippy with `-D warnings`, Cargo check and formatting
+  passed (`native-final-results.json`). Required ignored native/provider gates
+  remain incomplete, not successes.
+- Frontend final suite: **491 tests / 91 files passed**. Build/typecheck, lint,
+  browser types, scoped formatting and license notices passed. The first build
+  referenced a deleted helper test; the replacement presentation tests fixed it.
+  A test helper initially assumed unavailable Testing Library and imported real
+  i18n initialization; it now uses the repository's React `act`/`createRoot`
+  pattern with scoped mocks. No dependencies were added. Initial lint found four
+  untranslated JSX literals; translation wrappers repaired them and rechecks
+  passed. Logs preserve these failures and their retries.
+- Browser: **74 Chromium scenarios passed** with mocked native IPC
+  (`acceptance-final-results.json`). One cold Vite section initially exceeded a
+  five-second assertion while native compilation ran; explicit behavior waiting
+  and a focused rerun passed, followed by the full suite. The final Apple fixture
+  was reconciled to canonical `Apple Intelligence` (matching native settings);
+  browser types and its focused recovery scenario were rerun. No installed/native
+  provider result is inferred from this harness.
+- Hook acceptance proves two consumers issue one metadata request; **1,000
+  unrelated settings updates** plus re-renders add no request; a relevant model
+  change causes exactly one new shared query. A browser recording-policy event
+  causes no configuration query. Resource errors stay retryable and do not
+  erase model/key/endpoint inputs or saved Ollama choices during list refresh.
+- The existing opt-in concurrent native metadata diagnostic passed again with
+  four 10,000-iteration workers and 10,000 samples: request predicate **p50 42 ns /
+  p95 83 ns**, eligibility **p50 3,250 ns / p95 3,375 ns**. These are debug native
+  predicate/metadata timings, not IPC, recording-to-paste or installed-app latency.
+  No before/after speedup is claimed. Expected practical recording/inference/
+  output latency is unchanged: no calls, locks, waits or serialization were added
+  to those paths. Settings query preparation is memoized, background and bounded;
+  the provider selection handler no longer awaits a separate Apple probe. Actual
+  WebKit/settings interaction latency and concurrent real-provider acceptance
+  remain unverified.
+- UX guardrails were read/applied: existing navigation/forms/tokens/target sizes
+  retained, explicit checking/unavailable/native reasons, visible keyboard focus,
+  credential edit/retry, and canonical built-in recovery. No decorative redesign,
+  new primary-flow confirmation or browser dialog was introduced.
+
+### Run 38 security, preservation and open gates
+
+Bun Audit passed with zero findings. Cargo Audit/Deny **failed**, now including
+three freshly reported TLS trust advisories on unchanged inherited dependencies:
+
+| Dependency | Reported advisory | Scanner-reported patched version |
+| --- | --- | --- |
+| `rustls-webpki 0.103.15` | `RUSTSEC-2026-0382`, certificate verification may accept distrusted intermediates | `0.103.16` in the existing series |
+| `webpki-root-certs 1.0.9` | `RUSTSEC-2026-0383`, distrusted emSign intermediates | `1.0.10` |
+| `webpki-roots 1.0.9` | `RUSTSEC-2026-0381`, same trust-store issue | `1.0.10` |
+
+The previous updater `zip 4.6.1` findings `RUSTSEC-2026-0367`, `-0368`, `-0369`
+and maintenance/platform advisories also remain. These are scanner findings in
+the inherited graph, not new dependencies added by this change or demonstrated
+exploit paths. Exact details are in `cargo-audit.log` / `cargo-deny.log`; no clean
+security/dependency gate is claimed. Scoped secret/leak and preservation results
+are recorded at close below.
+
+No source/packaged runtime/model asset, hosted checksum/manifest or benchmark
+ranking changed, so no artifact synchronization was required or claimed. No Python
+source changed. No commit/push/merge, installed rebuild, app launch/distribution
+or hosted/external payload mutation occurred. The installed app retains its prior
+build and has not exercised this new IPC; native Apple capability/inference,
+real-cloud/Ollama/LM Studio execution and full cross-platform/user-path latency
+acceptance remain unverified.
+
+The expected AI Storage UUID/mirror is still absent from mounted volumes
+(`external-storage.json`). This does not block independent source work; artifact
+reconciliation will require it available. Heartbeat remains **ACTIVE**. Live UTC
+clock verified next starts **October 21 at 01:00, 06:00 and 11:00 Eastern**, then
+every five elapsed hours (`automation-status.json`).
+
+### Exact next action after Run 38
+
+Resolve the three newly reported TLS trust dependency findings with compatible,
+scoped native patch updates, preserving all unrelated maintenance changes and
+regenerating/verifying required notices; run affected graph checks before any
+claim of a repaired gate. Then continue the actual Ollama/LM Studio execution and
+readiness boundary. In particular, `maybe_warm_selected_ollama_model` still calls
+`replace_unavailable_startup_ollama_model` in `lib.rs` and can clear/replace a
+saved choice at startup; Run 38 removes the **frontend list-refresh mutation**,
+not that separate native startup mutation. Replace the startup workaround with
+honest owned readiness/recovery alongside the remaining runtime/capability owner,
+not another UI-only guard. Continue system/binary/managed TTS readiness, canonical
+manifest/receipt/model-version/warm-generation invalidation, family mutations and
+shared resource invalidation.
+
+Carry forward the Stage 3 owned-session handshake/cancel-drain/admission and
+OCR/Moonshine provenance/publication/mirror reconciliation; Windows destination
+protection and output/platform acceptance; Reader repository/retention; canonical
+voice configuration/materialization/resources; typed workspace actions, record
+revisions/history queries and behavior-based required native acceptance. The
+coarse overall scope estimate remains about **60 percent**, not test-derived.
+All seven stages and their required native/platform/artifact/latency gates remain
+incomplete. Do not pause or mark the overall rewrite complete.
+
+
+### Run 38 close and preservation proof
+
+All 20 owned paths were reviewed against their admission images (`slice.patch`).
+All **1,216** admission source files were re-fingerprinted: no unexpected edits;
+all seven inherited maintenance files remain byte-for-byte unchanged; HEAD is
+still `9bf67c95`, with an empty index. The only new paths are the four resource/
+hook source/test files, and only the two superseded provider-privacy files were
+deleted. Nineteen source/test path hashes (including the two expected deletions)
+match the frozen checked scope. Final `git diff --check` passed.
+
+Gitleaks passed with **zero findings** over **34 before/current text versions**
+covering all owned paths (`gitleaks-final.json`). Its sole existing exception is
+the exact `hf_tts_collection_[0-9]+` fixture; no new allowlist was added. The native
+projection takes status booleans, never credential values; hook acceptance checks
+that legacy private-key fields cannot enter the IPC/cache payload.
+
+Final review also kept unknown locality separate from remote and removed the
+unused redacted `apiKey` value and duplicate unused model-change callback from
+the provider adapter. Typecheck, lint and scoped format rechecks passed after
+those small changes (`review-retry-results.json`, `cleanup-results.json`). All
+74 browser cases passed; canonical builtin recovery and browser types passed
+again after reconciling its fixture ID (`canonical-retry-results.json`). No Rust
+source changed after the passing native matrix. Broader frontend build/lint/
+tests/format/types/notices all passed, with the original failures retained as
+failed rows rather than overwritten (`acceptance-final-results.json`).
+
+This closes the configuration projection/resource **source slice**. It does not
+close Stage 4, the separate native Ollama startup mutation, the dependency audit,
+installed-app/real-provider/platform verification, hosted artifact reconciliation
+or the overall rewrite. Continue with the exact next action above at the next
+scheduled slot; the automation remains ACTIVE.
+
+
+## Run 39 — native TLS trust patch slice (October 21, 2026)
+
+Admission began at **04:06 UTC / 00:06 Eastern**, following the 04:03 UTC
+heartbeat. This is a scoped security dependency slice from Run 38's exact next
+action, not a new assessment or a claim of additional product stages completed.
+The checkout remains `codex/quality-rewrite` at `9bf67c95`. Admission captured
+**1,218** source-file fingerprints, the complete existing diff and the before
+images of the owned paths. No other compiler or implementation owner was active
+at admission. Evidence is in
+`output/staged-rewrite/2026-10-21-tls-trust-patches/`.
+
+### Run 39 mapped owner, changed scope and preserved contracts
+
+| Path / boundary | Current owner and trigger | Change / callers / verification |
+| --- | --- | --- |
+| `src-tauri/Cargo.lock` / native HTTPS trust | Existing Reqwest/Ureq/Rustls graph supplies verification to app HTTP transports and transitive Tauri/updater clients; `http_transport.rs` still owns model destination, privacy, credential and pooling policy | Precise compatible updates: `rustls-webpki 0.103.15 → 0.103.16`, `webpki-root-certs 1.0.9 → 1.0.10`, `webpki-roots 1.0.9 → 1.0.10`. No application API, provider argument, caller, feature, direct constraint or transport implementation changed. All-target reverse graphs saved before/after. |
+| `src-tauri/resources/THIRD_PARTY_NOTICES.txt` | Existing `licenses:generate` runs before frontend build | Regenerated only the three package-version headings and their underline widths. Full license text and unrelated inherited maintenance edits remain intact; both post-build notice checks pass. |
+| `docs/architecture/staged-rewrite-progress.md` | Durable rewrite ledger | This scope, measured evidence, preservation checks, remaining gates and exact next action. |
+
+There are **no new or deleted production paths**, no new authority, adapter,
+compatibility alias or migration path. There is no frontend change. Settings
+transactions, audio/STT algorithms, leases, output/pinned recovery, native secure
+storage, OCR provenance, authenticated Local API/MCP and built-in Apple/system
+models keep their existing callers and contracts.
+
+Package-level comparison (`lock-scope.json`, `lock.patch`) verifies **914 packages
+before and after**, exactly those three version/checksum changes and no other
+package metadata/dependency-edge changes. Cargo initially chose `getrandom 0.3.4`
+instead of the inherited `0.4.3` edge for unchanged `tempfile 3.27.0`; its declared
+range accepts both. That unrelated resolver choice was restored to the admission
+edge, and every subsequent Cargo build/check/test uses `--locked` successfully.
+No direct dependency was invented to force a transitive version.
+
+All three downloaded `.crate` SHA-256 values independently match their lockfile
+checksums (`registry-checksums.json`). Primary advisory/patch sources reviewed:
+[RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382.html),
+[RUSTSEC-2026-0383](https://rustsec.org/advisories/RUSTSEC-2026-0383.html),
+[RUSTSEC-2026-0381](https://rustsec.org/advisories/RUSTSEC-2026-0381.html),
+[WebPKI patch](https://github.com/rustls/webpki/pull/546/files) and
+[root-store patch](https://github.com/rustls/webpki-roots/pull/133/files).
+
+### Run 39 behavioral, source and latency evidence
+
+- **Application source checks:** default Rust **1,120 passed / 62 ignored**;
+  mock Rust **1,104 passed / 50 ignored**. This includes the real loopback HTTP
+  transport tests for separate request credentials/owned sessions, redirect
+  rejection, provider payload contracts, proxy/loopback/privacy handling and an
+  unrelated request proceeding while another model is stalled. Required native
+  acceptance represented by opt-in/ignored tests is still incomplete.
+- **Static/build checks:** default and mock all-target Clippy with
+  `-D warnings`, Cargo check, Rust formatting, frontend build/typecheck, lint,
+  both post-build license checks and diff checks passed. **491 frontend tests /
+  91 files** passed; existing jsdom canvas/local-storage warnings are retained in
+  the log. No Python runtime source changed. Browser scenarios were not rerun:
+  this lockfile-only change does not execute through their native IPC mocks, and
+  the prior 74-scenario result remains prior evidence, not this run's proof.
+- **Patch-specific cryptographic regression:** fetched the unmodified WebPKI
+  source at the published crate's exact VCS commit
+  `8ecdcc76f56b68fda67a6adf7976f5eed5006a4c`. All **30** packaged Rust/data source
+  files match the crate source byte for byte; archive SHA-256 and source provenance
+  are saved in `upstream-provenance.json`. Ran its exact
+  `verify_cert::tests::distrusted_spki` test with Ring and AWS-LC enabled: **1
+  passed**, 162 filtered out. It checks valid paths, distrust of root/leaf/used
+  intermediates, unused-intermediate acceptance and cross-signing rejection/
+  alternate-path acceptance. This is a focused upstream regression, not a full
+  upstream test suite or installed-app test. Test-only dependencies and copied
+  source are isolated under evidence, outside the application graph.
+- **Root-store contents:** independently compared old/new DER certificates and
+  trust-anchor keys. Both stores go from **121 to 120** entries: only the emSign
+  ECC Root CA - G3 certificate/key is removed; all other roots are retained and
+  none added. Removed certificate SHA-256:
+  `86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b`.
+  `root-store-verification.json` records counts, fingerprints and subject.
+- **Measured narrow transport latency:** the existing opt-in debug test ran 200
+  samples each. Cached request construction p50/p95 **1.292 / 1.875 µs**; local
+  warm HTTP **136.375 / 200.041 µs**; local warm HTTP while another model request
+  is stalled **88.292 / 114.708 µs**. One keep-alive connection is reused. The
+  lower concurrent sample is scheduling variation, not a claimed improvement.
+  The test also measures its prior per-request-client comparison **9.208 /
+  11.833 µs**; this run does not change that pooling implementation. These
+  measurements exclude TLS handshakes, real providers, inference, IPC, overlay,
+  audio and paste. No new application network/disk/model loads/locks/awaits/waits
+  were added to hot paths. End-to-end latency is expected unchanged at the app
+  orchestration level; practical HTTPS verification cost and complete native
+  dictation latency remain unmeasured, so no speedup or full latency gate is
+  claimed.
+
+Command/result manifests retain separate logs and exit codes in
+`frontend-results.json`, `native-results.json`, `regression-results.json`,
+`security-results.json` and `acceptance-results.json`.
+
+### Run 39 remaining failures and preservation
+
+The fresh Cargo Audit JSON confirms all **three TLS advisories are absent**.
+Bun Audit passes with zero findings. **Cargo Audit/Deny still fail** on unchanged
+updater-transitive `zip 4.6.1` (`tauri-plugin-updater 2.14.0`):
+`RUSTSEC-2026-0367`, `-0368`, `-0369`; the same unmaintained/unsound
+`paste`, `proc-macro-error`, `ttf-parser`, `zbus_names`, `zvariant`,
+`zvariant_derive` and `glib` findings remain (`advisory-comparison.json`,
+`cargo-audit.log`, `cargo-deny.log`). No advisory was suppressed and no clean
+repository-wide dependency/security gate is claimed.
+
+The before/after dependency report was refreshed and retained in evidence, with
+the usual ignored `reports/dependency-report.md` / dated archive output. It
+reports **5 compatible frontend updates, 1 range/major-constrained frontend
+update, 6 other compatible Cargo updates, 13 constraint-blocked Cargo packages,
+1 failing audit command and 0 missing tools** after the three TLS patches. Those
+other packages were not changed in this security slice.
+
+`bun run format:check` fails on eight files that **all matched admission bytes
+before any ledger edit** (`format-baseline.json`):
+`docs/architecture/quality-rewrite.md`, this pre-existing ledger,
+`docs/mlx-audio-model-hub-audit.md`, `speech-runtime/protocol.json`,
+`src-tauri/resources/python/vox_jot_emotion/protocol.json`,
+`src-tauri/resources/python/vox_jot_gemma/protocol.json`,
+`test-data/contracts/mlx-tts-sources.json` and `tests/app.spec.ts`.
+The command short-circuited before Cargo fmt, so Rust formatting was run
+separately and passed. Broad unrelated reformatting was not introduced.
+
+Recompilation reduced free space to about **134 MiB** after all native checks
+completed. With no Rust compiler active, removed only the completed isolated
+upstream test target and ignored app debug incremental caches; sources,
+dependency artifacts, logs, model/runtime stores and installed app were retained.
+About **8.1 GiB** was available immediately after cleanup; exact counts/bytes are
+in `cache-cleanup.json`. The initial cleanup probe found the native runner had
+already exited; no pause/signals were needed and no in-flight compiler cache
+was removed. The timing and final license/diff checks then passed.
+
+Only Cargo.lock and generated notices deliberately extend the inherited
+maintenance scope. `.nix/bun-lock-hash`, `.nix/bun.nix`, `bun.lock`, `package.json`
+and `src-tauri/Cargo.toml` must remain byte-for-byte at admission. Source freeze,
+final full-source preservation and scoped secret/leak results are recorded at
+close below. No new commit/push/merge, installed-app rebuild/launch, distribution,
+model/ranked benchmark changes or hosted payload mutation occurred.
+
+No managed model/runtime artifact, checksum or manifest changed, so HF/external
+payload synchronization was not applicable to this slice. The expected AI
+Storage mirror/UUID is still unavailable (`external-storage.json`); this does
+not stop independent source work. Installed app, real-provider HTTPS/inference,
+Windows/Linux and full practical hot-path acceptance remain **unverified**.
+
+### Exact next action after Run 39
+
+The three TLS trust updates and their focused source verification are done.
+Continue the actual Ollama/LM Studio runtime/readiness owner next. Map the entire
+startup, explicit selection/preparation, execution, catalog/resource invalidation,
+error/cancellation and retry boundary. In particular, replace
+`lib.rs::maybe_warm_selected_ollama_model` /
+`replace_unavailable_startup_ollama_model`, which can still clear or substitute
+a saved selection after an unavailable/empty inventory. Retain the chosen model
+and surface honest owned preparation/readiness/retry state, rather than another
+UI-only guard or list-driven settings repair; remove the superseded startup
+mutation and its tests with the real replacement.
+
+Continue the remaining system/binary/managed TTS readiness, canonical manifests/
+receipts/model-version and warm-generation invalidation, family mutations/shared
+resources; Stage 3 owned-local-LLM handshake/cancel-drain/admission; OCR/Moonshine
+provenance/publication/mirror reconciliation; Windows same-process destination
+protection and output/platform acceptance; Reader repository/retention; canonical
+voices/resources/materialization; typed workspace actions, record revisions,
+history queries and required behavior-based native acceptance. Repair the
+updater ZIP dependency through a verified upstream/runtime boundary when a
+compatible replacement is available; do not globally force ZIP 9 through an
+incompatible transitive API or suppress its advisories.
+
+Heartbeat is still **ACTIVE**, unchanged at five elapsed hours. Live verification
+at 04:14 UTC shows next starts **October 21 at 01:00, 06:00 and 11:00 Eastern**
+(`automation-status.json`). The coarse overall estimate stays about **60
+percent**; this patch is not proof that another full stage is complete. All seven
+stages and the required native/platform/artifact/latency gates remain incomplete.
+
+### Run 39 close proof
+
+Reviewed the complete three-path admission-to-current diff (`slice.patch`). All
+**1,218** admission source files were checked: only those three owned paths
+changed; no new/deleted source paths or unexpected edits. All five protected
+maintenance files are unchanged, both frozen dependency outputs still match,
+HEAD remains `9bf67c95` and the index is empty (`preservation-final.json`).
+Gitleaks reports **zero findings** over all **six before/current text versions**
+(about 20.33 MB). Its sole existing exception remains the exact
+`hf_tts_collection_[0-9]+` synthetic fixture; no new allowlist was added. Final
+diff checking passed after this close entry. These results close this scoped
+TLS dependency slice; they do not close the audit or the overall rewrite.
+
+
+## Run 40 — external model preparation and retained selection (October 21, 2026)
+
+Admission began at **05:05 UTC / 01:05 Eastern** after the 05:00 UTC heartbeat.
+The later 09:56 UTC heartbeat continued this same slice; it did not start another
+overlapping implementation. The checkout remains `codex/quality-rewrite`
+at `9bf67c95`. Admission captured **1,218** source fingerprints, the complete
+existing dirty diff and owned before images. No other implementation owner or
+compiler was active at admission. Evidence and individual command/result logs:
+`output/staged-rewrite/2026-10-21-stage4-external-preparation/`.
+
+This completes the **external preparation / retained-choice slice** of Run 39's
+next action. It does **not** complete external inventory/installation, owned LLM
+runtime supervision, Stage 4, or the overall rewrite. The implementation starts
+from the existing selected-model workflows; no installed app or hosted payload
+was rebuilt or published.
+
+### Run 40 behavior map, target owner and complete changed scope
+
+| Path / surface / trigger | Previous authority | Replacement, callers and verification |
+| --- | --- | --- |
+| `src-tauri/src/lib.rs` / app startup and shutdown | Fixed localhost Ollama inventory, startup autostart polling, automatic clear/substitution of an unavailable saved model, then an unvalidated warm response | Startup captures settings and delegates to `external_llm::PREPARATIONS`; it never repairs the saved choice from discovery. Records secure-store failure, cancels its wait on shutdown, relevant settings changes or recording, and publishes preparation events. Shutdown cancels this owner. Source unit/loopback coverage; installed startup not exercised. |
+| **New** `src-tauri/src/external_llm.rs` / configured external server preparation | Startup and selection had separate probes and no shared preparation observations | Cold owner keyed by provider, exact configured endpoint and model. Ollama only equates the default `:latest` alias, without case folding or cross-tag equivalence. Versioned attempt identities isolate late results; same-endpoint new work cancels the older wait, other endpoints progress independently. Bounded 64-record cache, bounded body/deadline, typed failure/cancellation, shutdown and abandoned-future cleanup. Cached observers do not acquire the writer mutex. |
+| **New** `src-tauri/src/external_llm/tests.rs` | No behavior suite for that boundary | Real loopback HTTP covers authenticated configured paths, startup warm validation, list-only selection, retained configuration, invalid/wrong/truncated/unload responses, body limit, privacy/auth failures, empty/missing inventories, independent stalled endpoints, supersession, timeout, interruption, abort/drop, shutdown, bounded cache, late retry completion and provider-scoped cancellation. Also contains the opt-in cached observation timing case. |
+| `src-tauri/src/llm_client.rs` / startup warm helper | `warm_ollama_model` accepted HTTP success without validating its response and could expose raw provider error bodies | Deleted this helper and `OllamaWarmRequest`. Existing actual text/schema/streaming inference, provider transport, authentication and privacy policy remain unchanged. Their warm regression caller moves to the new owner. |
+| `src-tauri/src/refine_models.rs` / Model Hub discovery, select/retry, readiness and cancel | Separate fixed-port Ollama selection gate, anonymous LM Studio selection list, owned-GGUF-only status keyed by raw model name; a saved missing external choice could vanish from the catalog | Explicit selection checks the captured configured endpoint with the secure credential through the owner. Cached readiness covers external and owned GGUF rows by stable descriptor identity; native selection handles Ollama aliases. Missing selected external choices remain visible and retryable. LM Studio discovery now reads its secure credential. Native `can_prepare` drives the UI. Existing selection generation plus the settings transaction revalidate the captured endpoint/saved choice before writing. Cancel names provider and model. Legacy Ollama discovery/install remains open below. |
+| `src-tauri/src/settings.rs` / cached status projection and preparation interruption | Dedicated cached selected-pair helper | `with_cached_llm_settings` uses the existing cache `try_read`; no store/credential initialization or wait behind a writer. Status clones once and releases the guard before projecting rows. Preparation compares only relevant captured fields. Dictation's settings read path is unchanged. |
+| `src-tauri/src/local_llm.rs` / owned-GGUF observation | Old raw-model snapshot helper | Deleted `catalog_readiness_snapshot`; Refine now calls existing cached per-model observations, with one existing process-death refresh outside row projection. Migrated the nonblocking status test. Runtime execution/model loading is unchanged. |
+| `src-tauri/src/http_transport/tests.rs` | Regression caller used deleted warm helper | Uses the new owner for authenticated warm payload/privacy checks; existing inference, pooling and independent stalled-request tests remain. |
+| `src/bindings.ts`, `tests/contracts/native-api.ts` | Old readiness array/map and cancellation signature | Regenerated native bindings and refreshed/formatted the browser contract mirror. No extra command or permission was introduced. All discovered application/mock callers are migrated. |
+| `src/components/settings/llm/useRefineCatalog.ts` and its unit tests | Only owned-GGUF observations; raw model names shared a map | Requests native-declared preparable rows by stable descriptor identity. Merges native readiness/selection independently from heavy discovery, preserves request generations and explicit retry errors, rejects incomplete snapshots. Equal model names across Ollama, LM Studio and owned GGUF no longer share readiness observations. |
+| `src/components/settings/llm/RefineModelsSettings.tsx` | Selected external rows had no retry/preparation action; cancellation language assumed downloads | Existing card/keyboard action supports a retained selected external choice, native preparation progress and actual terminal results. Dedicated event refreshes cached readiness instead of repeating discovery. Provider-scoped cancellation uses existing inline confirmation with preparation-specific labels. An acknowledgement leaves the operation busy until its owning result/event. |
+| `tests/app.spec.ts` | Native mock used old contracts and could report external list success as Ready | Updated fixtures/IPC mock and added keyboard retry after failure plus LM Studio inline-cancel/acknowledgement/terminal-result scenarios. No Ready claim from external success. All 76 Chromium scenarios pass with **mocked native IPC**. |
+| `docs/architecture/staged-rewrite-progress.md` | Durable stage ledger | This mapping, changed contracts, deleted authorities, tests, measurements, limitations and exact next action. |
+
+There are **two new source paths, thirteen modified existing paths including
+this ledger, and no deleted files** relative to admission. Superseded live
+symbols removed in the same slice: `maybe_warm_selected_ollama_model`,
+`replace_unavailable_startup_ollama_model`, its substitution test,
+`llm_client::warm_ollama_model`, `OllamaWarmRequest`,
+`settings::cached_llm_selection`, `local_llm::catalog_readiness_snapshot` and the
+separate external selection probes. The duplicate Refine alias matcher moves to
+the new owner; no forwarding shim or alternate startup settings authority remains.
+Intentional user-triggered model deletion/selection rules elsewhere were not
+removed by this startup repair change.
+
+### Run 40 contracts, outcomes and latency boundary
+
+- `get_refine_model_readiness` now accepts `{ id, provider_id, model_id,
+  listed }[]` and returns observations keyed by stable descriptor `id`, each
+  with `{ readiness, selected }`. `listed` is advisory metadata from the last
+  native catalog, never an execution authorization. Native policy and current
+  settings still apply. The generated wrapper, `useRefineCatalog`, its tests,
+  browser native mock and contract mirror are all updated; duplicate IDs and
+  providers without an observer are rejected.
+- `RefineModelDescriptor.can_prepare` is native supplied. External success is
+  **Installed, active=false**, never durable **Ready**: a successful list or
+  load response is not an owned residency lease. Preparing/Failed/Blocked are
+  cached native observations. Cancelling an unconfirmed, unlisted model keeps
+  it Blocked with a retryable cancellation issue; it does not invent installation.
+- `PreparationIntent::SelectionCheck` makes a bounded authenticated **GET of
+  the configured `/v1/models`**, checking the requested model/alias. It sends
+  **no warm/load JSON** and does not add model loading when selection changes
+  during dictation. `StartupWarm` alone keeps the existing Ollama background
+  `/api/generate` load request, including `keep_alive: "30m"`, and now validates
+  model identity, `done`, allowed load completion and no error. Startup LM Studio
+  warming was not added. Its compatibility model listing can include downloaded
+  models with JIT loading, so listing cannot prove loaded residency
+  ([LM Studio models](https://lmstudio.ai/docs/developer/openai-compat/models),
+  [Ollama generate](https://docs.ollama.com/api/generate)).
+- Both intents reuse the common provider request/transport policy and captured
+  credential. Only an exact default local Ollama endpoint connection failure
+  can request existing local autostart, followed by one retry. Remote/custom
+  endpoints and HTTP/auth/protocol/model errors cannot launch a local server.
+  Existing autostart's delay stays in background preparation, outside recording,
+  inference and paste. No server process is adopted as an owned session or killed.
+- Preparation has a 180-second upper bound, 64 KiB body limit and sanitized
+  public errors; raw remote bodies/credentials are not surfaced. The 25 ms cold
+  interruption poll applies to preparation only. Attempt cancellation, relevant
+  configuration edits, newer selection, shutdown and dropped futures terminate
+  the local wait honestly. This does **not** prove a third-party server stopped
+  loading or drained inference; no remote cancel/drain lease is claimed.
+- `cancel_refine_model_install` adds required `provider_id` to `model_id`.
+  Its one normal UI caller, generated wrapper, browser mock and contract mirror
+  are migrated. New preparation cancellation is provider scoped; existing
+  artifact jobs still use their inherited group/model key. Native progress
+  carries `preparation` and `admitted`; acknowledgement cannot publish terminal
+  success. `external-model-preparation-changed` has one UI listener and only
+  refreshes cached status.
+
+UX guardrails were read and applied before the frontend edits. Existing card
+layout, visible status/error/retry, focus rings, minimum 44 px action and theme
+text/muted tokens remain; preparation cancellation uses the existing keyboard
+accessible inline confirmation, never `window.confirm`. Browser checks exercise
+Enter-to-retry, focus retained after failure, confirmation and pending cancel.
+This is source/token and mocked Chromium evidence, not a new measured contrast
+audit or production WebKit/native accessibility acceptance.
+
+No new disk/network/model load/database/blocking lock/wait is introduced in
+recording, actual inference, post-processing, paste or overlay execution.
+Selection retains its inventory-check cost; full catalog discovery remains a
+cold operation. New observations are bounded in-memory reads. Cached status
+refreshes still clone/project the displayed catalog; full IPC/render cost is
+not measured, and no end-to-end latency improvement is claimed.
+
+### Run 40 verification and recoveries
+
+- **Frontend/source:** build/typecheck, lint, generated binding freshness,
+  post-build license check, browser TypeScript and scoped Prettier pass.
+  **492 frontend tests / 91 files** and **76 Chromium scenarios** pass
+  (`frontend-final-results.json`). Frontend bytes are frozen after those checks;
+  the final subsequent fix affects only native internal request intent.
+- **Rust source/native test binaries:** final default library suite **1,134
+  passed / 63 ignored**; final `ci-mock-transcription` suite **1,118 passed /
+  51 ignored** (`native-intent-fixed-results.json`). Both full-library suites
+  include actual loopback sockets and cancellation/concurrency behavior, not
+  merely source-string checks. Prior all-target suites in this run also passed;
+  the final invocation uses `--lib` to avoid rebuilding unrelated static
+  archives. All-target Clippy, Cargo check and Rust format have separate final
+  recovery results below. Required native opt-in/ignored acceptance remains
+  incomplete.
+- **Final exact-binary timing:** source freeze and SHA-256 provenance identify
+  the default test executable that passed the final full suite. Ran both opt-in
+  cases directly from that binary, avoiding an unrelated archive rebuild
+  (`timing-final-binary-provenance.json`, `timing-final-results.json`). Cached
+  external readiness, **10,000 debug samples**, p50/p95 **375 / 417 ns**;
+  with four independent cold writer threads, **667 / 916 ns**. Existing pooled
+  HTTP timing, **200 samples** each: request construction **0.792 / 1.042 µs**,
+  local warm HTTP **120.375 / 157.625 µs**, while another model is stalled
+  **91.208 / 130.417 µs**. Its unchanged prior per-request-client comparison is
+  **5.250 / 6.792 µs**. Lower concurrent values are scheduling variation, not a
+  claimed speedup. These exclude TLS, real models/providers, IPC, rendering,
+  native recording/transcription/post-processing/paste and installed app load.
+- **Failures retained, then corrected:** the first native compile exposed an
+  old snapshot test caller, and frontend type checks exposed the added provider
+  field/fixture outcome union; callers were migrated. An interruption test
+  accidentally consumed a prior timed-out fixture request; it now drains that
+  request before checking the next admission. The first focused browser cancel
+  assertion had not confirmed the existing inline prompt; the scenario now
+  confirms it and validates actual pending cancellation. Final native intent
+  checks caught warm JSON still attached to the selection GET; production now
+  adds that JSON **only** for `StartupWarm`. Both full final Rust suites passed
+  after the fix. All original failed logs remain available.
+- **Build environment:** earlier optional Cargo timing invocations failed on an
+  unrelated static-archive ENOSPC. After the final suites passed, Clippy hit
+  ENOSPC while writing its incremental query cache; the runner could not append
+  that failed result (`native-matrix-interruption.json`, failed Clippy log).
+  With no compiler active, removed only completed ignored app debug incremental
+  caches, recording paths/bytes in `cache-*.json`. Required Clippy/check/fmt
+  recovery uses `CARGO_INCREMENTAL=0`; models, runtimes, dependency artifacts,
+  sources, installed app and logs remain intact. Timing was rerun successfully
+  from the already-passing executable. Disk pressure remains an environment
+  risk, not a waived validation result.
+- **Dependencies/security:** fresh Bun Audit has **zero findings**. Cargo
+  Audit JSON has exactly the same three updater-transitive `zip 4.6.1`
+  vulnerabilities (`RUSTSEC-2026-0367`, `-0368`, `-0369`), plus the inherited
+  unmaintained/unsound warning groups. Cargo Audit/Deny still fail; Run 39's
+  three TLS advisories remain absent. No suppression or dependency change was
+  made (`security-results.json`). Scoped leak/diff/preservation close proof is
+  recorded below.
+- **Formatting:** `bun run format:check` still fails on seven files whose bytes
+  all matched admission before this ledger edit: `quality-rewrite.md`, this
+  ledger, `mlx-audio-model-hub-audit.md`, speech/emotion/Gemma `protocol.json`
+  files and `test-data/contracts/mlx-tts-sources.json`. Run 39's eighth failure,
+  the now-owned `tests/app.spec.ts`, is formatted; owned frontend scope passes.
+  Rust format is checked separately. Unrelated files were not reformatted.
+- **Platform/real-provider/artifacts:** no Python runtime payload changed, so
+  its prior tests are not presented as new evidence. No installed macOS app
+  rebuild/launch, real Ollama/LM Studio inference, production secure-store IPC,
+  fresh-host setup, native WebKit, Windows or Linux acceptance occurred. No
+  managed runtime/model payload, manifest, checksum or ranked benchmark changed;
+  hosted HF/mirror synchronization is not applicable to this app-source slice.
+  Expected AI Storage UUID/path was rechecked at **10:02 UTC**: unavailable,
+  with only Recovery/Macintosh HD under `/Volumes` (`external-storage.json`).
+
+### Exact next action after Run 40
+
+Replace the remaining **legacy fixed-port Ollama catalog/discovery/install and
+pull authority** with configured-endpoint inventory/lifecycle ownership, tracing
+all management callers, credentials, native progress and normal/error/cancel
+paths. This run replaces startup/preparation/selection authority; the existing
+catalog still uses `get_ollama_status` and CLI/fixed localhost observations, so
+it can disagree with a custom configured endpoint. Do not call the whole
+external boundary complete. LM Studio discovery now uses its secure credential,
+but generic inventory parsing/capability negotiation is not a supervised owned
+runtime handshake. Preserve list-only selection cost while replacing those
+cold management paths.
+
+Then continue actual owned-local-LLM identity/handshake, leases, admission and
+cancel/drain; remaining system/binary/managed-TTS preparation; canonical model
+manifest/receipt/version and warm-generation invalidation; canonical shared
+resources. UI busy/progress and inherited artifact-group identities still use
+raw model IDs: this run fixes readiness-key collisions and preparation cancel
+scope, not all shared operation identities. Continue Stage 3 OCR/Moonshine
+provenance/publication/mirror reconciliation, remaining Windows destination and
+output/platform acceptance, Reader atomic repository/retention/audio ownership,
+canonical voice materialization, typed workspace actions/record revisions,
+paginated history and required behavior-based native acceptance. Resolve the
+updater ZIP graph through a compatible verified boundary; do not force ZIP 9
+through an incompatible transitive API or suppress its advisories.
+
+Settings transactions, audio/STT algorithms/admission/leases, output/pinned
+recovery/no-replay safeguards, OCR provenance, secure storage, authenticated
+Local API/MCP and built-in Apple/system models are retained. No commit, push,
+merge, installed-app rebuild or distribution occurred. Oct 18's checkpoint
+remains `9bf67c95`; this heartbeat grants no additional commit authorization.
+
+At **10:02 UTC / 06:02 Eastern**, persisted heartbeat remains **ACTIVE**,
+unchanged at five elapsed hours. Next starts **October 21 at 11:00, 16:00 and
+21:00 Eastern** (`automation-status.json`). Useful independent implementation
+remains, so the automation stays active. The historical coarse overall estimate
+remains about **60 percent**; this is not a measured completion percentage and
+this slice does not complete another entire stage. All seven stages and required
+native/platform/artifact/latency gates remain incomplete.
+
+
+### Run 40 close proof
+
+Reviewed the complete admission-to-current scope, including both new source
+files and all thirteen modified existing paths. Source/caller search finds no
+live references to the deleted authorities, and records every readiness/cancel
+command caller/registration (`caller-symbol-review.json`). Final default and
+mock **all-target Clippy `-D warnings`**, Cargo check and Rust fmt all pass with
+`CARGO_INCREMENTAL=0` (`native-final-recovery-results.json`). The two final full
+Rust library suite results above remain valid; no source bytes changed after
+their freeze. The frontend source/contract bytes remain those verified by all
+492 unit tests, 76 mocked-native Chromium scenarios, build/type/lint and scoped
+format checks.
+
+All **1,218** admission source files are rechecked at close: only the fifteen
+owned paths changed, including two new files; no deleted or unexpected source
+paths. All seven inherited maintenance files remain byte-for-byte at Run 40
+admission, preserving Run 39's TLS patches as well as prior unrelated work.
+HEAD remains `9bf67c95`, the index is empty and the fourteen frozen source/test
+paths match (`preservation-final.json`, `source-final-freeze.json`). The ledger
+is reviewed separately rather than embedding a self-referential hash.
+
+Final Gitleaks covers **28 complete before/current text versions**, including
+the full accumulated owned files and this completed ledger. It reports **zero
+findings**; the only existing exception is exactly
+`hf_tts_collection_[0-9]+`, with no new allowlist (`secret-scan-manifest.json`,
+`gitleaks-final.json`, `scope-final-results.json`). Final diff checking passes
+and the complete slice is saved as `slice-final.patch`.
+
+After all compiler work ended, removed the two ignored **app debug static
+archives** as well as the completed incremental caches already recorded; no
+third-party dependency archive, model, runtime, source, log, final test
+executable or installed app was removed. Free space recovered from about
+**851 MiB to 3.23 GiB at 10:07 UTC**
+(`cache-complete-app-archives.json`). Use incremental-disabled source checks
+and the already-passing test binary for optional measurements while disk space
+is constrained. This cleanup is reproducible build-cache maintenance, not model
+storage cleanup or proof that future large downloads will fit.
+
+This closes only the mapped external preparation / retained-selection slice.
+Required native installed-app/provider/platform acceptance, artifact/mirror
+reconciliation, complete practical latency and the remaining implementation
+listed above are still open. No overall completion or clean repository-wide
+security/format gate is claimed; the five-hour automation remains active.
+
+
+## Run 41 — October 21, 2026: configured Ollama management and guarded onboarding (source slice)
+
+Continued the next unfinished Stage 4 boundary after the scheduled trigger and
+user's direct `continue`. Admission was **21:36 UTC / 17:36 Eastern October 21**;
+verification continued into **October 22 UTC, still October 21 Eastern**. This
+run continues the existing checkout `codex/quality-rewrite`, HEAD `9bf67c95`.
+It does not repeat the assessment or create another worktree. Admission saved
+**1,220 source fingerprints**, the complete dirty diff, seven maintenance-file
+hashes and exact before images. No competing implementation/compiler owner was
+active. Evidence: `output/staged-rewrite/2026-10-21-stage4-ollama-management/`.
+
+This implements the **configured external Ollama management / onboarding
+source slice** of Run 40's next action. It does **not** complete Stage 4, the
+legacy platform installer, owned runtime supervision, native app acceptance or
+the overall rewrite. A reachable user-configured server is an external server
+observation; it is never reported as an authenticated app-owned runtime lease.
+
+### Run 41 behavior map, replacement owner and complete scope
+
+The before/target map was recorded before replacement in `behavior-map.md`.
+The management boundary now has one captured server owner; it does not discover
+one server for status, mutate another by fixed port, and import through an
+ambient CLI host. The following is the complete admission-relative scope.
+
+| Path / surface and trigger | Replaced behavior / owner | Current contract, callers and evidence |
+| --- | --- | --- |
+| **New** `src-tauri/src/ollama/server.rs` / inventory, pull, delete, GGUF import, setup preflight | Fixed unauthenticated management requests, CLI-gated inventory, implicit CLI import host | Captures configured Ollama provider, privacy access and secure credential once. Preserves gateway path prefixes and uses existing shared provider request policy for origin, proxy, redirect and per-request authentication. Strict bounded inventory distinguishes empty success, connection failure, auth/protocol failure and malformed/oversized data. Cold configuration/shutdown monitor rejects stale work. |
+| **New** `src-tauri/src/ollama/server/tests.rs` / real loopback management HTTP | No behavior suite for the new owner | Authenticated configured paths/payloads, CLI-independent inventory, aliases, empty/invalid/auth/oversized responses, deletion bodies and 404 reconciliation, explicit transfer completion, failed upload, all split GGUF blob digests/create payloads, no filesystem-path disclosure, configuration/privacy changes and stale-work interruption. Uses real Rust HTTP against fixture servers; no real Ollama provider is claimed. |
+| `src-tauri/src/ollama.rs` / native status, setup/start, standalone pull/delete | Fixed `OLLAMA_BASE_URL`, local CLI as availability proof, independent deletion and status parsers | Status uses the captured configured server; a reachable custom server needs no local CLI. Native `can_install`/`can_start` exist only for the exact default local target after connection failure. Setup rechecks actual current inventory before acting and afterwards. Launch pins `OLLAMA_HOST` instead of inheriting another host. Standalone delete delegates to the single Refine mutation owner. The platform installer and unowned process launch remain open below. |
+| `src-tauri/src/ollama/pull.rs` / transfer stream | Helper constructed its own endpoint request; an unbounded stalled wait could persist | Shared `transfer(RequestBuilder, ...)` preserves the existing fragmented UTF-8/NDJSON record algorithm for pull and create. Requires explicit terminal success, bounded headers/idle chunks and records, cancellation, sanitized errors; EOF/HTTP success alone cannot finish the operation. |
+| `src-tauri/src/ollama/pull/tests.rs` | Tests called the removed endpoint-specific download helper | All callers now supply the configured request. Fragmentation, UTF-8, cancellation, HTTP errors and missing terminal-record behavior remain covered. |
+| `src-tauri/src/refine_models.rs` / Model Hub catalog, install/select/delete/cancel and custom import | CLI create/temporary Modelfile and subprocess pipe helpers; fixed-server delete with model substitution; selection could outlive its successful probe | Captures management context at install admission, carries it through download/import and guarded settings selection. Imports upload verified blobs and create through that same server. Deletion invalidates cached preparation before/after mutation and clears only a still-selected deleted exact/default-latest alias at the captured endpoint; it never substitutes the first other model. Catalog notes use the configured server issue across registry/HF/discovered rows. Existing settings transaction/generation guards remain the write owner. |
+| `src-tauri/src/external_llm.rs` / external preparation and settings commit | Successful observation could be evicted or invalidated after its network future returned but before selection persisted | A scoped `Prepared` observation remains held through the existing settings transaction. Model deletion, invalid inventory, cancellation or supersession invalidates it; terminal CAS prevents late success overwriting cancellation. Leased terminal observations cannot be evicted by unrelated cold preparations. Cached observers/inference still acquire no writer mutex. Shared exact-default setup predicate replaces the duplicated helper. |
+| `src-tauri/src/external_llm/tests.rs` | No returned-observation / mutation race tests | Completed-probe invalidation, cancellation and bounded-cache lease retention are tested; existing configured selection list-only, shutdown, drop, concurrent-endpoint and supersession tests still pass. |
+| `src-tauri/src/artifact_download.rs` | Existing private SHA-256 file helper | Exposes that same helper within the crate for blob import. Hashing algorithm, artifact transaction, receipts, publication and hot paths are unchanged. |
+| `src-tauri/src/refine_models/gguf.rs` | Import passed only a GGUF entry path to a CLI | Uses the existing split-name parser/header validator to enumerate every required regular shard; rejects a non-first entry, missing/invalid shards, symlink leaves and excessive shard counts. Immutable publisher download/staging/activation remains unchanged. |
+| `src-tauri/src/refine_models/gguf/tests.rs` | No multi-shard server-import file validation | Covers all-shard enumeration, missing/truncated/non-first entries and symlink rejection. |
+| `src/bindings.ts` | Old Ollama setup DTO and null installation command result | Regenerated native contract adds status `can_install`, `can_start`, `local_only`, `issue`, provider setup capabilities and `RefineInstallOutcome = succeeded | cancelled`. Failures remain errors. No new RPC or permission is introduced. |
+| `tests/contracts/native-api.ts` | Old generated browser fixture mirror | Refreshed from regenerated bindings and formatted; browser fixture typechecking passes. |
+| `src/stores/ollamaStore.ts` / status, setup, standalone download, onboarding install/select and cancel | Handwritten status types; late status overwrites; terminal events and subscription failures could release/strand busy state; tag-prefix guesses | Uses generated DTOs and explicit command outcomes. Request revisions fence late status/cancel results; subscription setup is inside cleanup scope. Actual command result owns completion. Cancellation acknowledgment retains busy state until that result. One inventory annotation updates recommendations on every status change; different tags never satisfy a prefix match. Onboarding uses one native install-and-select intent. |
+| **New** `src/stores/ollamaStore.test.ts` | No focused store boundary tests | Eight tests cover the single onboarding intent, stale status, IPC error/recovery, command-owned completion, listener setup failure, cancellation acknowledgment, late cancel failure versus newer operation and exact-tag inventory projection. |
+| `src/components/onboarding/RefineStep.tsx` / normal App → OnboardingWizard → Refine flow | Assumed missing/not-running implied local installation/start; two RPCs split pull from selection; no cancel control | Native setup capabilities and visible retry issues govern actions. Download+selection is one captured native intent. Inline cancel confirmation supports keyboard entry, Escape/focus return, visible cancelling/error state and retry. A canceled operation cannot auto-advance even if its model bytes committed. Pending work retains its model identity. Cancellation request failure keeps the download live and can be retried. |
+| `src/components/onboarding/OllamaSetup.tsx` / legacy exported Onboarding caller | Old provider/model direct writes, local setup assumptions and prefix-based installed flags | Migrated to generated status capabilities, guarded native selection and explicit download/cancel/failure results; consumes the store's inventory annotation. This is an orphan legacy export, not App's normal onboarding route; its removal remains part of the ownership cleanup inventory. No native runtime acceptance is claimed for it. |
+| `src/components/settings/llm/RefineModelsSettings.tsx` / Model Hub setup, catalog/custom install, cancel and result notification | Derived local setup from installed/running booleans; null success and cancellation substring handling | Renders native setup actions. A failed custom endpoint stays retryable without starting/installing localhost. Both catalog and custom import callers use the typed outcome; cancellation cannot generate installed-success notification or clear custom input as success. Existing inline cancellation/confirmation and actual-result ownership remain. |
+| `tests/app.spec.ts` / browser acceptance and native IPC fixture | Fixture returned null for install and lacked native setup capabilities | Fixture emits typed installation outcomes and keeps external preparation Installed. Added custom-server retry/no-local-launch, one-intent onboarding install/select, and inline cancellation/failure/acknowledgment/drain/retry/focus behavior. Full suite: 79 Chromium scenarios with mocked native IPC. |
+| `docs/architecture/staged-rewrite-progress.md` | Durable ledger | This map, contracts/callers, deleted authorities, test/latency logs, limitations and next action. |
+
+Relative to admission: **three new files, seventeen modified existing paths
+including this ledger, no deleted files**. The two initially considered paths
+`src-tauri/src/lib.rs` and `useRefineCatalog.test.tsx` are unchanged this run.
+Removed live authorities/symbols in the same slice: `OLLAMA_BASE_URL`,
+`OllamaTagsResponse`, `is_ollama_installed`, `is_ollama_available`, the independent
+`delete_ollama_model_impl`/`delete_ollama_model_payload`,
+`replacement_ollama_model_id` and its substitution tests,
+`run_refine_child_with_cancel`, `spawn_async_pipe_reader`,
+`join_async_pipe_reader`, temporary Modelfile/CLI import and duplicate
+`default_ollama`. There is no forwarding shim. `caller-symbol-review.json`
+records zero live references plus all management RPC callers/registrations.
+
+The existing authenticated public Local API/MCP, settings transaction owner,
+built-in Apple/system models, audio/STT admission/algorithms/leases, output and
+pinned-target/recovery machinery, OCR provenance and secure storage are not
+replaced by this slice.
+
+The blob/import request contract follows the primary [Ollama create API](https://docs.ollama.com/api/create),
+[model inventory API](https://docs.ollama.com/api/tags) and [upstream API specification](https://raw.githubusercontent.com/ollama/ollama/main/docs/api.md).
+Import sends every verified shard by content digest and requires terminal create
+success. It does not send local paths to a configured remote server.
+
+### Run 41 verification and recovery evidence
+
+| Evidence level | Result and scope |
+| --- | --- |
+| Frontend source | **500 tests / 92 files pass**; frontend build/typechecking, lint, browser-contract TypeScript, license generation check and scoped formatting pass. `frontend-reviewed-results.json` records final source checks. |
+| Default Rust source | **1,149 pass, 63 ignored** on the final source (`rust-default-reviewed.log`). The preceding 1,148-pass run predated the last catalog-note regression test and is not the final count. |
+| Mock transcription Rust source | **1,133 pass, 51 ignored** (`rust-mock-final.log`), including the final note/outcome/delete tests. |
+| Rust quality | Both default and mock **all-target Clippy `-D warnings`**, Cargo check and Rust fmt pass (`native-final-results.json`). Uses `CARGO_INCREMENTAL=0`; no installed-app build. |
+| Browser | **79 Chromium scenarios pass** (`browser-final.log`), including normal onboarding and Model Hub behavior. Final focused rerun after the inventory projection cleanup is logged separately in `browser-reviewed.log`. These are mocked native IPC, not WebKit/Tauri or real model/provider proof. |
+| Real transport fixtures | Rust tests execute actual authenticated loopback HTTP for inventory, delete, pull/create/blob import, configured paths, protocol validation, cancellation and concurrent servers. They do not exercise a real Ollama/LM Studio installation, credentials through production IPC, GGUF inference or model quality. |
+| Installed/native/platform | No installed app rebuilt/launched, no real server/model download/delete/install/start operation, no macOS native onboarding or cross-app acceptance and no Windows/Linux execution. These remain required gates. |
+| Python / hosted artifacts | No Python payload, dependency pin, hosted model/runtime artifact, checksum/manifest or ranked benchmark changed. No new Python suite/ranked benchmark is claimed; HF/external payload synchronization is not applicable to these source-only changes. |
+
+Initial native compile findings (private GGUF helper, missing descriptor fields,
+E0282 result inference and generic terminal-emitter pattern) were fixed and
+subsequent complete suites/checks passed; diagnostic logs are retained. The
+first cancellation browser check caught Escape focus restoration attempting to
+focus an unmounted button; restoration now runs after render and the behavior
+passes. Its next retry exposed a test locator using the wrong existing Skip
+label; corrected to `Skip for now`. Frontend lint then caught three new literal
+UI strings; they now use the existing translation/default pattern and lint
+passes. Failed attempts remain in `*-first.log`, `browser-cancel-retry.log` and
+`frontend-lint-final.log`; a passing retry does not erase that evidence.
+
+UX guardrails were applied before UI changes. Navigation/primary flows remain;
+new cancellation has visible status/error and inline confirmation, keyboard
+focus/Enter/Escape support, at least 44px minimum button classes and existing
+readable onboarding text/border tokens. No `window.confirm`, new dialog wait or
+extra inference/paste work is introduced. Chromium verifies focus and behavior;
+this run does not claim a fresh all-theme contrast measurement or native
+screen-reader/WebKit acceptance.
+
+### Run 41 latency evidence
+
+No network, disk work, database operation, model load, blocking lock, extra
+wait or serialization is added to recording, inference, post-processing,
+paste/output or overlay paths. Captured management context, digest streaming,
+strict inventory and mutation guards run only on cold setup/status operations.
+Existing selection remains list-only; startup retains its prior warm intent.
+The 25ms monitor sleeps only while cold work is pending and adds no fixed
+completion delay. Import upload work is required cold management work, not a
+new inference cost.
+
+Two opt-in source timings were run directly from the **exact final passing
+default test executable**, with matching pre/post executable SHA-256 and all
+source hashes (`latency-provenance.json`). Neither measurement loads models.
+
+| Measured source operation | Samples | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| Cached external readiness | 10,000 | 375 ns | 459 ns |
+| Same observation with four concurrent cold writers | 10,000 | 625 ns | 792 ns |
+| Cached HTTP request construction | 200 | 0.791 µs | 1.000 µs |
+| Prior per-request client construction, comparison fixture | 200 | 5.292 µs | 6.458 µs |
+| Warm loopback HTTP, one pooled peer | 200 | 87.416 µs | 116.500 µs |
+| Warm loopback HTTP while another endpoint stalls | 200 | 86.459 µs | 100.042 µs |
+
+These diagnostic debug-build microbenchmarks support nonblocking cached
+observations and independent pooled transport behavior. They are not an
+end-to-end latency comparison or a promise of provider/device/user timing.
+Expected dictation hot-path latency is unchanged; real recording, actual model
+inference, installed UI/IPC and concurrent real-provider latency remain
+unverified and required. No benchmark leaderboard or model ranking changed.
+
+### Run 41 remaining gates and exact next action
+
+**Next coherent implementation:** replace `install_ollama_impl`'s inherited
+`curl | sh` / winget/global CLI discovery and `start_ollama_serve_impl`'s unowned
+process launch with a versioned pinned app-managed runtime installation and
+supervised launch boundary. Map platform artifact provenance, digests, staged
+validation, activation/rollback/receipts, cancellation/drain and process/session
+identity before replacement. Keep usable prior installs on failure and retain
+configured external-server access. Do not mark an HTTP list or successful
+process spawn as an owned Ready lease. The existing macOS/Linux installer is
+not declared verified or complete by the configured-server repair.
+
+Then continue the remaining owned llama.cpp/runtime handshake, leases,
+cancel/drain/restart and canonical capability/manifest/readiness work identified
+in Runs 39–40. Model/voice resources, Reader repository/session, typed workspace
+actions, history pagination, verified orphan exports and strict native
+acceptance remain open. Raw artifact job/progress keys are still model IDs;
+this slice does not claim cross-provider/cross-window job-nonce isolation for
+all artifact jobs. It only fences the scoped frontend operation/results and
+external preparation observations described above.
+
+Dependency/security gate: Bun audit passes with zero findings; Cargo audit and
+Deny remain blocked by updater 2.14.0's ZIP 4.6.1 path and **RUSTSEC-2026-0367,
+RUSTSEC-2026-0368, RUSTSEC-2026-0369**, plus unchanged inherited advisory warnings.
+Run 39's eliminated TLS advisories remain absent. No dependency files changed
+this run. Source scans and dependency gates are reported independently.
+Repository-wide format still fails the same seven inherited files (including
+this existing ledger); final changed code/contract formatting and Rust fmt
+pass. No broad unrelated formatting rewrite is made.
+
+Compiler-cache cleanup was restricted to completed ignored app debug artifacts:
+removed the completed generated app static archive after bindings generation
+and older completed app unit executables, with exact paths/bytes recorded in
+`cache-*.json`. No source, log, installed app, third-party dependency, model,
+runtime or final timing executable was removed. Final free-space status is
+recorded separately; this does not establish space for future model downloads.
+
+The expected external mirror `/Volumes/AI Storage/Apps/Models/VoxJot` (APFS UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`) is not mounted (`external-mirror-status.json`).
+No artifact changed that needs copying this slice. Actual changed artifact
+publication/mirror reconciliation and real-provider/native evidence remain
+completion gates when their implementation is reached.
+
+At **00:28 UTC October 22 / 20:28 Eastern October 21**, the heartbeat is
+**ACTIVE**, unchanged at five elapsed hours. Next starts are **21:00 Eastern
+October 21, 02:00 and 07:00 Eastern October 22** (`automation-status.json`).
+Independent implementation remains, so it is not paused. The historical
+approximately 60 percent estimate is still a coarse scope estimate, not a
+measured verified completion percentage. This source slice does not complete
+another whole stage.
+
+No commit/push/merge, installed-app rebuild or product distribution was made.
+The October 18 local checkpoint authorization was already fulfilled at
+`9bf67c95`; this run does not infer additional commit authorization. All seven
+inherited maintenance files and unrelated dirty work are preserved.
+
+### Run 41 close proof
+
+Final focused Chromium rerun passes **3/3** after the inventory projection
+cleanup (`browser-reviewed.log`). Final build/type, all **500 frontend tests**,
+lint, browser-contract TypeScript and scoped format checks pass on those same
+source bytes (`frontend-reviewed-results.json`). Default **1,149** and mock
+**1,133** Rust test results, both all-target Clippy runs, Cargo check and Rust
+fmt cover the final native implementation. The two opt-in timing tests pass
+separately; ignored native/model tests are not converted to successes.
+
+Rechecked every one of the **1,220** admission source fingerprints. Exactly
+**20 owned paths** differ: seventeen existing paths, including the ledger, and
+three new files. There are no deleted or unexpected source paths; all seven
+inherited maintenance files are unchanged, HEAD remains `9bf67c95` and the
+index is empty (`preservation-final.json`). Frozen source/test hashes match
+both validation and the timing executable provenance. The ledger is reviewed
+separately rather than embedding its own hash.
+
+The final scoped Gitleaks scan covers **37 complete before/current text
+versions**, including accumulated native/frontend code and this complete
+ledger, and reports **zero findings**. It retains only the existing exact
+`hf_tts_collection_[0-9]+` exception; no new allowlist was introduced
+(`secret-scan-manifest.json`, `gitleaks-final.toml`, `gitleaks-final.json`).
+Final diff checking passes. `slice-final.patch` preserves the complete reviewed
+admission-to-current slice. Dependency audit and repository-wide inherited
+format failures above remain open independently of these passing checks.
+
+This closes the mapped **source implementation/verification** slice only.
+Required installed-app, actual provider/platform, full practical latency and
+remaining artifact/implementation gates are not complete. The five-hour
+schedule stays active, with the legacy installer/supervisor replacement as the
+next coherent action. No overall completion, new checkpoint commit or native
+runtime readiness is claimed.
+
+
+### October 22, 00:37 UTC heartbeat schedule check
+
+An early/catch-up heartbeat arrived immediately after Run 41's final report.
+All nineteen frozen source/test paths, live AGENTS instructions, HEAD and empty
+index still match the just-completed verification. No implementation or new
+blocker appeared. The saved five-hour rule remains ACTIVE, with the next stage
+start **01:00 UTC / 21:00 Eastern October 21**; this wake does not start an
+extra overlapping/closely spaced stage. Continue Run 41's exact next action at
+that saved slot. Evidence: `heartbeat-2026-10-22T0037Z.json`. No fresh test,
+model/provider, native-app or overall completion claim is made.
+
+
+## Run 42 — October 21–22, 2026: app-managed Ollama runtime installation and child ownership
+
+Continued Run 41's exact next action in the existing checkout; did not restart
+the assessment. Admission at the October 21 21:00 Eastern slot recorded HEAD
+`9bf67c95`, an empty index, 1,223 existing source fingerprints and the complete
+inherited dirty tree. The delivered October 22 catch-up heartbeat continues this
+same in-progress slice; it does not admit a second implementation owner. The
+live AGENTS instructions, October 11 assessment, model runbook, UX guardrails,
+source callers and prior ledger were read. Breaking the obsolete setup RPCs is
+intentional under the current early-development policy.
+
+Evidence directory: `output/staged-rewrite/2026-10-21-stage4-ollama-runtime/`.
+`behavior-map.md`, `admission.json`, `working-before.patch`, `before/` and
+`owned-paths.json` record the boundary and exact before bytes. The source
+implementation is complete for this mapped installer/child slice; final
+verification closure below must be read separately from whole-stage acceptance.
+Stage 3/4, installed-app acceptance and the overall rewrite remain incomplete.
+
+### Run 42 behavior map, ownership and complete changed scope
+
+| Paths | Previous behavior / trigger | Replacement and verification boundary |
+| --- | --- | --- |
+| `src-tauri/src/ollama/runtime.rs`, `ollama/runtime/manifest.rs`, `ollama/runtime/tests.rs` | Install discovers/runs a global CLI or downloaded shell script; startup drops the child and waits two seconds | One cold owner installs an immutable publisher archive into app support, validates its compiled version in private staging, activates the shared receipt, tracks its exact child and cancels/drains failed or abandoned startup. Tests include failed replacement, wrong versions, cancellation, resource admission, live restart and shutdown. |
+| `src-tauri/resources/licenses/OLLAMA_MIT.txt` | No bundled notice for the new runtime transaction | Exact pinned upstream MIT notice is staged with the runtime and counted in its receipt; upstream archives retain their dependency notices. |
+| `src-tauri/src/artifact_install/archive.rs`, `artifact_install/archive/tests.rs` | Existing confined gzip/bzip2/ZIP ingestion lacks publisher `.tgz` / `.tar.zst` formats | Extend that same bounded, verified parser with gzip alias and streaming Zstd; retain cancellation, link confinement and atomic activation. No alternate extractor. |
+| `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` | Zstd 0.14.3 is already resolved transitively through ZIP | Expose exactly that existing version directly. Admission-relative changes are one manifest line and one root lock dependency; all 914 package versions/sources/checksums and other dependency edges remain unchanged. |
+| `src-tauri/src/ollama.rs`, `ollama/server.rs` | CLI/path presence decides local setup metadata; separate setup/start commands are exposed | Receipted managed runtime metadata and pinned download bytes are independent of the configured external server inventory. Only a fresh default-local connection refusal permits local setup. Unsupported platforms report an explicit issue. |
+| `src-tauri/src/external_llm.rs`, `external_llm/tests.rs`, `http_transport/tests.rs` | Preparation can discover/start a global Ollama CLI without app context | `PreparationProvider` captures the configured provider and optional app-managed paths. Only an already-installed managed runtime may start on default-local connection refusal; no installation or model download is introduced into preparation/inference. All production and fixture callers migrated. |
+| `src-tauri/src/refine_models.rs` | Frontend setup/start precedes the native model install/selection job | The captured configured server and one admitted `install_refine_model` job own runtime download, staging, start, model transfer/import and guarded selection, including cancellation and configuration changes. Provider detail reports runtime footprint separately from model download. |
+| `src-tauri/src/lib.rs` | Startup calls the old preparation signature; no owned Ollama shutdown | Startup supplies app context; shutdown closes external preparations and the owned runtime. Its error is checked after independent Local LLM/voice/coach cleanup has run, so an Ollama drain error does not bypass other owners. Standalone setup/start RPC registrations removed. |
+| `src/stores/ollamaStore.ts`, `ollamaStore.test.ts` | Separate setup/start booleans and commands; cancellation can run before listener registration/dispatch finishes | One install intent, native runtime phases, operation revisions and dispatch state. A pre-dispatch cancellation prevents installation; busy/cancelling lasts until the actual command result. Listener failures and stale cancellation failures remain retryable. |
+| `src/components/onboarding/RefineStep.tsx` | Onboarding separately installs/starts the server then pulls a model | One guarded native intent with runtime/model progress, runtime size disclosure, inline confirmation, cancellation, keyboard retry and result-owned completion. Existing optional skip and installed-model selection remain accessible. |
+| `src/components/settings/llm/RefineModelsSettings.tsx` | Model Hub separately invokes setup/start before installation | Remove the competing frontend setup authority; the existing install/cancel owner renders native runtime phases and errors. |
+| `src/components/onboarding/OllamaSetup.tsx`, `Onboarding.tsx`, `index.ts` | Orphan legacy onboarding/default export retains a second setup flow | Delete both orphan components and their barrel exports after tracing App to `OnboardingWizard`, Refine to `RefineStep` and Model Hub to `ModelCard`. No intentional current workflow was removed. |
+| `src/bindings.ts`, `tests/contracts/native-api.ts`, `src-tauri/permissions/app-commands.toml` | Generated command list exposes obsolete standalone setup/start | Generated/contract/permission callers agree: remove `install_ollama` and `start_ollama_serve`; add native `OllamaStatus.setup_download_bytes`. No compatibility shim or second live runtime setup/start command remains. |
+| `tests/app.spec.ts` | Browser coverage starts with an already-running server and covers model cancellation | Also cover missing-runtime size/setup, injected digest failure with focused retry, runtime cancellation and model cancellation. Each confirms a single native install intent and no legacy setup/start/extra selection RPC. |
+| `docs/architecture/staged-rewrite-progress.md` | Durable stage ledger | This complete scope, caller/contract changes, deleted paths, source/runtime/latency evidence, failures and exact next action. |
+
+`ollama/server/tests.rs` was an admitted read/review candidate and is unchanged.
+The final preservation proof identifies only actual changes rather than counting
+it as rewritten.
+
+Deleted authorities: `find_ollama_binary`, `install_ollama_impl`,
+`start_ollama_serve_impl`, their two standalone RPCs/bindings/permission entries,
+Ollama store `installOllama`/`startServe` and their separate setup state,
+Model Hub `ensureOllamaReady`/`setModelProgressStage`, and the two orphan
+components. `removed-authorities-search.txt` traces remaining old names to
+negative browser assertions and reused translation labels only; no live native
+command/handler/import remains. The normal wizard, Model Hub, authenticated
+public Local API/MCP, Apple/system models and unrelated audio/settings/output
+owners stay on their existing paths.
+
+### Run 42 runtime contract and practical evidence
+
+The new table pins [official Ollama v0.40.8 publisher artifacts](https://github.com/ollama/ollama/releases/tag/v0.40.8)
+for macOS universal, Linux x64/arm64 and Windows x64/arm64, including exact
+publisher byte counts and SHA-256. `upstream-release.json` preserves the fetched
+metadata. No `latest` executable URL, shell/winget install, global PATH lookup,
+third-party source modification, developer-only Python environment or additional
+inference proxy/hop is used. `OLLAMA_NO_CLOUD` is supported by the pinned
+[upstream environment contract](https://github.com/ollama/ollama/blob/v0.40.8/envconfig/config.go).
+
+Runtime roots are version/platform scoped under the normal app support LLM
+store; model data and private service state are separate app-managed siblings.
+The shared installer verifies resumable bytes, safely extracts relocatable
+libraries, runs `--version` on the staged executable against port zero, includes
+the license and activates payload plus receipt atomically. A wrong replacement
+version leaves the prior payload and receipt generation intact. Existing
+external servers remain usable through their captured configured HTTP API;
+local binary absence cannot disable a valid configured external endpoint.
+
+The tracked child has a private Unix process group / Windows job. It clears
+ambient `OLLAMA_*` overrides, fixes loopback host, app-managed model/state paths,
+cloud-off policy, one loaded-model limit and 30-minute keepalive. Both output
+pipes are drained with bounded retained lines; raw environment/output is not
+forwarded to UI or logs. Cold startup requires the exact pinned child version
+and its post-discovery announcement before the existing configured inventory
+validation. [Pinned server source](https://github.com/ollama/ollama/blob/v0.40.8/server/routes.go)
+shows listener logging precedes GPU discovery and HTTP serving. No fixed delay
+was added. Non-reaping liveness observation keeps the exact PID reserved before
+process-group termination; Windows uses a zero-time process-handle wait.
+Cancellation/abandonment retains startup admission through actual child cleanup;
+publication and cancellation registration are fenced against shutdown under
+their owner locks. Shutdown refuses success while registered setup is draining.
+
+This is **child/install ownership, not authenticated model-session readiness**.
+Ollama remains an external provider. API inventory/version, a listening child
+or successful preparation never promotes it to an owned Ready model lease;
+external preparation remains Installed. Authenticated owned llama.cpp/model
+leases and cross-runtime scheduling are still separate required work.
+
+The opt-in native Rust acceptance invokes the same installer/start owner in
+`~/Library/Application Support/com.iriedinamik.voxjot/models/llm`, downloads the
+actual 174,796,615-byte macOS publisher archive, validates the staged CLI,
+reuses only its own child, verifies `/api/version`, kills only that recorded
+owned PID to simulate a crash, restarts it, then shuts it down and checks the
+port is free. This neither launches nor rebuilds `/Applications/Vox Jot.app`.
+No model was downloaded or inference/voice synthesis/benchmark ranking claimed.
+
+`runtime-install-verification.json` independently verifies the archive SHA-256,
+license bytes, receipt count **56 entries** (**46 regular files and 10 confined
+links**), **566,890,097 receipt bytes**, and zero `._*` / `__MACOSX` entries.
+Receipt size uses link metadata once; an initial verification script followed
+links and double-counted their targets. Correcting that inspection to the shared
+receipt's `lstat` policy matches the receipt; no installer data was changed.
+
+### Run 42 verification and recovered failures
+
+Final verification passes on the frozen final source bytes; the close proof
+below records exact counts/status and preservation. Completed checks:
+
+- Frontend build/type, lint, 502 unit tests in 92 files, browser-contract type
+  checking, notice generation/check and scoped code formatting pass. No Python
+  or speech adapter source changed in this slice, so those independent runtime
+  suites are not relabeled as rerun native-provider evidence.
+- Default Rust tests pass 1,157 with 64 ignored; mock-transcription tests pass
+  1,141 with 52 ignored. The one new real-runtime test runs separately and
+  passes; required ignored model/platform tests are still incomplete.
+- Both all-target Clippy configurations, Cargo check and Rust fmt pass on final
+  native bytes, including independent shutdown aggregation and explicit native
+  shutdown-result acceptance. A newly flagged loop style was corrected without
+  a lint suppression.
+- The final full Chromium pass is **81/81**, including missing-runtime setup,
+  injected failure/retry, model cancellation and runtime cancellation. Its
+  expected injected diagnostic is asserted exactly; other console/page errors
+  and warnings continue to fail the suite.
+
+The first native compile caught visibility/type errors in the new context; the
+focused fixture suite passed after correction. First real runtime install and
+activation succeeded, but its immediate HTTP check timed out: the upstream
+listener message occurred before GPU discovery completed. The pinned adapter
+now waits for that child's discovery-completion message; actual API/start/
+reuse/crash/restart/stop checks then pass. Browser first-install tests initially
+used the already-running-server button label; they now use the actual visible
+first-install action. The deliberate digest failure is asserted explicitly as
+one expected console diagnostic; the global test gate continues to reject all
+unexpected console/page errors and warnings. No application error suppression,
+broader console allowlist or product fallback was introduced.
+
+UX guardrails: visible runtime footprint/status/error, existing optional flow,
+44-pixel minimum setup/cancel targets, keyboard Enter and Escape, inline
+confirmation, safe initial confirmation focus and focused retry are checked.
+Existing readable onboarding/Model Hub tokens and focus patterns are reused;
+no new color palette, decorative treatment or browser `window.confirm` added.
+Installed WebKit and platform-specific accessibility acceptance remain open.
+
+### Run 42 latency boundary and evidence limits
+
+All new download/hash/extract/version/child preparation work runs on explicit
+cold setup/background workers. Existing preparation may start an already
+receipted runtime; it cannot install a runtime or model as an inference fallback.
+No new recording/transcription/post-processing/paste/overlay I/O, network hop,
+database work, fixed wait, model load or shared cross-provider serialization
+was added. Startup's previous global discovery/two-second wait is removed;
+private discovery completion is observed only while that actual service starts.
+The control lock is Ollama-specific; unrelated providers/resources do not queue
+behind it. Native UI dispatch does not wait for this process or pipe cleanup.
+
+Earlier real startup measurements were 2,437 ms on the first successful
+post-download retry, then 113 ms and 236 ms in subsequent process-cold starts
+with OS/runtime caches already warmed. These are diagnostic single observations,
+not a cache-cold baseline comparison, model loading/inference timing, percentile
+benchmark or proof of unchanged installed dictation latency. Cached-install
+checks in those repeats measured 0 ms at integer-millisecond resolution; they
+do not measure the original network download. Final opt-in observation and
+concurrent metadata timing values are recorded in the closure logs below.
+
+Practical recording/stop-to-text/paste and concurrent real-provider/Reader/audio
+latency still require the correct installed build. Expected hot-path latency is
+unchanged from source analysis, while end-to-end/native latency remains
+unverified. No Testing score, rank, full-suite result or built-in model row changed.
+
+### Run 42 outstanding gates and exact next action
+
+**Next coherent action:** map and replace the remaining `src-tauri/src/local_llm.rs`
+owned llama.cpp startup/worker identity and preparation/admission boundary.
+Trace all callers from native Refine selection/startup, readiness projection and
+actual inference before replacement. Deliver version/protocol/capability
+handshake, resource/idle lease, cancellation/drain/restart and prior-selection
+safeguards using the installed runtime, without adding a per-inference HTTP
+round trip, model load, disk read or global lock. Verify the actual published
+runtime and all command callers; keep old paths only until the replacement
+works, then delete them in that same coherent slice.
+
+Then continue the canonical production model/runtime manifest and generated
+capability/readiness contract, shared voice resources/configuration/audio
+ownership, Reader repository/session, typed workspace actions, revision guards,
+history pagination, remaining verified orphan/plumbing cleanup and strict native
+acceptance. Artifact jobs/progress still use raw model IDs in existing cross-
+provider/window paths; this run does not claim request-nonce isolation for all
+artifact jobs. Whole-stage reconciliation remains required.
+
+Bun audit reports zero vulnerabilities. Cargo audit and the advisory-only Deny
+gate remain blocked by updater 2.14.0's ZIP 4.6.1 path and
+**RUSTSEC-2026-0367, RUSTSEC-2026-0368, RUSTSEC-2026-0369**, with inherited
+unmaintained/unsound warnings. The broader `cargo deny check` also rejects
+licenses because unchanged `deny.toml` defines advisory policy but no license
+allowlist (including rejection of ordinary MIT/BSD dependencies). No new
+allowlist/ignore was added. All dependency resolution is unchanged; the single
+direct Zstd edge is explicit. Notice checks and security/advisory checks are
+separate results. Repository-wide format remains blocked by the same seven
+inherited files, including this existing ledger; changed source/contract format
+and Rust fmt are checked independently.
+
+No existing HF-hosted runtime/model payload, dependency pack or checksum changed.
+The new pin consumes the publisher's unchanged official archive, so no HF upload
+or Vox Jot product distribution was performed. The expected external mirror
+`/Volumes/AI Storage/Apps/Models/VoxJot` (APFS UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`) is not mounted. No substitute mount or
+unverified mirror copy was created. Matching any existing external runtime
+backup and final artifact reconciliation remain open until the expected volume
+is available; the local installed archive's checksum/count/metadata checks do
+not establish mirror synchronization.
+
+Required installed-app catalog setup/model selection and real inference remain
+unverified; installed-app rebuilding was not authorized. macOS native source
+runtime verification is separate from Tauri/WebKit acceptance, Windows/Linux
+runtime execution and authenticated owned model readiness. Do not count required
+skips as successes or call the overall rewrite complete.
+
+The five-hour automation remains ACTIVE, with saved elapsed-hour cadence
+unchanged. At 11:01 UTC October 22, its next slots are **noon and 5:00 p.m.
+Eastern October 22, then 10:00 p.m. Eastern October 22** (`automation-status.json`).
+Independent implementation remains, so the automation is not paused. The old
+approximately 60 percent estimate is still a coarse scope estimate, not a
+measured verified completion percentage.
+
+No commit/push/merge or installed-app rebuild/product release was performed.
+October 18's local checkpoint was already fulfilled at `9bf67c95`; no additional
+commit permission is inferred. The final closure must prove unrelated work and
+the five untouched maintenance files are preserved, with only the two explicit
+Cargo dependency-edge changes above.
+
+
+### Run 42 close proof
+
+Final native checks on the recorded production/test bytes pass: **1,157 default
+Rust tests** (64 opt-in tests ignored), **1,141 mock-transcription tests** (52
+ignored), both **all-target Clippy** configurations with warnings denied,
+**Cargo check**, and **Rust fmt**. `native-complete-results.json` and the matching
+`*-complete.log` files preserve results. The opt-in real publisher-runtime test
+passes separately and explicitly asserts the shutdown result, not only a freed
+port. `runtime-executable-provenance-complete.json` freezes that executable hash
+and its matching source hashes. Required native/model/platform skips remain
+incomplete, not successes.
+
+Frontend **build/type, lint, all 502 unit tests in 92 files**, generated notice
+check, final browser-contract type check and scoped format pass. **All 81
+Chromium mocked-native scenarios pass** (`browser-all-close.log`), preserving
+running/missing-runtime setup, failed digest/retry, runtime/model cancellation,
+keyboard focus and no extra native selection/setup commands. Source UI/browser
+checks are not installed WebKit or catalog-to-real-model inference acceptance.
+The fixture's intentional failure is individually asserted, not globally
+suppressed. Full native/app/real-provider acceptance remains open as above.
+
+On the final unoptimized native unit executable, the already-installed runtime's
+process-cold start measures **116 ms**; shutdown measures **0 ms** at integer-
+millisecond resolution (`real-runtime-complete.log`). OS/runtime caches are
+warm and no model is loaded; do not treat those values as original download,
+cache-cold startup or dictation/inference latency. Cached external observation
+(10,000 samples) measures idle p50/p95 **375/416 ns**, and with four concurrent
+cold publishers **625/833 ns** (`cached-observation-latency-complete.log`).
+Projection of 64 cached rows (4,000 samples) measures idle p50/p95
+**22.500/25.208 microseconds** and concurrent publication
+**25.958/28.750 microseconds** (`catalog-projection-latency-complete.log`).
+These repeatable metadata/concurrency diagnostics do not measure IPC, model
+load, actual inference, recording, paste or end-to-end installed-app timing.
+
+Reviewed the complete admission-to-current changed scope, including deletion
+of the two old components, all generated command callers, runtime payload
+provenance, cancellation/drain/rollback and shutdown error paths. Final
+fingerprinting, scoped secret scanning and the ledger's current checksum are
+recorded in the closure evidence files. No commit, app build, product release
+or additional implementation stage is admitted by this close proof.
+
+
+All **1,223 admission source fingerprints** were rechecked. Exactly **27 owned
+paths** differ: **23 existing paths** (including the ledger and two deletions)
+and **four new files**. There are no unexpected new/changed paths. Full
+non-owned tracked diff sections, including file modes, still equal admission;
+all inherited untracked source bytes are preserved. The five untouched
+maintenance files remain byte-identical. Cargo's only two intentional changes
+are the existing-version direct Zstd edge; all 914 resolved package versions,
+sources and checksums remain identical. HEAD is still `9bf67c95` and the index
+is empty. The dirty accumulated rewrite remains reviewable and uncommitted.
+Evidence: `preservation-final.json`, `slice-final.patch` and the frozen source
+hash manifests. Final diff checking passes.
+
+The scoped Gitleaks scan covers **48 complete before/current text versions**,
+including the complete current ledger, generated callers and new runtime owner,
+and finds **zero secrets**. Only the existing exact
+`hf_tts_collection_[0-9]+` fixture exception is retained; no new secret allowlist
+was added (`secret-scan-manifest.json`, `gitleaks-final.toml`,
+`gitleaks-final.json`). Dependency advisory/license-policy and repository-wide
+format failures above remain independent open gates.
+
+`runtime-cleanup-final.json` confirms no process from this managed runtime root
+remains and the default loopback port is free after acceptance. The Mac has
+about one GiB free after the actual runtime/cache and compiler checks; that is
+not a claim of capacity for later model downloads. Compiler-cache cleanup in
+this run removed only the completed ignored app static archive after bindings
+generation (`cache-after-bindings.json`); no source, log, installed application,
+model, runtime or final test executable was deleted.
+
+This closes the **mapped source/runtime diagnostic slice**; it does not close
+Stage 3/4, mirror synchronization, required installed-app/real-model/platform
+acceptance, practical dictation latency or the overall rewrite. Continue the
+exact owned llama.cpp boundary mapped above at the next five-hour slot. The
+saved automation remains ACTIVE; the next scheduled start is **noon Eastern
+October 22**, followed by **5:00 p.m. and 10:00 p.m. Eastern**. No additional
+checkpoint commit or installed-app build is authorized by this closure.
+
+
+### October 22, 11:20 UTC catch-up heartbeat
+
+This catch-up wake arrived immediately after Run 42 closed at 11:19 UTC /
+07:19 Eastern. The 07:00 Eastern slot was still occupied by that continuous
+implementation/verification run. All 27 frozen changed-path states and every
+other admission source fingerprint still match; HEAD/index, live instructions,
+assessment and saved ACTIVE five-hour cadence are unchanged. No new source
+progress, failure or actionable blocker appeared. This deferred wake does not
+start an extra closely spaced stage. Continue the exact owned llama.cpp action
+above at **noon Eastern October 22**, then the saved five-hour slots. Evidence:
+`heartbeat-2026-10-22T1120Z.json`. Only this ledger/evidence refresh changed; no
+new test, native/provider/platform acceptance or overall completion is claimed.
+
+## Run 43 — October 22, 2026: owned llama.cpp session, admission and cancellation
+
+Continued Run 42's exact next boundary at the noon Eastern slot. Admission
+recorded HEAD `9bf67c95`, an empty index, 1,225 existing source fingerprints,
+the full inherited dirty patch and seven protected maintenance/dependency
+files. No other source owner or compiler was active. Live AGENTS, the October
+11 assessment, model runbook, prior ledger and all local LLM callers were read
+before replacement. Current early-development API policy takes precedence over
+older compatibility notes. This is one source/runtime diagnostic slice of
+Stages 3/4; the complete rewrite and required installed-app acceptance remain
+open.
+
+Evidence: `output/staged-rewrite/2026-10-22-stage4-owned-llm/`.
+`behavior-map.md`, `admission.json`, `working-before.patch`, `before/` and
+`owned-paths.json` contain the original behavior/target owner and exact before
+bytes. Final frozen-source results and preservation proof are recorded in the
+closure below. Earlier diagnostic/repair logs are retained as failures, not
+counted as acceptance.
+
+### Run 43 scope, changed contracts and all callers
+
+| Paths                                                                               | Previous behavior / trigger                                                                                              | Replacement and verification boundary                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/local_llm.rs`                                                        | GGUF discovery/install plus a global process mutex, separate start mutex, health-only readiness and per-call idle tasks  | Retain model discovery, canonical IDs, managed-vs-user-copy precedence, file identity and shared artifact transaction. The session owner is the only runtime authority. Runtime presence now requires the matching publisher receipt; staging checks the pinned CLI version and successful exit before activation.                                                                                                                                               |
+| `src-tauri/src/local_llm/process.rs` (new)                                          | Child stdout/stderr written to a raw file; parent reserves/releases a port before spawn; only root PID killed            | Exact private process group/Windows job, bounded discarded control pipes, child-selected port zero, environment isolation, strict pinned control/version parsing, nonreaping liveness observation and explicit stop/reap/drain results. No source patching, external CLI discovery or process adoption.                                                                                                                                                          |
+| `src-tauri/src/local_llm/session.rs` (new)                                          | Model replacement can kill active inference; an unleased endpoint survives between readiness and activity increment      | One owner tracks loading, ready and failed-to-stop children by generation. Atomic retained claims prevent replacement while a preparation/request owns the model. One native execution slot returns a retryable busy result rather than queueing unrelated resources. Abandoned/error/deadline work revokes and reaps the exact generation before replacement; there is no replay. One supervisor per session observes exit/idle, replacing a timer per request. |
+| `src-tauri/src/local_llm/session/tests.rs` (new), `local_llm.rs`/`process.rs` tests | Earlier process tests exercise the superseded authority                                                                  | Replacement behavior covers prepared/executing claims, races, bounded admission, stale cleanup, cancel/reap ownership, selection supersession, shutdown, external-drive watcher thread, artifact-job lifetime, receipt identity and unsuccessful version rollback. Opt-in tests use actual publisher runtime/GGUF bytes, chat/schema, streaming cancellation and restart.                                                                                        |
+| `src-tauri/src/llm_client.rs`                                                       | Dictation/refinement obtains an unauthenticated endpoint then separately increments activity                             | Acquire the retained owned session, use only its per-session credential with the common LocalOnly HTTP transport, and hold execution through full response/chunk delivery. Prompts, schema, alias and existing result handling remain on the current client path. Provider error bodies are suppressed at the owned boundary.                                                                                                                                    |
+| `src-tauri/src/settings_coach/provider.rs`                                          | Local GGUF Coach obtains an endpoint without any activity lease and reads an irrelevant stored provider key              | Use the same authenticated/exclusive native session through complete response consumption. External-provider secure storage/privacy/protocol handling remains intact.                                                                                                                                                                                                                                                                                            |
+| `src-tauri/src/refine_models.rs`                                                    | Local selection drops its prepared observation before settings commit; superseded local preparation can continue loading | Retain the local claim through the existing generation/settings transaction and check currentness inside it. The selection gate cancels queued/running superseded preparation; native cleanup retains resource/job admission through actual reap. Other provider selection owners and policy checks remain in place.                                                                                                                                             |
+| `src-tauri/src/lib.rs`                                                              | Local LLM shutdown cannot report failure                                                                                 | Collect its explicit cleanup result, then check it after independent media/Ollama/voice/Coach cleanup has run. Startup warmup still calls the same native model-store owner.                                                                                                                                                                                                                                                                                     |
+| `docs/architecture/staged-rewrite-progress.md`                                      | Durable stage ledger                                                                                                     | This complete scope, contracts/callers, deleted authorities, evidence, limitations and exact next action.                                                                                                                                                                                                                                                                                                                                                        |
+
+No complete source file was deleted. Superseded authorities removed from
+`local_llm.rs`: `LocalServerEndpoint`, `RequestActivity`, `RuntimeProcess`,
+`PROCESS`, `READINESS`, `START_LOCK`, `USE_GENERATION`, `LoadingProcess`,
+`PublishedPreparation`, `allocate_loopback_port`, `server_healthy`,
+`process_matches_and_running`, `matching_running_port`, `IdleStep`,
+`stop_idle_generation`, `schedule_idle_shutdown`, `stop_process_locked` and
+the old `ensure_server` API. The previous raw logfile creation path is gone.
+There is no compatibility shim or second live readiness/process authority.
+
+All execution callers are migrated: `llm_client` and Settings Coach acquire and
+execute the same session lease. Refine selection uses `prepare_selection` and
+retains it through commit. `warm_selected_model` uses the same acquire path;
+native startup still calls that wrapper. `external_model_storage` calls
+`stop_if_external_model`; it now revokes/cancels only external registrations and
+dispatches cleanup safely even from the existing plain storage-watcher thread.
+`commands/models.rs` and the Refine catalog retain cached EngineReadiness
+projection. `lib.rs` consumes the shutdown result. Public Local API/MCP,
+frontend command names/generated bindings, settings persistence, OCR, audio/STT,
+pinned delivery and Apple/system models are unchanged by this slice.
+
+### Run 43 owned runtime contract
+
+Adapter protocol **1** maps the existing immutable **llama.cpp b10516**
+publisher runtime to its compiled build/commit and supported chat properties.
+The exact child binds `127.0.0.1:0` and privately announces its actual listener.
+Before any user request, `/props` must reject an unauthenticated request, then
+accept the random per-session credential and return the pinned build/commit,
+exact model path/alias, single slot, configured 4096-token context, enabled slot
+observation, disabled mutable props/CORS proxy, awake state and a chat template.
+Handshake bodies are bounded at 256 KiB. No public health response establishes
+identity/readiness. The server does not advertise Vox Jot's own protocol field;
+the versioned adapter validates the pinned upstream protocol/capability mapping.
+This is not a claim of a new custom llama.cpp distribution.
+
+The credential is supplied in the child's environment, never argv, settings,
+receipts, frontend bindings or logs. Both native inference callers use it with
+the existing proxy/redirect/privacy policy. Ambient llama/HF/logging variables
+are removed, model download is offline in the child, UI is disabled and raw
+provider output is drained/discarded with bounded line buffers. The installed
+third-party source and publisher archives are not patched.
+
+Prepared claims are bounded at 64; one request owns the actual single inference
+slot. Replacement and idle expiry cannot take an in-use claim. Normal warm
+acquire uses the existing GGUF metadata lookup plus atomic cached admission;
+there is no warm health request, start-lock await, new file read/model load or
+database work. Execution has a ten-minute maximum lease and explicit timeout
+failure. The simultaneous deadline adds no successful-request wait. Native
+cancel/error/timeout/shutdown revokes the exact generation, aborts its request
+and drains the process tree off the UI/inference thread. A subsequent explicit
+request prepares a fresh generation; uncertain work is never replayed. A failed
+stop retains the exact child in the same owner so a retry cannot silently spawn
+a competing replacement. Shutdown latches registration/publication, cancels
+queued starts/installs and drains actual workers; its result is propagated.
+
+Cold model identity is revalidated after load/handshake, while warm identity
+continues using the metadata the original path already read. Idle unload is
+30 minutes after the last claim and returns the catalog to Installed. Crashed
+or cancelled generations report failed/unready until retry. Worker events still
+refresh only cached readiness in Model Hub, preserving its existing visible
+status, errors and keyboard retry without repeating full discovery.
+The exit supervisor checks every 100 milliseconds; a cached status can lag that
+interval plus scheduling. A failed inference also revokes its session directly.
+
+The publisher contract was checked against pinned primary sources:
+[server startup](https://github.com/ggml-org/llama.cpp/blob/b10516/tools/server/server.cpp),
+[port binding/authentication](https://github.com/ggml-org/llama.cpp/blob/b10516/tools/server/server-http.cpp),
+[properties](https://github.com/ggml-org/llama.cpp/blob/b10516/tools/server/server-context.cpp)
+and [arguments](https://github.com/ggml-org/llama.cpp/blob/b10516/common/arg.cpp).
+Exact fetched sources are retained under `upstream/` in this run's evidence.
+
+### Run 43 diagnostic repairs and validation boundaries
+
+The first real runtime diagnostic rejected its startup line because the new
+parser expected `main` instead of the pinned `llama_server` function prefix.
+The exact parser and negative tests were corrected; no permissive health or
+substring fallback was added. Version-command cleanup also exposed Darwin's
+EPERM result for an exiting process group. A separate `posix_spawn/true` probe
+reproduced it. Cleanup now signals the reserved root and confirms terminal
+state before accepting that Darwin-specific result, while live permission
+failures remain errors and tracked children are retained. Version staging now
+requires the command's actual successful exit, not just printed text. Repeated
+real CLI exits and a printed-correct-version/failed-exit rollback test cover it.
+
+The first full Rust run found a PID-file fixture publication race under suite
+load; the fixture now publishes its completed PID atomically. Compiler failures
+from new helper inference/imports and diagnostic hash formatting were repaired.
+Earlier logs preserve these failures. Only final results on the frozen source
+bytes below count as this slice's acceptance.
+
+### Run 43 outstanding work and exact next action
+
+Continue Stage 4's **canonical production model/runtime manifest and generated
+capability/readiness contract**. Map `src-tauri/src/model_platform.rs`,
+`tts/catalog.rs`, existing runtime manifest tables and generated frontend
+descriptors/callers against actual supported provider arguments. Consolidate
+the remaining duplicated manifest/schema authorities in coherent slices; keep
+installed/preparing/ready/blocked/failed and built-in/system options explicit.
+Do not infer usability or controls from labels, or replace full benchmark rows
+with these diagnostics. Current manifest pins were not changed in this run.
+
+Carry forward the remaining shared voice resources/configuration/audio owner,
+Reader repository/session, typed workspace actions, revision guards, history
+queries, verified orphan/plumbing cleanup and strict native acceptance from
+the prior ledger. Existing cross-provider/window artifact progress still uses
+raw model IDs; this is not a claim of nonce isolation for every artifact job.
+Reconcile every assessment finding before completion.
+
+Installed Tauri/WebKit setup/selection/Coach/dictation-to-output acceptance,
+Windows/Linux execution and full practical dictation latency remain unverified.
+An installed-app rebuild was not authorized; no installed app was rebuilt or
+launched. Real publisher
+runtime/GGUF diagnostics are separate from those required acceptance paths and
+from full benchmark/ranked-model results. No rank or benchmark-data row changed.
+
+No HF-hosted model/runtime/manifest/checksum changed. The existing publisher
+archive pin is consumed unchanged; no artifact publication or app distribution
+was performed. The expected external mirror at
+`/Volumes/AI Storage/Apps/Models/VoxJot` (APFS UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`) remains unmounted. No substitute mount or
+unverified copy was created. Final artifact/mirror reconciliation remains open.
+
+The automation was viewed and its saved ACTIVE five-hour rule verified. The
+next slot is **5:00 p.m. Eastern October 22**, followed by **10:00 p.m.**, then
+every five elapsed hours. Independent implementation remains, so it stays
+active. October 18's checkpoint is already fulfilled at `9bf67c95`; no new
+commit, push, merge, installed-app rebuild or release is inferred or performed.
+
+### Run 43 final verification closure
+
+All **eight changed native source/test files** remain identical to
+`source-complete-hashes.json` throughout every final check. `checks-complete.json`
+records per-command source equality, exit results, durations and native test
+executable hashes. **1,172 default Rust tests pass** (64 opt-in tests ignored),
+**1,156 mock-transcription tests pass** (52 ignored), both **all-target Clippy**
+configurations pass with warnings denied, and **Cargo check/Rust fmt pass**.
+The ignored tests remain separate open acceptance, not successful flows.
+
+The focused native run explicitly includes its two opt-in publisher diagnostics:
+**all 29 local LLM checks pass, zero ignored** (`native-provider-complete.log`).
+The existing `.cargo/config.toml` runner re-signs the debug Rust test host for
+each invocation, so complete executable hashes can differ between test runs;
+the frozen source comparison and each invocation's actual signed executable
+hash are retained. This is test-host signing, not an installed app rebuild or
+distribution. The executed llama-server payload hash is recorded independently.
+
+The actual Mac ARM runtime installation verifies archive SHA-256
+`ee3324327d621026ae80c24031670e65fa62a0b23a3a027dbe2f65f240affd30`, with
+**61 receipted payload files / 27,555,696 logical bytes**. The executed runtime
+payload SHA-256 is
+`d0878274b8d6bd3c8ea26a78eb66cd1ffd943d007c62b9dff31c8aa99922d713`.
+The public diagnostic SmolLM2 GGUF is **one file / 105,454,432 bytes**, SHA-256
+`2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`.
+Both disposable stores are checked for absence of `._*`/`__MACOSX`. These receipt
+counts/checksums are local diagnostic evidence, not external mirror proof.
+
+Real-provider assertions pass for authentication rejection, exact model/build
+handshake, nonempty chat, schema-constrained JSON with `status: READY`, actual
+streaming-response cancellation, native child reap before explicit retry,
+fresh credential after cancel/restart, crash observation without health polling
+and explicit successful shutdown/revocation. The tiny chat model's plain answer
+was nonempty; this does not establish instruction-following quality, a ranked
+benchmark or every production GGUF model. Model discovery/selection is exercised
+through source owners and browser mocks; installed catalog-to-provider behavior
+is still unverified.
+
+Final unoptimized direct-source measurements from that diagnostic are:
+
+- Process-cold model preparation after fixture installation: **176.491 ms**,
+  with OS/filesystem caches warm. This excludes original runtime/model transfer.
+- Plain chat: **102.815 ms**; schema-constrained chat: **52.321 ms**. These are
+  individual synthetic readiness requests, not full-suite model metrics.
+- Warm metadata plus cached claim, 1,000 idle samples: p50/p95
+  **1.541 / 1.584 microseconds**.
+- During actual pending native inference, 100 samples: metadata plus cached
+  claim p50/p95 **4.333 / 15.208 microseconds**; the reproduced former metadata
+  plus successful health-request components **136.458 / 250.416 microseconds**.
+  This component comparison excludes old caller locks, IPC and whole dictation.
+- Cached claim/drop under concurrent catalog observation, 10,000 samples:
+  p50/p95 **292 / 334 nanoseconds**, excluding the existing model file lookup.
+
+Warm admission is expected to improve by removing its health round trip and
+start-lock wait. No new successful-path network/file/model/database wait was
+introduced. Deadline/cancellation bookkeeping is in-memory; cleanup and cold
+verification run outside inference/UI work. Real recording, stop-to-transcript,
+post-processing-to-paste, overlay, native UI and concurrent whole-app latency
+remain unmeasured gates.
+
+Frontend **build/type, lint, all 502 tests in 92 files and notice generation
+checks pass** (`frontend-checks.json`, `frontend-unit.log`). No frontend source
+or generated command contract changed. **18 distinct relevant Chromium
+mocked-native scenarios pass**: the 17 Refine/GGUF/Coach/preparation scenarios
+and the selected-local-model missing-runtime setup action
+(`browser-refine.log`, `browser-missing-runtime.log`). They assert visible
+errors/status, retained selection, cancellation/result ownership, keyboard
+access/focus and retry. They are not installed WebKit, microphone or real-model
+UI acceptance. Existing contrast/navigation/confirmation components were not
+changed.
+
+Bun audit remains clean. Current Cargo audit and advisory-only Deny remain
+blocked by unchanged updater 2.14.0 -> ZIP 4.6.1 and **RUSTSEC-2026-0367,
+RUSTSEC-2026-0368, RUSTSEC-2026-0369**, plus three inherited unmaintained warnings
+(`security-checks.json`, corresponding logs). No dependency update, new ignore
+or new security allowlist was introduced. Repository-wide format still reports
+the same **seven inherited files** (`repository-format.log`); final Rust source
+format passes independently. The new ledger section is formatted separately,
+preserving historical ledger bytes.
+
+Final scoped secret/leak and exact preservation/cleanup proofs below complete
+this run's closure; the implementation and required acceptance of the entire
+Stage 3/4 or rewrite remain incomplete as listed above.
+
+All **1,225 admission source fingerprints** were rechecked. Exactly **nine
+owned paths** differ: six existing files including this ledger and three new
+native owner/test files. There are no unexpected changed/new paths. Complete
+non-owned tracked diff sections, including modes, still equal admission;
+inherited untracked source bytes and all seven protected maintenance/dependency
+files remain identical. HEAD is still `9bf67c95` on `codex/quality-rewrite` and
+the index is empty. `preservation-final.json`, `source-final-hashes.json` and
+`slice-final.patch` preserve the final reviewable state. Diff checking passes.
+
+The final scoped Gitleaks corpus includes **15 complete before/current source
+text versions and 16 verification logs**; it finds **zero secrets**. Only the
+existing exact `hf_tts_collection_[0-9]+` fixture exception is retained; no new
+allowlist was added. `secret-scan-manifest.json` freezes each scanned version,
+including the final formatted ledger; `gitleaks-final.json` and its log preserve
+the result. This is scoped leak evidence, not a clean dependency/security gate.
+
+`runtime-cleanup-final.json` confirms no process from the managed diagnostic
+runtime root remains and both recorded generation ports are no longer listening.
+No foreign listener was killed, model request replayed, installed app rebuilt or
+artifact published. Disposable diagnostic stores were removed by their test
+owners. The checkout has about 3.7 GiB free; no source, installed app, existing
+model/runtime, evidence or compiler cache was deleted in this run.
+
+This closes the **mapped owned llama.cpp source/runtime diagnostic slice**.
+Stage 3/4, installed-app/platform/model acceptance, final artifact/mirror
+reconciliation and full dictation latency remain incomplete. Continue the
+canonical manifest/generated contract action above at **5:00 p.m. Eastern**;
+the saved five-hour automation remains ACTIVE.
+
+## Run 44 — Canonical TTS installation admission, progress and provider identity
+
+October 22, 2026, scheduled 5:00 p.m. Eastern continuation. Admission verified all **1,228** regular source fingerprints against Run 43's completed closure before editing. Branch remains `codex/quality-rewrite`, HEAD `9bf67c95`; the index was empty and no overlapping source/build owner was found. Live AGENTS, assessment M4, the current runbook and Run 43's exact next action were read. This is a coherent Stage 4 source slice, not completion of Stage 4 or the rewrite.
+
+Evidence: `output/staged-rewrite/2026-10-22-stage4-canonical-manifest/`. `admission.json`, complete `working-before.patch`, per-path `before/`, `owned-paths.json` and `behavior-map.md` retain the starting state, behavior/owner map and preserved contracts. `scope-review.md` records the final boundary review. Earlier percentage estimates are not verified completion metrics.
+
+### Scope, deleted authorities and contracts
+
+The live catalog still had a second authority: `commands/models.rs` fetched a Hugging Face collection, guessed cloning/instruction support from repository substrings, added generic rows with no loadable adapter, and kept a generic per-repository writer. A native dispatch check also found **two real `chatterbox` model IDs**, one managed Speech and one MLX. The old ID-only downloader/remover preferred MLX before managed Speech; source routing could therefore select the wrong provider's payload. This is verified source behavior, not a claim that a user actually lost files.
+
+| Completed paths                                                                                                                                         | Owner and caller change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/tts/catalog.rs`, new `tts/installation.rs`, `tts.rs`                                                                                     | All **67 native installation recipes** resolve the exact provider/model pair and dispatch through one enum. Known model labels, HF aliases, retired IDs, system models and paths do not grant an installation/removal recipe. Native install, selection and HTTP callers reserve the same qualified job; same-named different providers retain independent admission.                                                                                                                                                                                                                              |
+| `artifact_download.rs`, `tts/downloads.rs`                                                                                                              | Existing verified transfer/staging/validation/activation/receipt algorithms are preserved. Qualified IDs reach transfer/receipt progress; the required Kugel tokenizer sidecar remains included. Nested completion is finalizing, recoverable source failure stays nonterminal, and the installation owner seals complete/cancelled/failed after drain. Exact flag observation cannot wait on a newer or unrelated job. The unused generic CompleteManifest validation mode is deleted.                                                                                                            |
+| `commands/tts.rs`, `commands/models.rs`, `http_api/mod.rs`                                                                                              | The replacement IPC commands are `install_tts_model(provider_id, model_id)` and `remove_tts_model(provider_id, model_id)`. Admission occurs before an install acknowledgment; work runs on a supervised background owner. Dropped waiters signal cancellation without dropping native-worker admission. Unexpected worker failure drains retained native workers before reporting failure. The authenticated public download endpoint requires the same strict pair, rejects repo aliases/unknown fields, returns its canonical artifact identity and retains the existing authorization boundary. |
+| `settings.rs`, `tts.rs`                                                                                                                                 | Removal dispatch and preset pruning are provider-scoped. Deleting managed Chatterbox cannot remove the MLX payload or its same-named preset/profile/selection. Existing in-use safeguards and settings transaction owner remain.                                                                                                                                                                                                                                                                                                                                                                   |
+| `lib.rs`, app-command permissions, `src/bindings.ts`, `tests/contracts/native-api.ts`, binding generator, new `src/lib/ttsInstallations.generated.json` | Specta transport and the native test fixture change together. The production native recipes generate the identity map consumed by the frontend; the freshness test compares the compiled recipes with that file. No parallel handwritten model/installer table or source-URL fallback is introduced.                                                                                                                                                                                                                                                                                               |
+| Listen state/utils, EngineLibraryPanel, VoiceCloningSection, VoiceChangerSection, their tests, `tests/app.spec.ts`                                      | All download/remove/cancel callers retain provider identity. Progress uses generated `ArtifactProgress`, with exact domain/qualified-ID correlation and provider-scoped progress, error and busy view state. Source URLs stay provenance/access links. Explicit API models get disposable pair view keys without gaining native installers. Native lookup excludes inherited object properties.                                                                                                                                                                                                    |
+| `ListenSections.tsx`, deleted `SpeechPackManagerCard.tsx`                                                                                               | Full symbol/parent search found the pack manager only in an unreferenced exported wrapper. Both old paths are removed. Existing curated pack choices remain available through the live native Model Hub catalog. No working user navigation is removed.                                                                                                                                                                                                                                                                                                                                            |
+| `docs/model-download-benchmark-runbook.md`, this ledger                                                                                                 | The canonical pair/identity, strict public request, cancellation/drain and evidence rules are recorded durably.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+Deleted old authorities include the collection HTTP/cache/augmenter, generic HF repository downloader and source-URL/native-provider alias rewrite; `download_tts_hf_model`, `delete_tts_hf_model`, ambiguous `download_tts_pack`/`remove_tts_pack`; the `tts-hf-download-progress` bridge and its three handwritten frontend DTOs; generic HF install/storage-location/delete fallbacks; unused HF repo-to-model selector and collection helpers; and the unreferenced pack manager component/export. No generic HF writer or temporary RPC shim remains in this mapped boundary. All discovered IPC, permission, generated-binding, selection, public HTTP, frontend download/remove/cancel/progress and test-fixture callers were changed in the same slice. No model file is automatically removed.
+
+The native owner keeps its job through queued/running preparation and terminal publication. A dropped HTTP/IPC waiter cancels the operation while the supervisor drains it. Panic cleanup waits only on retained native workers with that exact flag, then emits a fixed recovery error. Cancellation accepted before completion wins even if a complete payload was activated; no selection follows that cancelled result. No request or uncertain text output is automatically replayed. This changes installation control work, not synthesis/ASR/audio algorithms, recording leases, output recovery, OCR provenance or credential storage.
+
+### Verification and practical limits
+
+All **27 source/test/contract files** are frozen in `source-complete-hashes.json`. `checks-native.json` and `checks-frontend.json` compare those bytes after every final command. The final tests run against those exact sources:
+
+- **1,181 default Rust tests pass**, 64 opt-in tests ignored. **1,165 CI-mock Rust tests pass**, 52 ignored. Required ignored native/model flows are not counted as acceptance successes.
+- All **9 focused installation tests pass**, none ignored. They cover every recipe's identity/freshness, wrong/retired/system/repository/path IDs, same-name provider dispatch, independent versus duplicate/delete admission, cancellation sealing, nested progress, abandoned waiters and an actual retained background worker through a synthetic preparation panic. The intentional panic is caught and the test passes after confirming drain; it is not an unexplained provider failure. These fixtures execute Rust/native worker ownership, not a new real TTS graph.
+- Default and CI-mock **all-target Clippy with warnings denied**, Cargo check and Rust formatting pass. The existing test runner signs the debug test host for each invocation; executable hashes may differ by that signing. The recorded source equality and per-invocation hashes are separate from installed-app evidence.
+- Frontend **build/type, lint, 499 tests across 92 files and license-notice checks pass**. Four obsolete repo-routing tests plus their URL-routing test were removed with their deleted helpers; two generated identity checks were added. Test count movement does not represent reduced current feature coverage.
+- **8 Chromium mocked-native browser scenarios pass** on the frozen sources. They cover native control/preview argument preservation and keyboard input; installed/failed/preparing/ready visibility; exact same-name provider progress isolation, foreign-domain events, cancellation confirmation, pending native drain, resume to the correct installer pair, and inline destructive removal with Cancel and keyboard confirmation. Actual installed Tauri/WebKit, microphone/output and provider audio are not exercised by these mocks. Initial new browser assertions were corrected to follow the existing cancel confirmation, actual Delete label and install-before-selection flow; no product steps were added to satisfy those assertions.
+
+The UX guardrails and both required reference files were read before frontend edits. Existing navigation, visible status, keyboard/focus access, 44px model actions, readable tokens and inline destructive/cancel confirmations are preserved. No window.confirm, hidden replacement or manual setup path is introduced.
+
+Measured unoptimized source control-plane timing, **1,000 samples per condition**, is retained in `rust-installation-final.log`: installation admission/sealing/release p50/p95 **4.959 / 5.958 microseconds** idle and **10.000 / 16.208 microseconds** while another independent job repeatedly admits/completes concurrently. These measurements contain no model transfer, graph load, inference, UI IPC or real dictation. They are not benchmark rankings or proof of whole-app latency.
+
+Recording, inference, post-processing, paste and overlay paths gain no network/disk/database/model load, blocking lock, serialization or successful-path wait. Installation and exceptional drain work stays on its background owner. Frontend reads a generated object directly rather than building a startup map. Catalog waiting is expected to improve by deleting the collection fetch/cache and generic disk-presence probes; that expectation is not a measured installed-app speedup. Physical recording/stop-to-paste/native UI and concurrent whole-app latency remain required evidence.
+
+Bun audit is clean. The configured Cargo audit and advisory-only Deny remain blocked by unchanged updater 2.14.0 -> ZIP 4.6.1 and RUSTSEC-2026-0367/0368/0369; the three existing unmaintained zbus_names/zvariant/zvariant_derive advisories remain. No dependency or advisory-ignore policy changed. The initial root cargo-audit invocation did not load the existing src-tauri policy; its unconfigured log is retained separately and the configured audit was rerun from src-tauri. This is not a clean dependency/security gate. Repository-wide formatting reports the same **seven inherited files**; scoped changed source/Rust formatting passes. The new doc/ledger text is formatted separately while preserving its historical prefix.
+
+Compilation initially exhausted the host disk. Only **876 obsolete generated application Rust .rcgu.o objects**, each predating October 20 and outside source control, were removed: **21,490,675,272 logical bytes**. The source, models/runtimes, installed app, dependency products, existing test executables and verification evidence were preserved. `cache-reclamation.json` records the exact paths/times/sizes and before/after free space. This is regenerable compiler-cache cleanup, not a product/model deletion.
+
+The final scoped leak scan, full admission-relative patch and exact preservation proof are recorded in the closure below. No source files outside this mapped scope are intentionally changed.
+
+### Unfinished boundaries and exact next action
+
+Continue Stage 4 with **native/managed Speech manifest consolidation**. Map `tts/catalog.rs`, `tts/install.rs`, `speech-runtime/runtime/config.py`, discovery/required-file checks, legacy layout-copy writers and execution arguments, then replace their remaining duplicated metadata/installation/readiness declarations with one production manifest and generated adapter contract. The installed Speech archive still carries its Python model metadata; do not make its generated replacement test-only, require a developer checkout, or leave two executing authorities. Plan the app-bundled adapter versus versioned app-managed environment boundary before changing hosted artifacts. Keep actual controls/languages, runtime/platform requirements, verified receipt requirements and installed/preparing/ready/blocked/failed claims explicit. Reconcile remaining STT source/provider/size classification and model graph/reader generation leases rather than claiming this 67-recipe map covers all cross-domain manifests.
+
+Removal's remaining ownership projection must also distinguish a managed destination from an unmanaged/external import, and report an unavailable external destination honestly. The current `remove_model` absent-path fallthrough is not proof that a disconnected/imported payload was deleted; canonical receipt/ownership and retryable deletion semantics remain Stage 4 work. This run fixes provider dispatch and cross-provider preset collateral, not all storage-removal cases.
+
+The existing model read/playback guards are preserved and remain conservative raw-model-ID guards; provider-scoped reader/resource identity still needs Stage 6's canonical resource work. Cross-window/job-generation progress nonce isolation is still unfinished despite this run's provider-qualified correlation. Native capability/action duplication outside this mapped TTS installation boundary also remains. Continue the shared voice configuration/resources/audio owner, Reader repository/session, typed workspace actions, revision guards, paged history, remaining verified orphan/plumbing cleanup and strict native acceptance from the assessment.
+
+No hosted runtime/model payload, checksum/index or Testing score/rank changed. The new generated map is bundled source metadata, not a changed HF-hosted artifact. No artifact upload, model download, mirror copy or app distribution was performed. The exact expected APFS UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` is unavailable to diskutil; `mirror-volume.plist` retains that result. No substitute mount was created. Prior clean hosted-artifact/mirror reconciliation remains open.
+
+Installed app catalog -> voices -> preset -> decodable provider acceptance, required fresh-host setup, Windows/Linux execution, remaining real-provider/full-corpus checks and whole-app latency are still unverified. No installed-app rebuild or launch was authorized/performed. Those gates and the unchanged dependency blockers prevent completion of the rewrite; independent source work remains.
+
+The saved automation was viewed and its ACTIVE five-hour rule verified. Continue at **10:00 p.m. Eastern October 22**, then **3:00 a.m. October 23** and every five elapsed hours. October 18's requested checkpoint is already fulfilled at `9bf67c95`. This run makes no new commit, push, merge, installed-app rebuild or release.
+
+### Run 44 final closure
+
+The complete admission-relative changed scope has been reviewed and is saved in `slice-final.patch`. Final preservation rechecks all **1,228 admission fingerprints** and complete non-owned tracked diff sections including modes, inherited untracked bytes and all seven protected maintenance/dependency files. Exactly **30 owned paths** change: 28 existing paths (including the one deleted orphan component) and two new native/generated contract files. No unexpected changed or new source path is admitted. Both documentation files retain their entire prior byte prefix. The next admission should use `final-source-fingerprints.json` (1,229 regular files), with the deleted-path list in `preservation-final.json`, rather than expecting the deleted component to remain present. HEAD stays `9bf67c95`, branch `codex/quality-rewrite`, and the index remains empty.
+
+All final native/frontend checks, the frozen browser scenarios and their exact source/executable provenance are retained. Final scoped formatting and diff checks pass; repository-wide formatting still has the seven inherited failures listed above. The scoped Gitleaks check scans **57 complete before/current source text versions** plus the retained verification logs. It reports **zero secrets**, using only the existing exact collection-fixture exception, with no new allowlist and no source inline allow comments honored. `secret-scan-manifest.json` freezes the scanned bytes; final reports preserve the result. This does not convert the failed dependency audit into a pass.
+
+`source-final-hashes.json`, `preservation-final.json` and the cleanup/automation records close this reviewable source slice. No native test host or binding-generator process remains after validation. No installed app, provider runtime/model, hosted artifact or external mirror was changed. Required installed-app/provider/platform/resource/latency acceptance and the manifest/ownership work above remain unfinished. The five-hour automation remains ACTIVE; resume the exact next Stage 4 action at **10:00 p.m. Eastern**.
+
+## Run 45 — Startup storage authority and consistent configured Speech store
+
+October 22, 2026, scheduled 10:00 p.m. Eastern continuation (October 23 UTC). Admission verified all **1,229 regular source fingerprints** against Run 44's final closure, with no overlap from another source/build owner. Branch is `codex/quality-rewrite`, HEAD `9bf67c95`, index empty. Live AGENTS, the assessment, runbook and Run 44's exact next action were read. User-visible workflows, built-ins, verified transfer/activation/receipt algorithms, cancellation/drain, inference/output leases and settings transactions are retained. This completes the mapped startup-writer/path-policy slice of Stage 4, not the full manifest, Stage 4 or rewrite.
+
+Evidence: `output/staged-rewrite/2026-10-23-stage4-storage-owner/`. `admission.json`, full `working-before.patch`, complete per-path `before/`, `owned-paths.json`, `behavior-map.md`, `scope-review.md` and final slice/preservation records retain a reviewable state. The current native/Python metadata split was traced to its actual packaged delivery boundary before edits. The immutable Speech archive still carries executable Python metadata; replacing it coherently requires a separate bundled adapter/versioned environment contract. This run first removes the remaining competing automatic storage writers found in that trace. No generated test-only contract or second executing adapter was added.
+
+### Changed scope, deleted paths and callers
+
+| Paths / parent                                                                              | Verified prior behavior                                                                                                                                                                                                           | Implemented owner and contract                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/tts.rs` constructor; deleted `tts/migration.rs`; `tts/runtime.rs`            | `TtsManager::new` scanned/copied `~/Apps/Models/TTS`, MLX and catalog-named developer folders directly into the managed store. Interrupted copies bypassed staging, validation, receipts and cancellation ownership.              | The constructor now creates in-memory state only. The complete migration module and its sole recursive copy helper are removed. No source or existing destination model is copied, moved or deleted. Explicit canonical installation remains available through the existing app-managed path.                                                                                               |
+| `src-tauri/src/storage_paths.rs`; existing caller `lib.rs` startup                          | Layout setup created directories, then moved unclassified root assets into STT, copied legacy Qwen caches, LFM/VibeVoice/Tool snapshots and a creative runtime layout. These were independent nontransactional writers.           | `ensure_model_storage_layout` resolves the model root once and creates active declared directories only. Missing parents are created by the existing directory operation. Startup no longer enumerates/adopts arbitrary payloads. A conflicting file returns an error, stays unchanged and supports retry after explicit resolution. The existing native startup error propagation remains. |
+| `storage_paths.rs` orphan declarations                                                      | `lfm2_tool_staging_dir` and `qwen3_cache_dir` had only the removed migration callers.                                                                                                                                             | Both helpers and staging-only constants are removed. No new retired Qwen cache directory is created. Existing caches and staged files remain untouched. Other public domain layout paths remain unchanged.                                                                                                                                                                                  |
+| `settings.rs`, `TtsManager::tts_model_store_root`, `SidecarManager::speech_runtime_command` | Native silently replaced an explicitly chosen `~/Apps/Models/TTS` path with the app default, while the Python command received the explicit path. Discovery/installation and the runtime could therefore target different stores. | One lazy pure `resolve_tts_model_store_dir` supplies both production callers. Blank/absent uses the default once; all nonblank explicit paths are honored. The resolver does not probe the path or evaluate the fallback for a custom store. No additional settings read, filesystem operation, await or lock is added.                                                                     |
+| `docs/model-download-benchmark-runbook.md`, this ledger                                     | Prior policy did not record deletion of these startup writers.                                                                                                                                                                    | The replacement contract, limits, evidence and exact next action are durable. Both files retain their entire historical byte prefix.                                                                                                                                                                                                                                                        |
+
+All old migration/helper references were searched across native source, scripts, Speech source and browser tests; no caller remains. Only the eight recorded owned paths change, including the deleted module. No IPC/HTTP/generated binding, provider argument, runtime protocol, model URL/digest/manifest, license or Testing rank changed. The existing shared installation owner and all app-managed install callers are byte-identical to admission. This is not a claim that every model reader, removal path or cross-domain manifest is consolidated.
+
+### Behavioral verification and limits
+
+- **Native source/filesystem:** five focused checks pass. Repeated real initialization in a disposable filesystem preserves complete file membership/bytes across managed, prior-layout, developer-folder, cache and unknown-file fixtures. It does not create OpenVoice/MLX/LFM/VibeVoice/Tool payload destinations by adoption. A blocking file survives repeated error returns; initialization succeeds after its test owner explicitly relocates it, without a migration marker or reset. Explicit missing, prior-developer, external-volume, relative and Windows-style paths bypass the fallback; blank/absent paths evaluate it once.
+- **Rust final gate:** **1,185 default tests pass**, 64 opt-in ignored; **1,169 mock-transcription tests pass**, 52 ignored. Both **all-target Clippy** configurations pass with warnings denied. **Cargo check and Rust formatting pass**. `checks-native.json` records exact command results, durations, frozen-source equality and each signed test-host executable hash. The existing test runner re-signs the native test host per invocation; those hashes can differ. No installed app was built or signed by these checks.
+- **Frontend/source:** production build/typecheck, lint, **499 tests / 92 files** and third-party notice verification pass (`checks-frontend-final.json`). No frontend source/UX, navigation, contrast, focus, keyboard or confirmation code changed.
+- **Browser:** three existing Chromium scenarios pass for external storage selection, provider-qualified TTS progress/cancellation/retry and inline removal confirmation. The native transport is mocked; this is UI regression evidence, not execution of the changed native filesystem code or installed WebKit acceptance.
+- **Python source:** all **64 managed Speech tests pass**, including authenticated session/parent lifetime, controls, selection, profiles, worker supervision and artifact tests. The test environment uses disposable model/state/profile directories. It does not download/execute model inference or establish installed provider readiness. Python production files and packaged artifacts are unchanged.
+- **Latency diagnostic:** 10,000 unoptimized direct-source store-resolution samples report idle p50/p95 **250 / 292 nanoseconds**; with concurrent directory I/O, **250 / 291 nanoseconds** (`rust-store-resolution.log`). This measures the pure resolver, excluding settings access, IPC, actual startup, model discovery, inference and dictation. Startup is expected to improve by removing unbounded copy/move work; no whole-app speedup is claimed. Recording, inference, paste and overlay paths gain no new I/O/await/lock; physical end-to-end timing remains open.
+- **Review/repair provenance:** the first compile caught a moved-path error in the new preservation-test helper; it was corrected. The strict lint then identified the orphan Qwen cache helper, which was deleted with its last caller. Initial logs are retained; final checks rerun on the frozen final source all pass. No warning suppression, security exception or dependency change was introduced.
+- **Security/dependency:** Bun audit is clean. Configured Cargo audit and advisory-only Deny still fail on unchanged updater 2.14.0 -> ZIP 4.6.1 (**RUSTSEC-2026-0367/0368/0369**) with the three inherited unmaintained warnings. These remain blockers, not a clean security gate. Repository-wide formatting still reports exactly the seven inherited files from Run 44; changed Rust and newly appended documentation are checked separately without rewriting historical text. Final scoped leak and diff checks are recorded with preservation below.
+
+### Unfinished work and exact next action
+
+Continue **native/managed Speech manifest consolidation** from Run 44, now without the mapped startup-copy authorities. The traced target is an app-bundled, separately versioned managed adapter launched with the app-managed interpreter, explicit model/state/profile paths and a generated Rust-owned canonical metadata/layout/control contract. Retain the immutable existing environment/core pins honestly; do not conflate their protocol/version with a new adapter, patch installed archive/site-packages, depend on a developer checkout, or leave a generated contract only in tests. Update all actual Python execution/discovery, native install/readiness, generated bindings/metadata, test/builder/verifier callers and remove superseded executable authorities in one coherent boundary. Inspect publication/mirror obligations before any actual hosted artifact change.
+
+The current native installation validation versus directory discovery checks and the managed Python `EngineSpec`/required-file/worker-layout declarations still need that replacement. Actual tensor-graph readiness, selected-versus-active state, permitted actions, receipts/byte ownership and canonical reader generation leases remain incomplete. A running Speech process can still retain an earlier store binding after a preference change; reconcile that through the canonical resource/lease owner rather than introducing synchronous stop/restart work into settings or inference. This slice unifies **path resolution at discovery/installation/new process construction**, not that still-open process-generation behavior.
+
+Carry forward disconnected/external/unmanaged retryable removal, remaining STT source/provider/size classification, cross-window/job-generation progress nonces, Reader repository/session, shared voice configuration/resources/audio, durable workspace actions/revision guards, paged history, remaining verified orphan/plumbing cleanup and the strict native acceptance runner. Reconcile every assessment finding; earlier coarse percentage estimates are not verified completion metrics.
+
+Installed-app catalog -> voices -> preset -> decodable synthesis, fresh-host setup, actual provider/full-corpus checks, Windows/Linux runtime, physical concurrency and full dictation latency remain unverified. No installed app was rebuilt/launched, real model run or model/runtime artifact changed in this slice. Existing source/fixture checks do not close those gates.
+
+No HF payload/checksum/index or external copy changed. The expected APFS UUID **9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0** remains unavailable (`mirror-volume.plist`); no substitute mount/copy was created. Prior clean hosted artifact/mirror reconciliation remains open. No product distribution occurred.
+
+The automation was viewed and its saved ACTIVE five-hour rule verified. Continue at **3:00 a.m. Eastern October 23**, then **8:00 a.m.**, **1:00 p.m.** and every five elapsed hours. October 18's review/checkpoint request remains fulfilled at `9bf67c95`; no new commit, push or merge was made.
+
+### Run 45 final closure
+
+The final five native source/test files remain identical to `source-complete-hashes.json` throughout every final native/frontend/browser check. `preservation-final.json` rechecks all **1,229 admission fingerprints**, complete non-owned tracked diff sections including modes, inherited untracked source bytes and all seven protected maintenance/dependency files. Exactly the **eight owned existing paths** change, with one deleted migration module, seven current files and no new source path. The final regular-source inventory has **1,228 files**; use `final-source-fingerprints.json` for the next admission. HEAD remains `9bf67c95` on `codex/quality-rewrite`, with an empty index. `slice-final.patch` retains the complete admission-relative changes.
+
+Both documentation prefixes are preserved byte for byte. Final Rust and appended-document format checks and `git diff --check` pass; whole-repository formatting still has its seven inherited failures. The final scoped Gitleaks corpus contains **15 complete before/current source text versions** and the verification logs, including the final ledger. It reports **zero secrets** with only the unchanged exact `hf_tts_collection_[0-9]+` fixture exception, no new allowlist and no inline allow comments honored. This is scoped leak evidence, not a pass for the failing dependency advisory gate.
+
+`runtime-cleanup-final.json` records test-host/helper cleanup and available disk; no cache cleanup, installed app update, app-support payload mutation, hosted publication or external copy was performed. Source helper/test-server checks are separate from real provider inference and installed-app acceptance. Independent manifest/ownership work and the other acceptance gates above remain; the five-hour automation stays ACTIVE for **3:00 a.m. Eastern October 23**.
+
+## Run 46 — Canonical managed Speech manifest and bundled adapter
+
+October 23, 2026, scheduled 3:00 a.m. Eastern continuation. Admission matched all **1,228 regular source fingerprints** from Run 45, with no competing source/build owner. Branch remains `codex/quality-rewrite`, HEAD `9bf67c95`, index empty. Live AGENTS, assessment, runbook, current source and the exact next action were inspected before replacement. This implements the mapped managed Speech metadata/adapter/selection boundary within Stage 4. **Stage 4 and the overall rewrite remain incomplete.** No installed app or distributed artifact was rebuilt or published.
+
+Evidence: `output/staged-rewrite/2026-10-23-stage4-managed-manifest/`. Admission hashes/modes, full `working-before.patch`, complete per-path `before/`, `owned-paths.json`, `behavior-map.md`, relocation-aware function inventory, contract reconciliation, scope review and final source/preservation records make the slice reviewable. The full original documentation prefixes and unrelated maintenance work are preserved.
+
+### Implemented owners, contracts, deleted paths and callers
+
+| Paths / callers | Prior behavior verified in source | Replacement and verification limit |
+| --- | --- | --- |
+| `tts/catalog.rs`, new `tts/managed.rs` and tests; `tts.rs`; `tts/install.rs` and tests | Native catalog, installer matches, Python `EngineSpec`, required-file tables and worker locators independently described the same seven models. Nonempty directories and source-tag checks could substitute for actual requirements. | Native managed definitions now own identity, metadata, languages, supported controls, model directories, inference layouts and conversion declarations. The generated production manifest supplies Python. Discovery and staged validation reject empty/partial checkpoints; worker lookup uses the same layouts and caches its result. Source recipe/digest/transaction/receipt algorithms remain. Structural validity is Installed, not evidence of executable tensors. |
+| `lib.rs`, `bin/generate_bindings.rs`, new `resources/python/vox_jot_speech/models.generated.json` | Python had a separate executable metadata table. | The existing binding generator writes the bundled manifest from the native definitions and controls. A Rust freshness test compares the production JSON to the live native contract. All seven prior IDs, model directories, languages, default voices, flags, control IDs/ranges/defaults remain; duplicated runtime labels/help text now follow the existing native descriptors. `contract-reconciliation.json` records those text differences. Existing generated public bindings and control/install contracts remain unchanged. |
+| New `managed_speech_runtime.rs` and tests; `sidecar.rs`; `owned_speech_runtime.rs`; `tts/runtime.rs` | Managed startup executed `runtime.app` from an environment archive containing independently mutable model code and metadata. | Managed startup verifies the app-bundled descriptor/manifest and launches **`vox_jot_speech.app`** with the app-managed interpreter and explicit model/state/profile paths. Adapter **2026.10.23.1** negotiates `model-manifest-v1`; core **2026.10.12.1** remains independently pinned. Private pipe/session authentication, dynamic port ownership and shutdown supervision are retained. Bytecode writes are disabled for the bundled code. The obsolete archived-entrypoint helper is deleted. |
+| Deleted all nine `speech-runtime/runtime/*.py` source paths; relocated eight executing modules under `resources/python/vox_jot_speech/`; new `layout.py` and protocol | The old source package carried a second catalog/layout authority and a persistent runtime selection. | The old package is removed. Control mapping and confined profile-loading code relocate unchanged; audio/provider algorithms and actual supported argument mappings remain. Handwritten `EngineSpec` rows, required-file table, marker-only Chatterbox locators, unused XTTS wrapper and developer-venv readiness locator are deleted. Actual XTTS reference helpers remain. The retired selection module has no replacement file/writer. Sealed existing core archives may contain historical source, but product startup and worker dispatch use the unique bundled namespace. |
+| `commands/models.rs`, `tts.rs`, managed `app.py`, `worker_host.py`; deleted `speech-runtime/tests/test_selection.py` | Runtime metadata could overwrite native descriptors. Selection depended on that overwrite reaching a Python selection writer; Python could inherit a stale model/profile from its own file. Dependency imports could claim Ready without loading a graph. | Native metadata remains authoritative. Only an authenticated observation matching **provider + model + resolved payload path** can affect managed readiness/activity. The normal native selection command prepares the matching worker, holds the existing model-use guard, then commits native settings; failure returns before commit. The obsolete synchronization helper, private `SpeechOperation::Selection`, `/listen/selection`, file reads/writes and associated obsolete tests are removed together. Speech requests carry explicit model/profile identity; stale selection files remain untouched and cannot supply defaults. Native preset/flat-field synchronization remains a separate unfinished Stage 6 boundary. |
+| Managed `worker_host.py`; lifecycle/API tests | Environment readiness could bypass warm-up; a new store binding could reuse a process loaded from another path, and late work could revive cancelled state. | In-memory Installed/Preparing/Ready/Failed and activity reflect the matching worker acknowledgment. Load failure, crash and retry are explicit; voice listing and conversion alone cannot establish TTS readiness. Stop closes the generation before cold setup completes. Rebinding refuses to kill a busy prior worker; idle rebind replaces it. Crashed worker pipes and failed-spawn log handles are closed. Concurrent warms share one acknowledgment; warm bound discovery/preparation/checkpoint lookup does not repeat file/dependency probes. Receipt-generation ownership is still open below. |
+| `tts/managed.rs` observer, `OwnedSpeechRuntime::running_session`, `tts.rs` catalog, `useListenSpeechState.ts` | Rendering a catalog could start/import an unused runtime; the MLX STT branch could hide managed worker observations. | Catalog reads use a session-qualified derived snapshot and a deduplicated background authenticated refresh. They never wait for a cold preparation lock or the HTTP response, and never start an unused Speech service. A native invalidation event refreshes Listen/Model Hub when observations change. Existing MLX inventory routing is retained; managed observations can coexist with it. Native settings own displayed selection. This cache is not an install or model-generation authority. |
+| `build-speech-runtime.py`, verifier, macOS archive-signing helper, runtime CI workflow, README | Rebuilding the same published version could replace bytes; archive validation compared model sources against the current checkout. | Published cores are reused only after exact pinned length/digest verification. Repacking or re-signing a published revision is refused; its existing signatures are verified. New unpublished cores omit both old/new managed adapter namespaces and carry the Python environment role. Adapter tests run separately in CI; actual multi-platform CI execution remains unverified here. No core archive/index/checksum/protocol byte changed. |
+| `run-tts-model-eval.py`; independent Gemma/Higgs/MLX/owned-Speech and TTS opt-in fixtures; process cleanup patterns | Callers still launched the archived module/source worker. | Every managed execution caller now uses the bundled module/worker. Managed evaluation has no repository `.venv` fallback. Old process-name patterns remain only to clean up already-installed older processes; no restart/update script ran. No benchmark suite, ranked metric or model availability was changed. |
+| Speech artifact, manifest, API/auth/profile/control/voice/lifecycle tests; native managed tests; seven browser scenarios | Prior coverage could not prove a single production manifest or honest load state. | New coverage exercises actual generated metadata, layouts, cached lookup, authenticated explicit preparation, missing/failed/retried loads, concurrent warm, stop, crash and store changes. Removed selection-state tests are replaced by a retired-route/file rejection test. Browser evidence remains native-command mocked. |
+
+The complete file-by-file inventory is in `scope-review.md` and `scope-current.json`. Known managed runtime observations cannot overwrite native capabilities, installation provenance or downloadability. The public Local API/MCP, Tauri command/binding shapes, built-in Apple/system models, secure profile storage, pinned output/recovery, OCR and recording/inference/output algorithms are preserved. The changed private adapter contract intentionally breaks the removed selection endpoint; all production callers are updated, with no compatibility writer left live.
+
+### Final validation and practical timing
+
+- **Rust source gate:** **1,191 default tests pass**, 66 opt-in ignored; **1,175 mock-transcription tests pass**, 54 ignored. Cargo check, both all-target Clippy configurations with warnings denied and Rust formatting pass. `checks-native.json` records each command, duration, signed test-host executable hash and equality to the final **49 source/test/contract file hashes** throughout the gate. The existing runner signs test hosts; this did not rebuild/sign the installed app. Ignored required native/provider/platform acceptance remains incomplete.
+- **Frontend/source:** build/typecheck, lint, **499 tests / 92 files** and third-party notice verification pass. **Seven Chromium scenarios pass**: four managed readiness states with canonical selection/retry, status, keyboard focus and 44px targets; provider-qualified download cancellation/drain/retry; inline removal confirmation; external-folder selection. The new invalidation subscription is exercised. Native transport is mocked; these scenarios do not execute the changed native selection or provider graph.
+- **Python/source:** **77 Speech tests** and **7 native/provider-control contract tests pass** using disposable explicit directories. The counts include deletion of tests for the retired selection owner. Controlled worker acknowledgments test lifecycle outcomes, not actual tensors. All supported tuning routes and profile confinement checks remain covered.
+- **Native test-host / real interpreter:** the new opt-in test installs the actual verified platform core through the existing staging/validation/receipt transaction into a disposable directory, copies the actual bundled adapter to a relocated app-resource path and starts it through the owned authenticated supervisor. Its structural Kokoro fixture reports **Installed**, never Ready, and catalog requests create no provider environment. The core's **44,118,144 bytes**, **2,504 files**, SHA-256 `7f1fd47804c0b81ef8d450cd3db2327d173516047d249635b557b4b6211b339c` and **15 timestamped Developer ID Mach-O signatures** verify without modification (`core-signatures.json`). No model inference or installed-app UI is exercised.
+- **Latency measurements:** final unoptimized source diagnostic records bundled owned startup **706 ms**, excluding extraction; authenticated catalog p50/p95 **1,320 / 1,516 microseconds** over 40 samples, and **4,838 / 5,046 microseconds** under four concurrent clients over 100 samples. Cached native model-root lookup p50/p95 is **208 / 250 nanoseconds** idle and **250 / 375 nanoseconds** during concurrent inventory-cache writes, 10,000 samples per condition. These are component measurements, not recording/inference/paste or whole-app results. Warm inference gains no added network/disk/model load/database/serialization/await/lock; explicit cold model selection performs the requested preparation through the existing background command and model-use guard. Settings catalog reads no longer await the owned HTTP observation. Physical dictation, playback concurrency and installed overlay timing remain unverified.
+- **Security/dependency:** Bun audit is clean. Configured Cargo audit and advisory-only Deny still fail on unchanged updater 2.14.0 → ZIP 4.6.1 (**RUSTSEC-2026-0367/0368/0369**) and retain three inherited unmaintained warnings. No dependency or advisory exception changed. Scoped leak/diff and preservation closure is recorded below; this is not a clean dependency gate.
+- **Formatting:** changed Rust, frontend, YAML, README, bundled JSON and appended documentation are checked separately. Repository-wide formatting still reports exactly the seven inherited paths from Run 45. The initially unformatted added browser tests were formatted; they no longer add a repository failure. Historical documentation prefixes are not reformatted.
+- **Review/repair provenance:** initial structural fixtures assumed empty weights and ambiguous macOS case spelling; those were replaced with complete canonical structural fixtures. The generated-manifest freshness check rejected stale protocol data until regeneration. Compilation and relocation-aware function review caught overbroad cuts of shared session/XTTS helpers; their preserved implementations were restored before final checks. Lifecycle review also removed orphan helpers and closed failure cleanup gaps. Superseded preliminary gates are retained; the final gate reruns on the frozen final source. No warning suppression or new leak/security allowlist was added.
+
+### Unfinished work and exact next action
+
+Continue Stage 4 by replacing **raw-model-ID/mutable-path read ownership with provider + model + installation generation handles**, first across the managed model install/remove/discovery/worker-reuse and configured-store boundaries. Map the existing `active_model_uses`, shared installation transaction/receipt, `RootCache`, worker binding and every reader before replacing them. Cache generation metadata outside recording/inference; do not add synchronous receipt reads, hashes, stop/restart work or new resource serialization to hot paths. Test activation/removal while a reader is held, cancelled/failed replacement, disconnected stores, settings changes and a new installation at the same canonical path.
+
+The current path-qualified observer/cache does **not** prove that a worker at the same pathname loaded the latest receipt generation. A still-loaded prior graph must not make replacement bytes appear Ready, and a busy prior graph must not be replayed or killed by a settings change. This remains an explicit Stage 4 gap, not a second accepted manifest authority or completed generation lease. Existing raw-ID deletion safeguards and transaction behavior remain in force.
+
+Then finish cross-domain canonical metadata/capability/allowed-action/readiness and remaining STT source/provider/size heuristics; retryable external/unmanaged removal; cross-window/job-generation progress ownership; Reader repository/session; shared voice configuration/resources/audio; durable workspace actions/revisions; paginated history; verified orphan/plumbing cleanup; and strict native acceptance. Reconcile every assessment finding. Prior coarse percentage estimates are not verified completion metrics.
+
+Installed-app catalog → voices → preset → actual decodable synthesis, fresh-host provider setup, full-corpus/provider checks, Windows/Linux execution and physical concurrency/end-to-end latency remain unverified. Native source/test-host and structural/mock evidence do not close those gates. The current installed app was neither rebuilt nor launched. User authorization for an installed rebuild is still absent; independent source work remains, so the automation stays active rather than pausing for that permission now.
+
+No HF core/model payload, checksum, index or external copy changed. The expected external APFS UUID **9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0** remains unavailable (`mirror-volume.plist`); no substitute mount was created. Hosted/mirror reconciliation remains open where required. No production distribution occurred.
+
+The automation view and saved rule were verified ACTIVE. Resume at **8:00 a.m. Eastern October 23**, then **1:00 p.m.**, **6:00 p.m.** and every five elapsed hours. October 18's review/checkpoint request remains fulfilled at `9bf67c95`; no new commit, push or merge was made.
+
+### Run 46 final closure
+
+The final **49 source/test/contract files** remain byte-identical to `source-complete-hashes.json` throughout the final native, frontend, browser and Python gates. Complete admission-relative review covers **61 owned paths**: 34 changed existing paths, 17 new paths and 10 deleted paths (the nine old runtime source modules and obsolete selection test file). The final regular-source inventory contains **1,235 files**. `preservation-final.json` checks all 1,228 admission fingerprints/modes, the complete non-owned tracked patch, inherited untracked sources, all seven maintenance/dependency files and unchanged core protocol/index. HEAD stays `9bf67c95` on `codex/quality-rewrite`; the index is empty. `slice-final.patch`, `scope-review.md` and `final-source-fingerprints.json` retain the exact reviewable state for the next run.
+
+All four existing platform core archives verify against their immutable published digest, size and file-count pins; both macOS archives also pass actual timestamped Developer ID signature verification (`core-pins-final.json`). This is static artifact evidence, not Windows/Linux/macOS provider execution. No archive, hosted repository or external mirror was changed. Both historical documentation prefixes are preserved. Changed-source/appended-document formatting and `git diff --check` pass; the seven inherited repository-wide formatting failures and failing dependency advisories remain.
+
+The final scoped Gitleaks corpus includes **95 complete before/current source text versions** and the stable verification records, including this final ledger. It reports **zero secrets**, with only the unchanged exact `hf_tts_collection_[0-9]+` fixture exception, an empty ignore file and no source inline allow comments honored. `secret-scan-manifest.json` records the scanned bytes. This does not convert the dependency advisory failure into a pass.
+
+`runtime-cleanup-final.json` records that the owned test hosts, generator, source servers and browser helpers have exited. At 4 GiB free, eight generated `vox_jot_app_lib-*` incremental cache directories in this checkout were cleared while no compiler/build owner was active; dependency caches, executable artifacts and all source/user payloads were retained. The final checks subsequently rebuilt only their normal test/check caches. No installed app rebuild/launch, app-support model mutation, download, hosted publication, distribution or commit occurred. Independent generation-lease and other rewrite work remains; the ACTIVE automation resumes at **8:00 a.m. Eastern October 23**.
+
+## Run 47 — managed model generation readers and mutation admission (October 23, 8 a.m. Eastern)
+
+Stage 4 continues. Evidence is in `output/staged-rewrite/2026-10-23-stage4-model-generations/`. Admission matched all **1,235 Run 46 source fingerprints** at `9bf67c95` on `codex/quality-rewrite`, with an empty index and no overlapping implementation owner. `admission.json`, complete before-file copies, `working-before.patch` and `owned-paths.json` bound this run. All seven pre-existing dependency/maintenance files remain outside this implementation slice.
+
+### Boundary and caller reconciliation
+
+| Surface and trigger | Previous owner / defect | Replacement and actual callers | Verification / limit |
+| --- | --- | --- | --- |
+| Managed discovery, selection and explicit preparation | Store/path-only `RootCache`; installation receipt generation ignored | `tts/managed/access.rs` caches the native receipt generation and canonical destination/payload in an immutable `ModelBinding`. Complete unreceipted assets receive a stable, explicitly observed in-memory identity, never a publisher receipt. `TtsManager::acquire_managed_model`, canonical selection and `prepare_sidecar_provider` use the same lease. | Filesystem and worker tests; actual packaged interpreter/adapter contract. Installed-app selection remains unverified. |
+| Speech, Reader/Studio rendering, playback and exports | Bare model-ID count and Python path rediscovery/reuse | `PreparedSynthesis` retains one managed lease through `SidecarTransport` for its entire execution/delivery. Existing chunk requests carry the exact binding. `synthesize_sidecar_chunk` and all delivery variants use that transport; no per-chunk identity discovery or model reload. | Native session/lifecycle regression coverage and Python controlled acknowledgments; no real-provider corpus result claimed. |
+| Voice listing and conversion | Voice listing had no native generation lease; conversion held a bare ID | `fetch_runtime_listen_voices` and `convert_voice_source` hold the same lease. `SpeechRuntimeSession::voices` now requires the binding. Private voices, prepare, speech and conversion routes reject absent/mismatched identities. | Private HTTP/profile/authentication and generation tests. Normal installed voices → preset → decodable synthesis remains open. |
+| Managed archive or HF snapshot activation | Atomic staging/receipt transaction did not exclude readers | Existing `DirectoryInstall` and HF guarded activation are retained; the archive installer gains the equivalent guarded entry point. `managed_install_guard` resolves the actual supervisor at commit, claims the exact destination atomically, and obtains idle-worker retirement before replacement. Unrelated destinations/providers do not wait. | Held-reader exclusion; cancelled/invalid/failed-filesystem activation preserves the prior receipt and read admission. Native/adapter round-trip test exercises the real acknowledgment. |
+| Managed removal and retry | Check-then-delete race; fixed local path; partial removal could become undeletable | `remove_model` resolves the actual declared local/external container and uses the same `DirectoryInstall::remove_active` plus destination/worker guard. Partial files remain visibly Blocked with reinstall/removal available. Incomplete files do not require an inference lease to retry deletion. Existing command background execution and inline UI confirmation remain. | Native partial-removal retry and exclusion tests; existing Chromium confirmation/provider tests. Physical external-drive removal and installed WebKit remain unverified. |
+| Adapter worker reuse and readiness | Pair/path alone could let an old graph make replacement bytes appear Ready | Bundled `binding.py`, `worker_host.py` and `app.py` require provider/model/root/payload/generation equality. Cold binding and background catalog read the receipt; warm operations reuse the exact worker without receipt/layout/import checks. Native observations additionally match generation. | Same-path replacement, stale/late requests, cancellation, rollback, crash, changed stores and concurrent cold preparation tests. Structural bytes do not establish real inference readiness. |
+| Cancelled native waiter / cache invalidation / supervisor transition | Native HTTP cancellation or missing cache entry could conceal an active Python reader; a nonblocking supervisor lookup could mistake contention for absence | Background mutation addresses the destination independently of cache retention. `/listen/model-access` retires only an idle matching worker and acknowledges commit/restore using monotonically increasing revisions. Late retired requests cannot reopen a closed mutation. `model_mutation_session` waits for startup/reaping only on the mutation path; catalog still never waits. Inactive sessions cannot authorize retirement. | Actual interpreter/HTTP transaction plus controlled busy/queued worker and late-revision tests. No synchronous runtime stop is added to recording/inference. |
+| Remaining native TTS and queued Studio reference safeguard | Bare-ID counts caused cross-provider conflicts | Existing non-managed guard and queued-preset check are now provider-qualified, including MLX preparation and all synthesis callers. Managed readers explicitly bypass that old count owner. | Full native gates. Generation ownership for non-managed TTS providers is still unfinished; this row does not claim their deletion/install race is repaired. |
+
+The path-only cache authority, raw managed-use count, `bound_model_path` worker identity and path-only observation contract are removed/replaced in the same slice. No old request adapter or compatibility writer remains live. `python-function-review.json` records function additions/removals; provider preparation helpers, engine algorithms, controls, profile confinement, audio leases and text-output safeguards remain. All discovered private callers are updated, including the real-provider opt-in native harness. `run-tts-model-eval.py` invokes the unchanged engine-worker CLI directly and does not consume the changed private HTTP contract. Public IPC, authenticated Local API/MCP and generated frontend command types remain unchanged.
+
+The bundled adapter is **2026.10.23.2**, requiring `generation-leases-v1`. The generated native contract also owns the receipt filename. Core/interpreter revision **2026.10.12.1**, immutable published archives, indices and checksums are unchanged. No hosted or external artifact was created or modified. No runtime source surgery or new persisted generation writer was introduced.
+
+### Behavioral evidence and latency boundary
+
+Cold inventory/preparation owns receipt and layout IO. Warm native access uses an ArcSwap snapshot and atomic reader claim, replacing the managed bare-ID mutex/count. Background activation/removal alone takes destination bookkeeping and waits for its own supervisor/idle retirement. Per-model Python lifecycle gates and per-provider environment setup gates replace the previous long global cold-setup critical section; unrelated providers prepare independently. Existing inference worker locks retain their resource role. No additional network round trip, wait, disk/database work, model load or blocking lock is added to warm recording/inference/chunks, paste or overlay paths. The generation binding adds bounded fields to the existing authenticated request; physical end-to-end latency still needs measurement.
+
+The actual packaged-core/native test installs into a disposable directory using the existing verification/staging/receipt transaction, runs the bundled adapter, retires a destination after cache loss, commits a replacement generation, rejects the old generation before dependency creation, observes only Installed for structural files, performs guarded removal, and rejects an inactive session. It creates no provider environment or model inference result. The separate relocated-adapter test continues to verify owned startup and concurrent authenticated catalog requests. These are native test-host/interpreter results, not installed-app acceptance.
+
+Initial compile checks caught module visibility and changed test-call contracts; these were repaired. Behavioral review then removed cache-dependent retirement, added explicit commit/restore revisions against delayed requests, prevented a contended/stopping supervisor from being mistaken for absence, and retained deletion access to incomplete files. Python generation/race tests and native filesystem cases cover those repairs. A generated-JSON whitespace issue is corrected separately; historical documentation is not reformatted. Superseded preliminary logs are retained. Final frozen-source gates and measured results follow in closure.
+
+### Open gates and exact next action
+
+Stage 4 and the overall rewrite remain incomplete. Next, map the **remaining non-managed TTS generation boundaries** before replacing them: provider-qualified counts, Sherpa/Qwen/native/MLX/LFM/VibeVoice contexts and warm-worker reuse, install/remove transactions, store changes and actual reader lifetimes. Extend the destination/receipt handle contract coherently rather than retaining a second authority for any migrated provider. Keep cold metadata/preparation off recording and warm inference, preserve actual audio algorithms, and test replacement/removal/cancellation/failed rollback at each boundary. Then finish the cross-domain canonical descriptor/capability/readiness/action contract, remaining STT heuristics, cross-window progress/job generations, Reader repository/session, shared voice ownership, durable actions/revisions, paginated history, orphan/plumbing deletion and strict native acceptance. Reconcile every assessment finding; historical percentage estimates are not verified completion metrics.
+
+A fresh dependency scan adds a real open issue: **ctutils 0.4.3, RUSTSEC-2026-0385**, fixed upstream in 0.4.4. Configured Cargo audit/Deny still fail on updater 2.14.0 → ZIP 4.6.1 (**RUSTSEC-2026-0367/0368/0369**); newly reported unmaintained `zbus_names`, `zvariant` and `zvariant_derive` also fail the Deny policy. Audit reports four vulnerabilities and eight allowed warnings; its full record and Deny's policy output are retained. These findings do not make this rewrite slice or the dependency gate clean. Reconcile compatible fixes with the maintenance scope/owner, preserve unrelated lockfile changes and update notices before claiming security acceptance. No advisory exception or dependency change was made in this run. Bun audit is clean.
+
+Required installed-app catalog → voices → preset → actual decodable synthesis, fresh-host setup, real-provider/full-corpus results, Windows/Linux execution, physical concurrency and end-to-end latency remain open. No installed app was rebuilt or launched; authorization for that action remains absent. The expected external APFS UUID **9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0** must be rechecked before mirror work; no substitute mount or developer-only setup is accepted. No publication or distribution was attempted.
+
+Independent source work remains, so the automation stays ACTIVE. The saved rule and automation view were inspected: next start **1:00 p.m. Eastern October 23**, then **6:00 p.m.** and every five elapsed hours. October 18's checkpoint remains `9bf67c95`. This run makes no commit, push or merge.
+
+### Run 47 final validation and closure
+
+The final **26 source/test/contract paths** are frozen in `source-complete-hashes.json`. All nine final native checks, five frontend/browser checks, two Python checks and two changed-format/core-artifact checks pass against exactly those bytes. The generated manifest was formatted after regeneration; `format-repair.json` proves its JSON value is unchanged, and all final gates rerun on the resulting frozen source. Preliminary checks remain under `pre-format-gates/` and the initial logs.
+
+- **Native source:** **1,197 default Rust tests pass**, 67 opt-in ignored; **1,181 mock-transcription tests pass**, 55 ignored. Cargo check, both all-target Clippy configurations with warnings denied and Rust formatting pass. The generation transaction and relocated-adapter opt-in tests were run explicitly and pass; the separate cached-access diagnostic also runs. Required real-provider/platform/installed-app skips remain incomplete. `checks-native.json` includes command durations, signed test-host executable hashes and frozen-source equality. Test-host signing is separate from an installed-app build, notarization or deployment.
+- **Frontend/source:** build/typecheck, lint, **499 tests / 92 files** and third-party notice verification pass. No frontend source, style, keyboard/focus, contrast, navigation or destructive confirmation implementation changed. **Seven Chromium scenarios pass** for managed readiness/selection/retry, provider-qualified progress/drain, inline removal and native-folder selection; these preserve keyboard focus and target-size checks. Native transport is mocked, so browser results do not prove the changed native model/filesystem behavior or installed WebKit acceptance.
+- **Python/source:** **87 Speech tests** and **7 native/provider-control contract tests pass**. Generation tests use structural files and controlled worker acknowledgments; they do not load model tensors or establish actual provider synthesis. Runtime authentication now explicitly covers `/listen/model-access` before any access work.
+- **Native interpreter/latency components:** the actual pinned packaged interpreter executes the bundled adapter and acknowledged generation mutation contract without a provider environment. Final relocated owned startup is **792 ms**, excluding extraction. Authenticated catalog p50/p95 is **1,377 / 1,494 microseconds** for 40 requests and **4,795 / 5,189 microseconds** for 100 requests under four clients. Cached native generation-lease acquisition/release is **458 / 500 nanoseconds** idle and **417 / 500 nanoseconds** during concurrent background inventory, 10,000 samples each. These unoptimized component diagnostics are not directly comparable to the old path-only getter and do not prove a whole-app speedup or physical recording/inference/paste/overlay timing. Warm access has no new IO, model load, blocking resource lock or extra network round trip; physical concurrent-load and end-to-end acceptance remains open.
+- **Artifacts/platform:** `core-pins.log` verifies all four immutable core archives against their exact published size/digest/file-count/index pins, including timestamped Developer ID Mach-O signature checks for both macOS archives. This is static cross-platform artifact evidence, not Windows/Linux execution. No core/model archive, checksum/index, HF repo or mirror bytes changed. `mirror-volume.plist` confirms the expected APFS UUID is unavailable; no substitute mount was created.
+- **Security/formatting:** Bun audit is clean. Cargo audit and Deny remain failures with the newly reported ctutils and D-Bus maintenance findings plus inherited ZIP advisories described above; no exception or dependency delta conceals them. Repository-wide formatting reports exactly the seven inherited files. Changed Rust, the bundled JSON/README and the newly appended ledger text are checked separately; historical documentation prefixes are preserved. Scoped before/current leak scanning and final diff/preservation evidence are recorded with the final source inventory.
+
+Complete admission-relative review covers **28 owned paths: 24 changed existing files and four new files** (`binding.py`, managed `access.rs` and its tests, and `test_model_generations.py`). Superseded authorities are removed in place; this run deletes no source files. `scope-review.md`, `slice-final.patch`, the complete before-file copies and `preservation-final.json` retain the concrete result. The final regular-source inventory is **1,239 files**. All unowned fingerprints/modes, inherited untracked files, the complete unowned tracked patch and all seven maintenance files remain unchanged. HEAD/branch remain `9bf67c95` / `codex/quality-rewrite`; the index is empty.
+
+All owned verification processes have exited. After the completed gates, free disk space reached 590 MiB; eight generated `vox_jot_app_lib-*` incremental cache directories in this checkout were cleared while no compiler/build owner was active. Dependency caches, test executables, production artifacts and every source/user payload were retained. `incremental-cache-cleanup.json` records the before/after space and exact generated directories; approximately 6.3 GB became available. Cache cleanup changes no validation source or installed app. Independent rewrite work remains, and the ACTIVE automation resumes at **1:00 p.m. Eastern October 23**. No commit, push, merge, installed rebuild/launch, publication or distribution occurred.
+
+The complete scoped Gitleaks corpus includes **52 full before/current source text versions** plus stable verification records. Its one reported generic-key match is the **computed SHA-256 of `tts/managed/access.rs`** inside a generated verification hash manifest. `secret-scan-triage.json` reproduces that value from the actual file bytes and classifies it as a non-credential. The scanner's exit code **1 and original reported finding remain recorded**, with **zero unresolved secret findings**; no new allowlist, source omission or inline suppression was added. The unchanged exact `hf_tts_collection_[0-9]+` fixture exception and empty ignore file remain. `secret-scan-manifest.json` records the complete scanned bytes/hashes. This triage does not turn the failing dependency/advisory gate into a pass.
+
+## Run 48 — October 23, 2026: Stage 4 native Sherpa/Qwen model and executable generations
+
+This run continues Stage 4; it does **not** complete Stage 4 or overall native acceptance. The completed source slice replaces asset lifetime ownership for all **nine canonical Sherpa packs and the one canonical Qwen3 Native model**, including their executable runtimes. Admission verified all **1,239** prior source fingerprints/modes against Run 47, with no other active checkout editor. Branch/HEAD remain `codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`. The already-authorized October 18 checkpoint remains intact. No additional commit, staging, push, merge, installed-app rebuild/launch or distribution occurred.
+
+Evidence is in `output/staged-rewrite/2026-10-23-stage4-native-tts-generations/`, including `boundary-map.md`, `scope-review.md`, complete admission-relative before-file copies and `slice-final.patch`. This slice has **12 owned paths: nine changed existing files and three new files**. The new files are `src-tauri/src/tts/binary.rs`, `src-tauri/src/tts/binary/assets.rs` and `src-tauri/src/tts/binary/tests.rs`; no source files were deleted.
+
+### Final owner, changed contracts and every caller
+
+- **Actual files and generations:** `tts/binary/assets.rs` owns one atomic reader/writer gate per resolved physical model/executable destination, with immutable receipt generation or explicitly unverified `observed:` identity. Store selection and the external storage routing revision qualify cached selection. Physical aliases share admission; retained old-store contexts keep protecting their own bytes. Cached acquire/drop uses only ArcSwap/atomics. Cold inventory validates under read admission; wrong, linked or oversized receipts fail closed. No file hashing, disk/network access, model load, blocking mutation lock or extra await is added to cached admission.
+- **Executable and model ownership through actual completion:** `tts/binary.rs` now owns Sherpa/Qwen preparation and voice inventory. `SherpaContext` and `Qwen3Context` in `tts/runtime.rs` contain model **and** executable leases instead of bare roots. `execution::PreparedSynthesis` already retains its chosen context through each chunk, process cancellation/reap and playback/file delivery. All Listen/preset previews, Reader current/prefetch, Story rendering, auto-readback and HTTP/MCP rendering enter this same prepared engine. A configured model counter no longer stands in for the actual fallback voice/model bytes. Three production function bodies (Sherpa CLI synthesis, Qwen CLI synthesis and process polling/cancellation) match admission mechanically after only path-to-lease/whitespace substitutions; `algorithm-review.json` records this.
+- **Installation and removal:** `tts/install.rs`, `tts/downloads.rs` and `tts.rs::installation_guard` retain the shared verified staging/validation/atomic activation/receipt transaction. Every Sherpa/Qwen model archive, Qwen HF snapshot fallback and both runtime archives acquire the same native destination writer immediately before commit. Typed `CommitGuard` retains the existing managed Speech authenticated retirement behavior. Qwen validation requires tokenizer weights and both synthesis/cloning executables; invalid executable permissions are retryable preparation failures. Binary removal resolves the actual app-managed/local/external destination and uses `DirectoryInstall::remove_active`; failures preserve files/settings/presets for retry. Provider-qualified queued Story reference policy remains. Raw delete branches and raw configured-model use-count authority are removed for these providers; the old counter remains only for the explicitly unfinished other provider families.
+- **Cancellable selection preparation:** `commands/models.rs::set_tts_platform_selection_impl` validates/prepares the actual canonical model and runtime before saving settings and retains both leases until that commit. A missing/corrupt native runtime uses the **existing canonical Installation job**, progress, Cancel, failure and drain owner. `tts/installation.rs::execute` now returns its typed prepared result, so ownership transfers without a temporary global/handoff cache. Cached-ready selection does not create a download job. Existing model installations still return unit. Cancelled/abandoned preparation cannot free admission or commit a changed selection before actual drain.
+- **Catalog, voice lists and storage:** binary discovery no longer treats bare directories or developer/bundled loose-model paths as executable model selections. Bundled/developer archives remain cold installation sources; normal installs use app-managed packs. Qwen is no longer duplicated under the Sherpa provider. Present invalid model bytes remain installed+blocked and removable; valid model-only files are Installed; active runtime mutation is Preparing; repairable runtime defects are Failed with Retry; Ready requires validated model and runtime. Static voice listing uses validated canonical model files. `external_model_storage.rs` publishes an atomic routing revision only when effective roots/connection change, without invalidating on ordinary file-count refresh. `tts/managed/access.rs` removes the now-unused nullable activation bridge. Public command/HTTP/MCP/generated binding shapes are unchanged.
+
+### Verification and limits
+
+- **Source:** final frozen scope passes build/typecheck, lint, notices, Rust check/format and warnings-denied Clippy for default and `ci-mock-transcription` all-target builds. **1,211 default Rust tests pass, 68 ignored; 1,195 mock Rust tests pass, 56 ignored.** The ignored opt-in inventory is not installed-app acceptance. **499 frontend tests / 92 files**, **87 speech-runtime Python tests** and **seven control-contract Python tests** pass. The existing actual bundled-interpreter/managed-adapter generation transaction also passes after the shared guard replacement; it uses structural fixture weights, not provider inference.
+- **New behavioral checks:** **14 binary-family tests** pass, plus the explicitly run timing diagnostic. These cover read/clone-held activation and removal conflicts, failed/cancelled/aborted commit retaining the prior receipt, retryable removal, 500 controlled reader/writer races, old/new store and routing identities, physical aliases, invalid/link/oversized receipts, missing/corrupt runtime readiness, canonical prepared-result lease transfer and cancellation/drain. Both actual CLI code paths run controlled executable fixtures that return decodable non-silent 16 kHz PCM; cancellation verifies the exact child is reaped while context/delivery still retains both destinations. Provider error and missing-output paths retain ownership until their contexts end.
+- **Browser / UX:** **seven Chromium scenarios with mocked native commands** pass: canonical provider-qualified progress/cancellation/drain/retry, inline deletion confirmation/provider dispatch, external folder selection and four readiness states. Applied the `ux-ai-guardrails` skill to all relevant EngineLibraryPanel parents and handlers, useListenSpeechState and modelPlatform: model.active comes from native execution readiness, so selected-but-unprepared rows still expose Select/Retry; canonical progress exposes existing Cancel, errors remain visible and deletion stays inline-confirmed. No frontend component/style/navigation/contrast/focus/target-size change. This is not native WebKit or an installed-app pass.
+- **Native / real provider / platform:** native filesystem transactions and controlled CLI/process behavior run on this Apple Silicon host. No installed app, real Sherpa/Qwen neural model, microphone, real output device, cross-app paste or physical GPU contention acceptance was run; no Windows/Linux runtime pass is claimed. These required final gates remain open. No ranked benchmark or model availability claim is added from these fixtures.
+- **Latency:** final unoptimized cached binary lease acquire/drop is **459/542 ns p50/p95 idle**, **458/500 ns under concurrent cold inventory**, 10,000 samples each. This is an admission component measurement, excluding manager settings snapshots, process launch, tensor inference, playback/paste/overlay and physical concurrent-load timing. Existing chunk algorithms, process polling/timeouts and resource admission are unchanged. No whole-app speedup is claimed; end-to-end/concurrent native acceptance remains open.
+- **Dependency/security/format:** Bun audit is clean; Cargo audit still reports four vulnerabilities/eight allowed warnings. Deny still fails on ctutils 0.4.3 (RUSTSEC-2026-0385), updater's ZIP 4.6.1 (0367/0368/0369), unmaintained zbus_names/zvariant/zvariant_derive and yanked clipboard-win 5.4.1. These match the prior run's logs; no lockfile, dependency update or exception hides them. Repository formatting has exactly the same seven inherited failures; changed Rust passes and appended ledger text is checked separately. Scoped complete before/current source and stable verification-log secret scanning, diff and preservation closure are recorded in the final evidence; dependency failures remain failures.
+- **Artifacts and preservation:** no model/runtime payload, adapter protocol/source, HF artifact, checksum/index/pin, generated contract, mirror copy or benchmark rank changed. All seven unrelated maintenance files and all unowned source bytes/modes/patch sections remain unchanged. The expected AI Storage UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` mirror and legacy `/Volumes/Models` layout are both unavailable; no substitute mount was created. Only generated workspace incremental compiler caches were cleared, with no compiler owners active, to retain enough space for verification; dependencies, test executables and user/source/payload files were preserved. Final checks disable incremental caching only in their process environment, without changing repository build configuration.
+
+**Exact next action:** continue Stage 4 with **MLX TTS warm model generation ownership**: map `tts.rs::prepare_mlx_audio_context`, `SidecarManager::prepare_mlx_tts_model`, `mlx_tts_runtime.rs` model-key/warm-lease reuse and its bundled adapter, then wire actual install/remove/store changes to the same generation and worker retirement/drain boundary before replacing any old authority. After that reconcile remaining LFM/VibeVoice asset ownership and complete descriptor/readiness consolidation. Do not mark those families, Stage 4, installed/native/provider acceptance, artifact synchronization or end-to-end latency complete from this binary-family slice. Independent implementation remains; the ACTIVE automation continues at **6:00 p.m. Eastern October 23**, then 11:00 p.m. and every five elapsed hours. No new commit is authorized by this heartbeat.
+
+The final leak-scan corpus contains **21 complete before/current source text versions and 63 stable verification records**. Gitleaks reports one generic-key match: the generated SHA-256 of `tts/managed/access.rs` in the verification hash manifest. The triage recomputes it from actual current source bytes; **zero unresolved secret findings** remain. The scanner's exit code **1** and original redacted finding are retained, with no new allowlist, source omission or inline suppression. Final preservation records **1,242 source fingerprints**, all unowned source bytes/modes and patch sections unchanged, historical ledger prefix preserved, empty index and unchanged HEAD. The complete source result remains reviewable and uncommitted; required native acceptance and the failing dependency gate remain open.
+
+## Run 49 — October 23: MLX TTS model generations, retirement and readiness
+
+User-directed continuation and progress update. **About 60–65% overall** is a
+work-scope estimate, not a measured acceptance/test-pass percentage. Runtime,
+policy, output and installation ownership have advanced; Reader repository,
+shared voice/resources, workspace/history cleanup, artifact synchronization,
+installed/platform acceptance and full physical latency remain material. All
+seven stages remain incomplete.
+
+Admission matched all **1,242** Run 48 source fingerprints and modes, with no
+overlapping source/build owner. Branch/HEAD remain `codex/quality-rewrite` /
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`; the index was empty. The October 18
+review/checkpoint request is already fulfilled. This run does not commit, stage,
+push, merge, rebuild/launch the installed app or distribute anything. Evidence:
+`output/staged-rewrite/2026-10-23-stage4-mlx-model-generations/`.
+
+### Mapped boundary and implemented replacement
+
+Before replacement, native MLX contexts held configured-ID use counts and bare
+model paths; the warm Python worker reused a graph by path/dependency store
+alone. Atomic install/remove did not retire that warm graph. A replacement at
+the same path could therefore load/reuse different generations under one name.
+The target owner is the actual physical model destination plus its immutable
+installed generation, shared by setup, preparation, voice reads, synthesis,
+catalog projection and mutations. Existing MLX execution/resource admission,
+loading/conditioning, chunking, audio validation and cancellation/reaping remain.
+
+- Promoted `tts/binary/assets.rs` to **`tts/assets.rs`**, deleting the old module.
+  Sherpa/Qwen and MLX now use the same atomic destination reader/writer registry.
+  Bind canonical artifact, transaction root, payload path and receipt generation;
+  existing unreceipted installs get a stable observed generation without a disk
+  receipt write. Warm cached admission remains memory/atomic only.
+- Added `tts/mlx.rs` for canonical configured/external destination discovery,
+  actual file leases and removal targets. All MLX contexts retain their files
+  from setup/preparation through voice listing/rendering. Incomplete preferred
+  installs report blocked and remain removable rather than silently selecting an
+  alias. Removed the old raw source/HF-alias fallback, configured-ID use authority
+  and raw MLX directory deletion path. Existing queued/running Story safeguards
+  and settings pruning after successful removal remain.
+- Updated `mlx_tts_runtime.rs`, `sidecar.rs`, `tts.rs`, `tts/install.rs`,
+  `tts/runtime.rs`, `tts/binary.rs` and `commands/models.rs` together. The existing
+  model-acquire RPC carries the required immutable binding, which must be echoed
+  before readiness. Model Hub now prepares actual MLX weights/voice inventory
+  before committing selection. Archive/HF activation and removal share the file
+  writer and authenticated `runtime/model-access` retirement. Active/preparing
+  claims reject mutation; only the matching idle graph is disposed. Commit or
+  rollback closes the revision. Uncertain control reaps the exact child before
+  releasing the native writer, including an inactive/stopping session.
+- Added bundled `binding.py` and upgraded the private MLX adapter to
+  **`2026.10.23.1`** with required generation/mutation capabilities. Validate local
+  path/receipt/config/weights only on cold/different generation acquisition;
+  unchanged warm chunks and claims do not inspect files or load a model. Retire
+  reservations are qualified by artifact/root and bounded at 128 targets; stores
+  stay independent and stale/overtaken control cannot reopen a closed revision.
+- Generation/store-qualified `model_readiness.rs` attempts/claims prevent old
+  preparations, old process exits or claim release from changing the current
+  identity's state/activity. The superseded unqualified production claim helper
+  is deleted; other engine activation domains keep their existing semantics.
+- The unchanged MLX dependency profile is now canonically declared in bundled
+  **`environment.json` (`2026.10.13.1`)**, independently of control protocol. Native
+  environment setup and `vox_jot_owned_client.py` receipt validation both consume
+  it. Updated bundled `client.py` and `scripts/run-tts-model-eval.py` with mandatory
+  canonical local bindings and exact acknowledgments, including nested/external
+  paths. Existing native real-provider/execution harnesses now require actual
+  file leases and bound preparation; no nullable migration path remains.
+
+All callers and paths are enumerated in `scope-files.json`,
+`scope-before-after.patch`, `owned-paths.json` and the surface/trigger/owner table
+in `scope-review.md`. New behavioral tests live in `tts/mlx/tests.rs` and bundled
+`tests/test_model_generations.py` / `tests/test_client.py`; existing adapter,
+readiness, receipt, native TTS and execution tests changed with their callers.
+The README documents the new control and retained dependency profiles.
+
+### Verification, practical limits and blockers
+
+Final command records and logs are closed below. Earlier review found and fixed
+the inactive-session drain edge, expired-idle cold validation, independent-store
+reservation keying, obsolete readiness helper and redundant inventory borrows.
+Those initial failures remain in the evidence directory, separate from final
+checks.
+
+- **Python source/adapter behavior:** 38 MLX adapter/generation/client tests,
+  87 managed Speech tests, seven TTS control-contract tests and five diagnostic
+  receipt tests pass. The checkout Python has mlx-audio 0.4.3 whereas production
+  pins 0.5.1; its first full adapter run had two `mlx_audio.lm` import failures.
+  The exact pinned upstream package was downloaded and extracted unmodified into
+  the isolated evidence directory, after which all 38 tests passed. Its URL,
+  archive digest and 862 package-file count are recorded. Other test environment
+  dependencies are older than production: this is not full managed-profile or
+  actual tensor/provider acceptance. No installed package source was patched.
+- **Controlled native boundary:** actual supervised authenticated adapter process
+  plus real filesystem transactions pass warm graph reuse, active-reader
+  exclusion (including lost native cache), acknowledged idle retirement, new
+  receipt generation, removal and exact child reap after a bad finish reply.
+  The fixture returns decodable non-silent 300-frame PCM through the native
+  synthesis operation; its tensor loader is controlled. This is not real model
+  inference or installed GUI/native output proof.
+- **Browser and UX:** seven scoped mocked-native Chromium behaviors pass; build,
+  lint, 499 frontend tests across 92 files and notices check pass. No frontend
+  component/style, navigation, contrast, keyboard/focus or destructive-confirmation
+  code changes. Existing visible status, retry and inline confirmations remain.
+  Actual installed Model Hub selection → voice list → preset preview → decodable
+  MLX model synthesis still needs required native acceptance.
+- **Latency:** five native resource/admission, audio validation, warm transport,
+  release/voices and synthesis/drop segments are byte-identical to admission;
+  17 MLX loader/model/generation/render/options files are unchanged. The acquire
+  RPC count and chunk shape are unchanged. Added file validation/control is cold
+  preparation/mutation work. Shared cached admission and concurrent catalog
+  observation are measured below; they are component/debug measurements. Whole
+  app stop-to-paste, overlay, real inference, physical GPU/memory contention and
+  Windows/Linux hardware behavior remain unverified.
+- **Security/dependencies:** Bun audit passes. Cargo Audit/Deny retain four
+  inherited vulnerabilities: ctutils 0.4.3 (`RUSTSEC-2026-0385`) and updater 2.14.0
+  → ZIP 4.6.1 (`0367/0368/0369`). Deny also rejects inherited unmaintained
+  zbus_names/zvariant/zvariant_derive and yanked clipboard-win 5.4.1. Audit permits
+  eight configured warnings. These gates have not become clean. Seven protected
+  maintenance/dependency files remain byte-identical. Scoped leak and whole diff
+  closure are recorded below.
+- **Artifacts/platform:** all nine immutable runtime/manifest files remain
+  byte-identical. No model bytes, dependency requirements, benchmark/ranks or
+  hosted artifact changed. The bundled adapter/profile ship through the existing
+  `resources/**/*` glob. The external mirror remains unavailable; prior clean
+  OCR/Moonshine provenance/publication/mirror work remains open. No installed-app
+  rebuild/launch, production managed-profile preparation, real-provider/GPU or
+  other-platform acceptance is claimed. Only generated own-app incremental build
+  cache was reclaimed after proving no active compiler; sources/dependencies,
+  binaries and model payloads were preserved.
+
+**Exact next action:** continue Stage 4 with LFM Audio GGUF and VibeVoice actual
+model/executable destination lifetime and mutations. Map their context, CLI,
+preparation, cancellation, catalog/storage and deletion callers before replacing
+configured-ID counts/raw deletion with owned resource/generation admission;
+preserve built-ins, algorithms and queued/running render safeguards. Then finish
+canonical cross-domain manifest/readiness/descriptor consolidation and the
+remaining Stage 1–3 acceptance/resource gaps before Reader repository (5),
+canonical voice/resources (6) and workspace/history/native acceptance (7).
+Independent source work remains; keep the existing five-hour automation ACTIVE.
+Required installed acceptance, artifact synchronization and end-to-end latency
+remain open. No new commit or installed rebuild is authorized by this run.
+
+### Run 49 final validation closure
+
+- **Source gates:** 1,216 default Rust tests pass (69 opt-in tests ignored by that
+  default command); 1,200 mock-feature tests pass (57 ignored). The controlled
+  MLX process/transaction fixture and cached destination benchmark are explicitly
+  run and pass separately. Cargo check, both all-target Clippy configurations
+  with warnings denied, and Rust formatting pass. Frontend build/lint, 499 tests,
+  notices and seven mocked-native browser scenarios pass. Python: 38 MLX, 87
+  managed Speech, seven control-contract and five receipt tests pass.
+- **Measured component latency:** cached shared destination admission, debug
+  build, 10,000 samples per mode: idle p50/p95 **500/542 ns**; concurrent inventory
+  **417/500 ns**. Claim activity under concurrent readiness observation, 4,000
+  samples: p50/p95 **42/42 ns**. These measurements and the no-filesystem warm
+  behavior check do not replace whole-app/provider/hardware latency acceptance.
+- **Security/format:** scoped source/log leak scanning reports zero unresolved
+  findings; the final source/ledger rescan and preservation proof are in the
+  final check records. Cargo Audit/Deny remain failed on the findings above.
+  Whole-repository Prettier still reports the same seven inherited paths; new
+  adapter documents/JSON, current ledger summary/entry and Rust are checked
+  separately without reformatting historical records.
+- **Preservation/delivery:** the final fingerprint/mode inventory, scope diff,
+  unowned patch equality, seven protected paths, historical run records,
+  unchanged graph/core files, branch/HEAD and empty-index proofs are recorded in
+  `final-preservation.json`. This is a reviewed coherent source slice; installed
+  application, actual provider, platform, full latency and prior artifact sync
+  remain open. The existing automation continues; no new commit is created.
+
+## Run 50: October 23, 18:03 Eastern — LFM destination and native CLI ownership
+
+The 22:03:20 UTC heartbeat resumed Stage 4 at `9bf67c95` on
+`codex/quality-rewrite`. Admission matched all 1,248 prior source hashes/modes;
+no competing agent, implementation owner or compiler was active. The index was
+empty. Evidence, admission snapshots, complete scope diff and verification logs:
+`output/staged-rewrite/2026-10-23-stage4-lfm-assets/`.
+
+### Boundary and replacement
+
+The mapped LFM context stored a bare default root/quantization, accepted an archive
+as readiness, extracted/chmodded its runner during synthesis, waited on a direct
+uncancellable command and did not protect actual configured/external files from
+replacement/removal. Model Hub did not prepare it. Configured-ID use counts were
+not ownership of those files. The target is one canonical destination/generation
+lease covering the weights and complete native runner, cold cancellable atomic
+preparation, and one native CLI process owner shared with Sherpa/Qwen.
+
+The native `tts::assets` lease now follows LFM selection, voice inventory,
+PreparedSynthesis and every chunk, and excludes activation/removal until all
+clones and the process activity drain. The four existing voices are listed using
+canonical voice IDs. A model is resolved from an explicit canonical model field
+or its single canonical default; a saved voice ID cannot become its model ID.
+Selection/readiness/catalog/storage/removal all use the configured Speech store
+and external routing. Selection alone does not imply execution. Missing,
+installed, preparing, blocked and structurally ready states remain distinct.
+
+Model Hub Select prepares an existing archive in a background, cancellable
+installation. It holds both the whole-model filesystem reservation and the native
+destination writer while a private runner snapshot activates. Its manifest lists
+every derived executable/library with measured local input/output hashes and
+sizes. Local derivation retains a local-import receipt; it is not fabricated
+publisher provenance. A partial legacy executable is insufficient. Fresh verified
+HF file sets prepare the runner before whole-model atomic activation, without a
+nested publisher receipt. Failed precommit retries discard only the declared
+private derived runner output and retain verified downloads; other extra files
+and links remain rejected. Failure preserves a usable prior generation.
+
+The shared CLI operation drains both pipes concurrently with 64 KiB tail bounds,
+observes native exit without a completion polling delay, stops owned descendants
+and reaps its root before file leases are released. Cancellation is checked at
+20 ms intervals and timeout/error/panic paths clean up the same owned process.
+Unix observes the unreaped leader before group termination; Windows uses the
+existing owned Job mechanism. Sherpa/Qwen now call this sole implementation.
+Temporary LFM files use scoped cleanup on success, failure and cancellation.
+
+The CLI still loads its model per utterance. This slice does not implement a warm
+LFM tensor graph or prove actual checkpoint inference. VibeVoice's developer
+checkout/venv and one-shot bridge were mapped but remain unchanged and unfinished.
+
+### Complete changed-scope and caller review
+
+Paths below are repository relative. Every row is reviewed source; the browser
+rows use mocked native commands. **Installed Tauri/WebKit, actual LFM tensor and
+Windows/Linux behavior remain unverified for every applicable row.** There are
+21 intentional paths: 16 existing changed paths and five new files; no file is
+deleted in this slice.
+
+| Path                                           | Trigger, caller and resulting contract                                                                                                                                            | Verification                                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `src-tauri/src/lfm_audio_gguf.rs`              | Listen/Reader/Story/readback/HTTP/MCP PreparedSynthesis holds one actual model/runner lease; canonical Q4 paths and four voice prompts retained; direct output/extraction removed | Controlled decodable PCM and cancellation; voice/argument comparison                        |
+| `src-tauri/src/lfm_audio_gguf/tests.rs` (new)  | Four canonical voices reach their actual prompts; bounded error tail retains the failure                                                                                          | Three source tests                                                                          |
+| `src-tauri/src/tts/lfm.rs` (new)               | Configured/external destination, model identity, headers/complete runner, local derivation, Model Hub preparation, actual activity/readiness and voice inventory                  | Cold validation, atomic generation, independent store, cancellation and reservation tests   |
+| `src-tauri/src/tts/lfm/tests.rs` (new)         | Partial/unsafe files, missing derived libraries, reader clones/activity, old/new generation, private stage and selection identity                                                 | Twelve source/controlled-process cases                                                      |
+| `src-tauri/src/tts/cli.rs` (new)               | Shared LFM/Sherpa/Qwen execution owns bounded pipes, cancellation, timeout, root and descendants                                                                                  | Normal/nonzero, saturation, pre-cancel, timeout/cancel tree and inherited-pipe tests        |
+| `src-tauri/src/tts/cli/tests.rs` (new)         | Native process behavior and opt-in component timing                                                                                                                               | Four ordinary tests plus separately run timing case                                         |
+| `src-tauri/src/tts/assets.rs`                  | Existing canonical lease gains scoped actual process activity and uncached cold inspection; no synthesis filesystem probes                                                        | LFM generation/activity and cached admission tests                                          |
+| `src-tauri/src/tts/binary.rs`                  | Existing normal Model Hub prepare-before-settings-commit path now holds LFM context; Sherpa/Qwen retain split model/runtime leases                                                | Rust suites and canonical-model preparation checks                                          |
+| `src-tauri/src/tts.rs`                         | Catalog/voice list/platform eligibility, install/remove/storage, canonical model reporting; configured-ID LFM count authority removed; Story safeguards retained                  | Rust suites, readiness projection and browser scenarios                                     |
+| `src-tauri/src/tts/execution.rs`               | Every PreparedSynthesis LFM caller retains the actual lease and canonical model identity through inference                                                                        | Shared preparation and controlled chunk tests                                               |
+| `src-tauri/src/tts/runtime.rs`                 | Shared supervisor re-export replaces polling wait; LFM uses prepared context and scoped temp cleanup; RIFF/other algorithms unchanged                                             | Pipe/process tests, controlled audio and function comparison                                |
+| `src-tauri/src/tts/downloads.rs`               | Canonical LFM file-set install declares only runner as derived output, prepares before commit and takes actual destination writer                                                 | HF retry and generation activation tests                                                    |
+| `src-tauri/src/tts/install.rs`                 | LfmPrepared validation is shared by cold installation and context discovery                                                                                                       | Structural and preparation fixtures                                                         |
+| `src-tauri/src/artifact_install.rs`            | Same OS destination lock can reserve existing whole model during derived runtime preparation; existing installer uses the same factored lock                                      | Reservation exclusion and full artifact suite                                               |
+| `src-tauri/src/artifact_download/hf.rs`        | One installer core supports recipe-bound private derived output and exact verified download reuse                                                                                 | Failed precommit retry makes no extra HTTP request; unexpected/link output remains rejected |
+| `src-tauri/src/artifact_download/hf/tests.rs`  | Retryable derived-stage behavior and boundary rejection                                                                                                                           | Two added behavioral cases                                                                  |
+| `src-tauri/src/storage_paths.rs`               | Old default-only LFM root helper/constant deleted; no remaining caller                                                                                                            | Complete references and build/check                                                         |
+| `src-tauri/Cargo.toml`                         | Enable existing Tokio signal feature for event-driven child exit                                                                                                                  | Check/both Clippy variants; no dependency version change                                    |
+| `tests/app.spec.ts`                            | LFM Installed/Preparing/Ready cards retain honest readiness and keyboard accessible canonical Select; selected does not mean Active                                               | Three added mocked Chromium cases, ten scoped scenarios total                               |
+| `docs/model-download-benchmark-runbook.md`     | Cold derivation/provenance, actual voices, normal app-path evidence and remaining per-utterance load described                                                                    | Scope/format review; no ranking or artifact mutation                                        |
+| `docs/architecture/staged-rewrite-progress.md` | Refresh current summary and append this durable scope/evidence/next action                                                                                                        | Historical run records preserved; current sections formatted separately                     |
+
+Deleted old paths/authorities: the bare LFM constructors/quantization probing,
+`is_ready`, `ensure_runner`, direct unbounded command output, raw archive unzip,
+flatten/chmod helpers and default storage helper; runtime's polling process wait;
+LFM configured-ID admission/removal counts and raw removal. Re-exports point to
+one supervisor, not parallel implementations. No migration or replay path added.
+
+The four voice normalization/system prompt algorithms and seven CLI argument
+flags/order are byte/sequence compared. Q4 model files are unchanged. RIFF repair,
+Sherpa/Qwen/VibeVoice synthesis and MLX generation-option function bodies are
+unchanged. Shared chunking, process-tree helper, existing worker execution,
+managed/MLX model ownership, all 157 runtime Python/ranking files and benchmark
+script remain identical to admission. No third-party source patch, graph/core
+payload, dependency profile, benchmark metric, manifest pin or release path changed.
+
+### Verification and limits
+
+- **Source/native host:** 1,237 default Rust tests pass (70 opt-in tests ignored);
+  1,221 mock-feature tests pass (58 ignored). The cached destination and new CLI
+  timing tests are explicitly run separately. Cargo check, both all-target Clippy
+  configurations with warnings denied and Rust formatting pass. These counts
+  include the controlled fixtures; they do not prove installed-app behavior.
+- **Frontend/browser:** build/typecheck, lint, 499 frontend tests, notices and ten
+  scoped mocked-native Chromium scenarios pass. UX guardrails were applied:
+  visible readiness, existing Select action, keyboard/focus access, existing
+  44px targets and readable status; no component styling/navigation or extra
+  confirmation step changed. Actual WebKit and accessible platform UI remain open.
+- **Python:** 38 MLX, 87 managed Speech, seven control-contract and five receipt
+  tests pass using the existing isolated production-pinned MLX dependency copy.
+  No Python/profile source changed. This is source integration evidence, not a
+  prepared production runtime or actual provider inference.
+- **Controlled process/audio:** valid 24 kHz PCM passes through the actual LFM
+  native chunk function with a controlled executable; cancellation retains files
+  until drain. The fake GGUF headers and deterministic output are structural and
+  process fixtures, not checkpoint loading or natural speech acceptance.
+- **Measured component latency, debug host:** 60 samples/mode of native completion:
+  prior direct output p50/p95 **865,125/1,133,875 ns**; owned tree
+  **763,917/847,583 ns**; with an independent long-running child
+  **734,291/780,375 ns**. Cached destination admission, 10,000 samples/mode:
+  idle **459/541 ns**, concurrent inventory **417/459 ns**. Warm chunks add only
+  scoped activity bookkeeping and event-driven supervision; no extraction, chmod,
+  metadata validation, extra network or model load is added. These measurements
+  do not establish whole-app/provider/GPU/memory, recording, stop-to-output,
+  paste or overlay latency; required practical hardware acceptance remains open.
+- **Security:** Bun audit passes. Cargo Audit and Deny still fail: ctutils 0.4.3
+  RUSTSEC-2026-0385 and updater 2.14.0's ZIP 4.6.1 RUSTSEC-2026-0367/0368/0369;
+  Deny also reports unmaintained zbus_names 4.3.5, zvariant/zvariant_derive 5.15.1
+  and yanked clipboard-win 5.4.1. Audit has eight allowed warnings. These remain
+  blockers, not a clean security gate. Scoped source/log leak and diff integrity
+  results are recorded in this run's final closure records.
+- **Format/preservation:** whole-repository Prettier reports the same seven
+  inherited paths; changed runbook/test scope and current ledger sections are
+  checked separately. Six protected maintenance paths remain byte/mode identical;
+  Cargo.toml changes only by the Tokio signal feature, retaining other maintenance.
+  Source count is 1,253. Final unowned patch/hash/mode, historical ledger, unchanged
+  graph/core/runtime/ranking, HEAD and empty-index proofs are recorded below.
+- **Native/provider/platform/artifact:** no installed-app rebuild/launch, actual
+  LFM tensor, production runtime setup, real preset preview, full benchmark or
+  Windows/Linux execution performed. The default app-managed LFM folder is absent;
+  no broad claim about custom assets is made. The expected AI Storage volume and
+  mirror are disconnected. No model/runtime/archive/hosted/mirror bytes changed.
+  Prior OCR/Moonshine provenance/publication/mirror requirements remain open.
+
+### Exact next action
+
+Continue Stage 4 with VibeVoice's actual model/runtime ownership and normal
+app-managed setup. Map its developer checkout/venv, one-shot bridge, voices,
+installation, selection, cancellation/drain, catalog/storage and deletion callers;
+replace that boundary with a self-contained owned adapter and actual destination
+leases, preserving synthesis algorithms, licenses, presets and running Story
+safeguards. Validate real decodable synthesis through canonical normal app IDs
+when available; report missing artifacts/access exactly. Then consolidate the
+cross-domain canonical manifest/readiness/descriptor contract and remaining
+Stage 1–3 resources, warm native CLI model lifetime and hardware/latency gates
+before Reader repository (5), shared voice/resources (6) and actions/history/native
+acceptance (7). Independent source work remains; keep the five-hour automation
+ACTIVE. Overall work remains approximately **60–65%** with all seven stages
+incomplete. No new commit/push/merge, installed update or distribution is authorized.
+
+### Run 50 final validation closure
+
+The final source revision, including canonical model reporting, passes every
+source/frontend/Python gate above. Frozen hashes for all 20 code/runbook/test
+paths accompany every check; the ledger is recorded separately. Redacted scoped
+Gitleaks scans 37 before/current source versions and stable verification records
+with no unresolved findings or generated-checksum false positives. Inline allow
+comments are ignored, the ignore file is empty, and only the existing exact
+collection fixture exception is retained. Cargo Audit/Deny and the seven inherited
+whole-repository formatting paths remain failed as described above.
+
+The final 1,253-file hash/mode inventory, 21-path review diff, unowned patch equality,
+six protected maintenance files, Cargo.toml's sole feature addition and unchanged
+historical run records are verified in `final-preservation.json`. Branch/HEAD and
+empty index are preserved. No owned test/worker/compiler process remains; no
+installed app, hosted/mirror/model payload or distribution was touched. This is
+a coherent source slice with required installed/provider/platform/artifact/whole
+latency acceptance still open. The observed automation is ACTIVE; VibeVoice is
+the next unfinished implementation slice. Overall remains a **60–65% work estimate**.
+
+## Run 51: October 23 direct continuation — VibeVoice managed integration and atomic inputs
+
+The user directly requested continuation. Admission at 22:52 Eastern matched all
+1,253 Run 50 source hashes/modes on `codex/quality-rewrite`, `9bf67c95`; the index
+was empty and no competing compiler/test/implementation owner was active. Current
+AGENTS, the assessment, runbook and UX guardrails were read. Evidence and complete
+before/current scope diff:
+`output/staged-rewrite/2026-10-23-stage4-vibevoice/`.
+
+### Mapped boundary, implemented ownership and remaining work
+
+VibeVoice previously had a separate default-only native context, a developer
+checkout/venv, vendored preset discovery, one model load per utterance, an
+uncancellable direct process wait and raw deletion. Its three-file downloader
+omitted the tokenizer and voices; the upstream processor implicitly resolved a
+remote tokenizer. It had no voice inventory, and catalog selection could imply
+activity/readiness. The benchmark and future runtime builder kept the same old
+bridge alive.
+
+VibeVoice is now one canonical managed Speech definition. Every Listen/Reader/
+Story/readback/API/MCP request uses the existing authenticated owned coordinator,
+per-model worker, actual destination/generation binding and mutation handshake.
+Its logical native admission lane stays separate from other managed speech; the
+old native executor is deleted. Selection, canonical model reporting, configured/
+external storage, install, removal, voice enumeration and execution use that
+single definition. Complete checkpoint, tokenizer and all preset inputs activate
+as one verified model generation; old usable files survive failed activation.
+Individual weight/tokenizer/voice links cannot escape the native model lease.
+Native selection still commits settings only after preparation succeeds.
+
+One source profile pins the immutable Microsoft package, first-level dependency
+versions, tokenizer repository, supported package platforms and 25 exact preset
+Git objects. Native generates the worker's full required-file/control/resource
+contract. The model and tokenizer use immutable HF manifests; voices use their
+published Git object digests. Bearer credentials stay scoped to the HF origin.
+Dependency setup uses the app-managed Python core/provider environment, a verified
+source archive and non-editable package installation. Its receipt checks versions,
+source URL/hash and imports. Voice/adapter-only metadata does not force reinstall.
+The code-generation command now formats generated JSON automatically.
+
+The Vibe worker retains one model/processor and preloads preset tensors across
+chunks. It preserves MPS float32, CUDA bfloat16 with SDPA fallback, CPU SDPA, five
+DDPM steps, default Carter, guidance 1.3 clamped to 0–5, deterministic generation
+and copied prompt state. The owned processor constructs the same components from
+the installed local tokenizer/config. Presets use restricted Torch decoding with
+an explicit known-container conversion. The former unbounded MPS watermark override
+is gone. Audio validation uses the already-read output bytes. Voice listing does
+not load the graph; invalid explicit voices fail before loading. Labels retain
+unique upstream tags; locales are only declared where supported by model evidence.
+Canonical selected voice state is respected without using a stale legacy default.
+
+An idle Vibe worker retires after 30 seconds. Busy work is retained. A failed load
+retires that exact worker while still holding its execution lock. Teardown cannot
+forget a process or acknowledge model retirement before it drains; shutdown tries
+all workers and retains unreaped owners. Labs remains required. Published package
+metadata establishes that the pinned Torch version has no macOS Intel wheel;
+that setup is blocked before download/selection. Declared wheels on Apple silicon,
+Linux x64 and Windows x64 are availability evidence, not platform execution proof.
+
+**This is the model-input/bridge integration slice, not completed Stage 3/4 or
+full VibeVoice acceptance.** Shared Model Hub warm/dependency preparation still
+needs one cancellable resource-admitted session. It is currently outside the
+canonical install cancellation owner, and capture priority over setup/model load
+needs explicit admission. Managed file-generation leases do not yet pin a warm
+graph for an entire prepared job across competing store/root changes. Those
+remaining shared owner contracts, physical budgets and real-provider/installed
+acceptance are the next work; they must not be concealed by this integration.
+
+### Complete changed-scope review
+
+All paths below are repository relative. The table records source and controlled
+behavior; installed Tauri/WebKit, full Vibe checkpoint inference and Windows/Linux
+runtime behavior remain unverified for every applicable row. The slice has 39
+intentional paths: 31 existing changed, five new and three deleted.
+
+| Path                                                                       | Trigger/caller, confirmation and ownership change                                                                                                       | Verification                                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `src-tauri/src/tts/vibevoice.rs` (new)                                     | One resource profile, generated required inputs, canonical model/voice selection, Labs/platform policy, link confinement and composite atomic installer | Five native contract/install-plan/link cases; build/check                      |
+| `src-tauri/src/tts/vibevoice/tests.rs` (new)                               | Canonical owner, exact input plan, source digests, supported configuration and no escaping links                                                        | Rust behavior tests                                                            |
+| `src-tauri/resources/python/vox_jot_speech/vibevoice-resources.json` (new) | Immutable package/hash, tested dependency versions, 25 unique canonical voice IDs/labels and tokenizer sidecars                                         | Publisher metadata, actual preset digests, source/generation checks            |
+| `src-tauri/resources/python/vox_jot_speech/vibevoice.py` (new)             | Owned warm algorithm, local tokenizer, restricted prompt decoding, exact voices, guidance and in-memory audio validation                                | Controlled algorithm/WAV cases; actual preset and tokenizer components         |
+| `speech-runtime/tests/test_vibevoice.py` (new)                             | Warm reuse, exact voices, controls, validation, setup receipt, idle/failed teardown and ownership                                                       | 13 behavioral cases                                                            |
+| `src-tauri/src/tts/catalog.rs`                                             | One managed definition replaces special install enum; lazy canonical metadata derives all required files from the profile                               | Generated contract and all model recipe tests                                  |
+| `src-tauri/src/tts.rs`                                                     | Normal catalog/install/select/voice/execution/storage/delete use managed ownership; full model removal is exhaustive over destination owners            | Rust suites and mocked browser; existing inline deletion confirmation retained |
+| `src-tauri/src/tts/execution.rs`                                           | Vibe keeps its admission lane while using prepared Speech transport; canonical model and voice IDs travel with the snapshot                             | Shared synthesis tests and canonical preview                                   |
+| `src-tauri/src/tts/execution/tests.rs`                                     | Vibe load does not serialize unrelated managed job admission                                                                                            | Concurrent independent lane test                                               |
+| `src-tauri/src/tts/runtime.rs`                                             | One-shot Vibe chunk command/temp-copy implementation removed                                                                                            | No live caller; other synthesis algorithms retained                            |
+| `src-tauri/src/tts/controls.rs`                                            | Managed Vibe guidance uses the same declared profile; duplicate builtin fixture row removed                                                             | Native/Python contract tests and browser slider preview                        |
+| `src-tauri/src/tts/controls/tests.rs`                                      | Iterate the canonical lazily constructed list                                                                                                           | Existing exhaustive descriptor tests                                           |
+| `src-tauri/src/tts/downloads.rs`                                           | Existing selected-file/progress helpers shared by the composite plan                                                                                    | HF source tests, plan test and full native suites                              |
+| `src-tauri/src/tts/install.rs`                                             | Vibe validation includes link-safe complete prepared payload                                                                                            | Cold validation and all install tests                                          |
+| `src-tauri/src/tts/managed.rs`                                             | Generated worker contract carries the one resource profile                                                                                              | Exact semantic native/bundled contract equality                                |
+| `src-tauri/src/tts/managed/access.rs`                                      | Cold discovery applies Vibe's prepared payload validation; warm cached lease path unchanged                                                             | Generation ownership tests and opt-in cached timing                            |
+| `src-tauri/src/tts/managed/tests.rs`                                       | Eight canonical models and complete generated layouts                                                                                                   | Exact contract and partial-layout tests                                        |
+| `src-tauri/src/tts/tests.rs`                                               | Canonical managed list iteration                                                                                                                        | Existing behavior coverage                                                     |
+| `src-tauri/src/sidecar.rs`                                                 | Vibe developer checkout sentinel removed                                                                                                                | No production caller/reference; native checks                                  |
+| `src-tauri/src/storage_paths.rs`                                           | Default-only Vibe root helper/constant removed                                                                                                          | Complete references; former-data preservation tests retained                   |
+| `src-tauri/src/lib.rs`                                                     | Old native Vibe module registration removed                                                                                                             | Native build and bindings checks                                               |
+| `src-tauri/src/vibevoice.rs` (deleted)                                     | Bare root, developer Python/bridge and direct command authority removed                                                                                 | All callers replaced; no remaining production reference                        |
+| `src-tauri/resources/python/vox_jot_speech/engine_worker.py`               | Warm Vibe load, exact voice inventory and synthesis use the shared worker                                                                               | Warm reuse and valid controlled PCM; other algorithms compared                 |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py`                 | App-managed pinned dependency probe/receipt, offline worker, bounded idle and fail-closed drain                                                         | Setup, failure, idle, shutdown, generation and cancellation tests              |
+| `src-tauri/resources/python/vox_jot_speech/app.py`                         | Owned lifecycle retires idle workers off the event loop and always attempts shutdown                                                                    | Authenticated adapter/worker suite                                             |
+| `src-tauri/resources/python/vox_jot_speech/layout.py`                      | Cold Vibe payload checks reject individual and parent links                                                                                             | Complete layout/ownership tests                                                |
+| `src-tauri/resources/python/vox_jot_speech/control_mapping.py`             | Exact Vibe guidance default/override passed to generation                                                                                               | Native-to-Python control suite                                                 |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json`                  | Bundled adapter revision 2026.10.23.3; packaged core remains independent                                                                                | Owned handshake and protocol tests                                             |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json`          | Eight models with complete Vibe assets, profile, voices and controls                                                                                    | Native generation/semantic equality and formatting                             |
+| `src-tauri/src/bin/generate_bindings.rs`                                   | Existing normal generation command formats JSON through the installed repo formatter                                                                    | Idempotent normal command; all-target Clippy/build                             |
+| `test-data/contracts/tts-controls.json`                                    | Vibe derives from managed controls; unrelated rows unchanged                                                                                            | Contract/behavior suites                                                       |
+| `tests/app.spec.ts`                                                        | Honest readiness, keyboard Select, canonical voice and guidance preview; 25-voice fixture                                                               | Four new mocked Chromium scenarios; 14 scoped total                            |
+| `scripts/run-tts-model-eval.py`                                            | Vibe uses the existing managed diagnostic worker; special repo/venv bridge removed; normal app API preserved                                            | CLI help/compile; no benchmark/rank changes                                    |
+| `scripts/build-speech-runtime.py`                                          | Future core packaging omits obsolete bridge/install helpers                                                                                             | Runtime artifact fixture tests; no archive built                               |
+| `speech-runtime/vibevoice_bridge.py` (deleted)                             | Old one-shot Python model loader removed                                                                                                                | Unified worker caller and actual component comparisons                         |
+| `speech-runtime/install_vibevoice_deps.sh` (deleted)                       | Manual editable setup path removed                                                                                                                      | App-managed dependency implementation and source scan                          |
+| `speech-runtime/README.md`                                                 | Normal managed setup, retained algorithms, provenance, limits and platform facts                                                                        | Scope/format review                                                            |
+| `docs/model-download-benchmark-runbook.md`                                 | Composite inputs, normal app benchmark path and outstanding evidence                                                                                    | Scope/format review                                                            |
+| `docs/architecture/staged-rewrite-progress.md`                             | Current summary, scope, evidence, limits and exact next action                                                                                          | Historical run records preserved; current sections separately formatted        |
+
+All seven previous managed model metadata objects and every unrelated TTS control
+row remain semantically identical. Other provider synthesis/conversion function
+bodies are byte-compared. LFM/MLX algorithms, packaged core protocol/index, pinned
+MLX environment, recording/STT, output, OCR, Reader algorithms and ranked results
+are unchanged. The old Vibe context/constructor, process wait, storage/catalog/
+install/removal paths, manual helper and benchmark bridge are deleted together.
+No fallback to a developer venv, raw HF alias or old executor remains.
+
+### Verification, source limits and blockers
+
+- **Native host/source:** 1,243 default Rust tests and 1,227 mock-feature tests
+  pass; default commands ignore 70/58 opt-in tests. The shared managed destination
+  timing case is explicitly run separately. Cargo check, both all-target Clippy
+  variants with warnings denied, Rust formatting and normal binding/contract
+  generation are checked on frozen source hashes. Final records below establish
+  completion for the final revision, rather than earlier intermediate passes.
+- **Frontend/browser:** build/typecheck, lint, 499 frontend tests, notices and 14
+  scoped mocked-native Chromium scenarios pass. Four new Vibe cases cover
+  Installed/Preparing/Ready, selected versus activity, keyboard/focus and canonical
+  preset voice/guidance preview. Source UI component/style files are unchanged.
+  UX review retains status, existing 44px Select targets, focus, navigation,
+  readable tokens and inline destructive confirmation. Installed WebKit is open.
+- **Python source:** 100 managed Speech, 38 MLX, seven control and five receipt
+  tests pass. MLX uses the existing isolated production-pinned dependency copy.
+  No production environment is relabeled from developer-package test results.
+- **Actual components:** all 25 upstream preset Git object digests match and
+  restricted decoding produces the expected typed cached tensor containers.
+  Six real tokenizer/config inputs verify against immutable publisher revisions;
+  the local processor and cached prompt produce expected input tensors/tokens
+  while HTTP is prohibited. The upstream Qwen/Vibe tokenizer subclass warning is
+  retained in the log. These are real component checks using the existing provider
+  environment; they do not load the full checkpoint, prepare a fresh managed
+  environment, establish actual speech synthesis or verify installed behavior.
+  Existing provider-environment package consistency passes, read-only.
+- **Latency/concurrency:** stable warm Vibe requests reuse the model, processor
+  and prompt tensors, with no extra model/tokenizer/voice loading or dependency
+  probe per chunk. Audio validation reuses bytes already read. Source expectation
+  is improved warm inference versus one-shot loading. Controlled tests prove
+  reuse, busy-worker retention and independent job admission. Shared cached
+  destination timings are recorded in the final log. Full recording, inference,
+  paste/overlay, GPU/memory and concurrent real-provider latency remain open.
+- **Security gates:** Bun audit now fails on three new `jsdom → undici`
+  advisories (one high, two moderate): GHSA-xjj6-f33q-929c,
+  GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472. Cargo Audit/Deny still fail on
+  ctutils 0.4.3 RUSTSEC-2026-0385 and updater 2.14.0 → ZIP 4.6.1
+  RUSTSEC-2026-0367/0368/0369. Deny also reports the recorded unmaintained/yanked
+  findings; Audit has eight allowed warnings. These gates are failed. No lockfile,
+  package or maintenance update is smuggled into this source slice. Scoped source/
+  log leak and diff-integrity results are recorded at closure.
+- **Full provider/native/storage:** inputs alone total **2,147,283,671 bytes**;
+  about 2.3 GB was free, with runtime/download-cache space additional. The default
+  managed Vibe model is absent and the expected AI Storage mirror is disconnected
+  (UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`). A full model plus fresh runtime
+  was not attempted on that capacity. No installed rebuild/launch was authorized
+  or run. No real checkpoint synthesis, hardware/platform run, native preset
+  acceptance or full benchmark is claimed. No model/core archive, hosted artifact
+  or external mirror was mutated; temporary component/source inputs were removed
+  after verification. Previous OCR/Moonshine provenance/publication/sync and source
+  snapshot mirror requirements remain open.
+- **Preservation:** all seven maintenance paths, branch/HEAD, index and unowned
+  source bytes/modes are preserved. Source inventory is 1,255 files. Current
+  summary/new entry formatting is checked without rewriting historical runs.
+  Repository-wide formatting retains the seven inherited failures; the new source
+  and generated JSON formats are checked through the normal generator.
+
+### Exact next action
+
+Continue the shared managed preparation/session owner, rather than restart this
+Vibe integration. Start at `commands/models.rs::set_tts_platform_selection_impl`,
+`tts.rs::prepare_sidecar_provider` and `prepare_sidecar_transport`,
+`tts/managed/access.rs::ModelLease`, and `vox_jot_speech/worker_host.py::prepare` /
+`ensure_worker`. Give Model Hub dependency/model preparation a cancellable,
+resource-admitted owner that carries cancellation through setup, warm load,
+queued/running work, capture priority, drain and status. Replace raw setup child
+calls with owned cancellable setup operations. Bind warm graph claims to prepared
+job lifetimes across root/generation changes; do not serialize unrelated resources
+or add per-chunk preparation/health calls. Keep the proven model-file mutation
+and worker retirement authority. Then reconcile remaining canonical manifests/
+readiness/descriptors, compatible security updates, physical budgets and required
+native/artifact/latency acceptance before Reader (5), voice/resources (6) and
+workspace/history/acceptance (7). More storage and the model drive are needed for
+full Vibe acceptance; independent source work remains. Automation stays ACTIVE.
+All seven stages remain incomplete; overall remains about **60–65% of work**,
+not an acceptance percentage. No new commit/push/merge or installed update occurred.
+
+### Final revision closure
+
+Final checks ran against the same 35 frozen code/docs/test paths. Native contract
+regeneration is idempotent; the 1,243 default and 1,227 mock Rust tests, both
+Clippy variants, Cargo check and format pass. Frontend build/typecheck, lint,
+499 tests, notices and 14 scoped mocked Chromium scenarios pass. Python passes
+100 Speech, 38 MLX, seven control and five receipt tests. The final real-component
+rerun verifies the local processor/prompt with HTTP disabled against those same
+source hashes; it is not checkpoint inference or installed-app acceptance.
+
+The explicit cached model-root timing test measures 10,000 samples per mode:
+idle p50/p95 **459/541 ns**, concurrent inventory p50/p95 **417/500 ns**. These
+measure the native cached root lookup only. They do not establish synthesis,
+recording, paste, overlay, GPU/memory or whole-app latency.
+
+The scoped leak scan covers 70 before/current source versions plus 97 stable
+verification records. Three reported matches are retained and individually
+verified: one SHA-256 reproduced from actual source bytes and two public
+publisher revision identifiers matched to the saved upstream metadata. There
+are zero unresolved findings, no new scan exclusion and no new allowlist. The
+existing exact collection-fixture exception is unchanged; inline source allow
+comments are ignored. The empty index, unchanged branch/HEAD, all seven protected
+maintenance files, unowned bytes/modes and patch sections, historical run records
+and complete 1,255-file inventory are checked at closure. No verification worker
+or compiler remains. `git diff --check` passes. Only current ledger fragments
+are formatted; the seven inherited repository-wide formatting failures remain.
+
+Dependency gates still fail as listed above. `pip-audit` is unavailable in the
+CLI, verification environment and existing provider environment; a fresh managed
+Python environment and its transitive vulnerability audit remain unverified.
+No new commit, push, merge, installed rebuild/launch, hosted publication or model
+mirror mutation occurred. This integration is reviewable; the shared preparation
+cancellation/capture and per-job warm graph lease contracts, actual Vibe synthesis,
+platform and required artifact/latency acceptance remain open. Continue the exact
+next action above; overall remains about 60–65%, with all seven stages incomplete.
+
+
+## Run 52: October 24 scheduled continuation — cancellable managed preparation and dependency drain
+
+Heartbeat: `2026-10-24T04:11:25.402Z`. Admission at 04:16 UTC verified all **1,255**
+Run 51 source hashes/modes, branch `codex/quality-rewrite`, HEAD `9bf67c95` and an
+empty index, with no competing implementation/compiler. Live AGENTS, the October
+11 assessment, runbook and existing ledger were read. This run implements the
+next preparation boundary; it does not restart the audit or complete Stage 3/4.
+Evidence: `output/staged-rewrite/2026-10-24-stage3-managed-preparation/`.
+The 08:01 and 13:00 UTC wakeups continued this still-open slice; no second
+implementation owner was admitted. Final frozen-source checks were retained and
+all admission fingerprints were rechecked before closure.
+
+### Behavior mapped, replacement owner and callers
+
+Selection previously released its Installation job after file install; an
+already-installed model had no job during warm-up. MLX preparation used a private
+never-cancelled flag, managed Speech awaited an unaffiliated 600-second request,
+and managed preview did not pass its playback flag into setup. Python venv/pip/
+provider/import helpers used unowned synchronous subprocess calls. Model/provider
+lock waits and warm responses could not observe that request's cancellation.
+
+**Replacement:** the existing canonical Installation reserves the exact provider/
+model pair before catalog work queues, owns validation/install/warm/drain, seals
+cancellation before the single settings commit, then publishes terminal status.
+Dropped waiters signal cancellation and actual workers retain admission. Failed
+or cancelled warm-up cannot mutate selection; accepted commit cannot later be
+reported cancelled. Default settings have no preset: the former success-without-
+selection bug is corrected, and cross-provider voice IDs/labels are cleared.
+
+The native common command is used by the generated IPC wrapper, Model Hub,
+retained Listen provider/model helpers, global language synchronization and the
+authenticated `/v1/models/tts/select` route. Listen refreshes after success;
+language synchronization preserves its existing transaction and error reporting.
+The CLI has STT inventory/transcription/health only, and MCP synthesis/voices;
+neither is a TTS selection caller. Install-only commands and native binary/LFM/
+system preparation retain their existing owners. Managed playback preview passes
+its actual flag; MLX synthesis retains its cancellation-aware prepared context.
+`caller-review.log` and `selection-caller-review.log` record these traces.
+
+The explicit setup path carries the actual flag through managed-core readiness,
+owned session startup, MLX preparation and managed warm-up. A background
+CaptureGuard observes the existing recording/Stop/shutdown epoch, subscribing
+before inspection. Capture never waits for setup drain. A native DrainFence keeps
+model and canonical installation lifetimes until exact ready/drained acknowledgment;
+on uncertain transport or aborted supervision it reaps only the owned session.
+Failed exceptional reap retains claims until restart rather than permitting writes.
+
+The app-bundled adapter revision is **2026.10.24.1**, capability
+`cancellable-preparation-v1`. `/listen/prepare` requires a session-local increasing
+`preparation_revision`; authenticated `/listen/cancel-preparation` acknowledges
+that exact revision only after its actual setup/load owner drains. A cancellation
+watermark fences late requests and cannot cancel newer work. Control signals on
+the event loop and waits asynchronously, so a busy default executor cannot block
+cancellation. Public API/MCP and private Bearer/session authentication are unchanged.
+
+Python Preparation owns all venv/bootstrap/pip/provider/import children, queued
+cold locks and explicit model loads. Its selected interpreter executes module/code
+inside one watchdog, retaining the old process count. POSIX owns a fresh session;
+Windows assigns the watchdog to a non-inherited kill-on-close job before provider
+code starts. Success, error, cancellation, timeout and parent death close that
+tree. Reader/writer threads cannot strand cancellation on a full pipe; thread
+startup failures still reap. A bootstrap marker makes partial venv setup retryable.
+Poisoned/unreaped scopes fence provider retry. Windows behavior remains unexecuted.
+
+A private stderr keepalive survives provider log redirection. Native runtime
+teardown retains both stdout and stderr readers through drain; killing the
+coordinator alone cannot release a detached setup child. One bounded,
+binary-tolerant shared stderr drain loop serves both tail-only callers and owned
+runtime teardown. Cold setup registry/watchers/probes are absent from cached
+warm worker lookup. Existing inference, audio, chunking, tensor and sampling
+algorithms, storage receipts and secure/public boundaries remain intact.
+
+### Complete changed scope
+
+31 owned paths: 27 existing changes and four new files; **no whole-file deletion**
+in this slice. Earlier deletions remain intact. Superseded bodies removed in the
+same slice: unowned setup subprocess helpers, never-cancelled MLX warm-up, ad hoc
+managed warm request, duplicated selection mutation and unbounded UTF-8 stderr
+line reading. No parallel selection/settings/runtime authority was introduced.
+
+| Path | Trigger, behavior and verification |
+| --- | --- |
+| `src-tauri/src/commands/models.rs` | Common selection admission/resolve/commit; fresh and saved preset mutation tests; IPC/HTTP callers traced. |
+| `src-tauri/src/tts/installation.rs` | One install/selection job through warm/drain/commit/status; success, failed/cancelled and abandoned-waiter tests; unrelated jobs proceed. |
+| `src-tauri/src/artifact_download.rs` | Opaque retained preparation lifetime reuses canonical job registration; dropped actual work cannot free admission. |
+| `src-tauri/src/tts/managed/preparation.rs` **new** | CaptureGuard, exact-revision control, model/job DrainFence and session-only fallback; five native concurrency/transport/lifetime tests. |
+| `src-tauri/src/tts/managed.rs` | Registers the one preparation owner with existing managed model access. |
+| `src-tauri/src/tts.rs` | Carries real cancellation through managed-core/session/MLX preparation; removes ad hoc prepare request. |
+| `src-tauri/src/sidecar.rs` | Cancellation-aware owned startup and exact-session stop; existing runtime supervisor remains authoritative. |
+| `src-tauri/src/owned_speech_runtime.rs` | Session preparation revisions; retained stderr supervisor; proper mock-build visibility of convenience helpers; actual detached/binary-output drain test. |
+| `src-tauri/src/utils.rs` | One bounded binary-tolerant stderr drainer with optional retained reader; existing backpressure test and detached-helper assertion. |
+| `src-tauri/src/tts/execution.rs` | Explicit managed playback preview passes its real cancellation flag; ordinary chunks add no warm RPC. |
+| `src-tauri/src/tts/binary/tests.rs` | Duration import stays test-local after removing obsolete production import. |
+| `src-tauri/src/tts/managed/access/tests.rs` | Opt-in owned generation acceptance supplies mandatory preparation revision. |
+| `src-tauri/src/tts/tests.rs` | Opt-in managed-provider acceptance supplies mandatory preparation revision. |
+| `src-tauri/resources/python/vox_jot_speech/preparation.py` **new** | Bounded setup scopes/watermarks, child I/O/drain, cancellable cold gates, poisoned retry fencing and immediate control signal. |
+| `src-tauri/resources/python/vox_jot_speech/setup_child.py` **new** | One selected interpreter owns its process tree/control pipes before executing setup; POSIX exercised, Windows job path unverified. |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py` | Every setup/probe helper uses Preparation; explicit load cancellation/reap, bootstrap retry, warm cache bypass and host shutdown drain. |
+| `src-tauri/resources/python/vox_jot_speech/app.py` | Revision-bearing prepare and authenticated async cancel/drain handlers; executor-starvation regression. |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json` | Bundled adapter revision/capability negotiation; core version/pins unchanged. |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json` | Normal generator reproduces protocol header/capability; model declarations/layouts unchanged. |
+| `speech-runtime/tests/test_preparation.py` **new** | 14 behavior tests: real child/descendant success/failure/probe, temp venv, cancel, parent death, timeout, pipe-thread failure, bootstrap retry, queued lock, stale revisions, retained failed owner, actual HTTP/load drain, busy executor and warm bypass. |
+| `speech-runtime/tests/test_model_generations.py` | Revision-bearing payloads and updated preparation callback; generation/mutation cases retained. |
+| `speech-runtime/tests/test_owned_session.py` | Cancel endpoint included in authentication-negative operation coverage. |
+| `speech-runtime/tests/test_profile_requests.py` | One test revision helper for canonical preparation payloads. |
+| `speech-runtime/tests/test_readiness.py` | Updated preparation callback/retry revisions; tensor-ready truth retained. |
+| `speech-runtime/tests/test_runtime_voice_inventory.py` | Preparation-aware helper expectations; inventory behavior retained. |
+| `speech-runtime/tests/test_vibevoice.py` | Preparation-aware setup expectations; pins, graph/cache/guidance behavior retained. |
+| `src/components/settings/general/listen/sections/EngineLibraryPanel.tsx` | Visible preparing status and existing inline cancel/keep/retry UX; installed model copy explains saved choice and actual drain. |
+| `src/components/settings/general/listen/useListenSpeechState.ts` | Speech is enabled only after native selection succeeds. |
+| `tests/app.spec.ts` | Two controlled native-bridge scenarios prove failure/cancel retains settings, keyboard cancellation, no early retry, exact pair isolation and successful retry; mocked-native browser evidence. |
+| `speech-runtime/README.md` | Documents owned process/control contracts, exact callers, immutable core separation and unverified acceptance. |
+| `docs/architecture/staged-rewrite-progress.md` | Current summary, all paths/contracts/evidence, preserved history, blockers and exact next action. |
+
+Generated bindings and `ttsInstallations.generated.json` reproduced admission
+bytes; their inherited changes are preserved and are not this run's changes.
+All seven maintenance paths, unowned hashes/modes/patch sections, HEAD and empty
+index are checked against admission. Final inventory is **1,259 files**; 30 code/
+doc/test paths were frozen before final checks, with this ledger checked separately.
+
+### Final source and behavioral validation
+
+| Evidence | Final result and practical limit |
+| --- | --- |
+| Source/default Rust | **1,253 passed, 70 ignored**; `cargo check`, all-target Clippy with warnings denied, formatting and normal bindings generation pass. Ignored acceptance is not success. |
+| Source/mock Rust | **1,237 passed, 58 ignored**; all-target mock Clippy with warnings denied passes. It does not prove actual providers. |
+| Frontend | Production build/typecheck, lint, **499 tests** and notices check pass; existing bundle-size advisory remains. |
+| Browser | **16 scoped Chromium scenarios pass**, including two new cancellation/failure/retry flows with a mocked native bridge. No installed WebKit claim. |
+| Python | **114 Speech, 38 MLX, 7 control-contract, 5 receipt tests pass** (164 total). Temporary fresh venv test uses `--without-pip`; no fresh production provider dependencies or model tensors were installed. |
+| Native process/transport | Real macOS temporary setup trees, descendants, adapter death and timeout; actual native detached-helper stderr drain, controlled authenticated TCP revision/cancel acknowledgments and retained claims pass. These are source component tests, not the installed application. |
+| Formatting/diff | Scoped changed frontend/README/protocol/generated JSON and Rust pass; current ledger summary/new entry formatted separately. Whole-repository Prettier still fails on the same seven inherited files. `git diff --check` and final preservation run separately. |
+| Security | Bun audit still fails on three `jsdom → undici` advisories; Cargo audit on four vulnerabilities plus eight warnings; Deny on vulnerabilities, unmaintained packages and yanked clipboard-win. Scoped before/current source plus retained intermediate/final evidence is scanned with Gitleaks; findings and reproduced false positives are recorded separately. `pip-audit` is unavailable. No all-clear security claim. |
+
+The first full mock Clippy pass found two now-unused convenience methods; their
+visibility was corrected for actual non-mock users/tests without warning
+suppression. Pre-fix source hashes/logs and all earlier failed runs remain in the
+evidence, including `pre-mock-cfg-closure/`; final checks restart on frozen source.
+All passed claims above must match `checks-{native,frontend,python}.json`, and
+`checks-dependency.json` retains the three failed advisory gates.
+
+**Latency:** recording, paste, overlay and AudioPolicy source are byte-identical.
+Only explicit cold preparation observes cancellation; successful warm chunks add
+no setup registry/probe/watchdog/RPC. Controlled 10,000-sample cached worker lookup
+p50/p95 changes from admission **417/458 ns** to **291/333 ns** idle, and
+**417/500 ns** to **292/333 ns** with inventory contention. This is an isolated
+handle lookup, not inference, provider readiness or an end-to-end speedup.
+Opt-in native cached-root and capture-under-load component timings pass and are
+saved in `rust-managed-latency.log` and `rust-capture-latency.log`. Their values are
+component observations; they add no waits to product code. Actual microphone,
+stop-to-transcript/paste, overlay, first/warm inference, GPU contention, cold full
+provider setup and installed settings responsiveness remain **unmeasured** here.
+
+**UX/accessibility:** the UX guardrails were used before frontend edits. Existing
+shared controls, contrast tokens, navigation and focus behavior are retained;
+cancellation uses inline confirm/keep, with visible preparing/cancelling/error/
+retry status. New browser cases use keyboard Enter and check the existing cancel
+target is at least 32 px (measured rem-sized control about 38.25 px). No
+`window.confirm`, hidden usable path or new navigation step was added.
+
+### Native/provider/platform/artifact blockers and exact next action
+
+No installed rebuild/launch, fresh provider setup, full checkpoint synthesis,
+commit/stage/push/merge, hosted publication, mirror copy or distribution occurred.
+The reviewed Oct18 checkpoint remains `cd0247ad` plus receipt `9bf67c95`;
+subsequent rewrite work remains local and uncommitted. The bundled adapter changes
+do not change immutable core/index bytes, provider pins, model/preset/tokenizer
+inputs or benchmark rows, so no matching core/model artifact publication is
+applicable. Earlier OCR/Moonshine provenance/publication/mirror obligations remain.
+
+The default Vibe checkpoint is absent, and its **2,147,283,671 bytes** of complete
+inputs plus a fresh Torch environment/cache exceed current free space. The
+external mirror `/Volumes/AI Storage/Apps/Models/VoxJot` remains disconnected
+(expected APFS UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`). See live blocker/free-
+space evidence. Windows job supervision, Linux process teardown, installed
+Tauri/WebKit, actual catalog → voices → saved preset → decodable full-provider
+preview, hardware concurrency and end-to-end latency remain unverified. Required
+skips are open acceptance, not successes. No notarized rebuild is authorized.
+
+**Exact next source slice:** extend `PreparedSynthesis`/managed worker ownership
+into a per-job warm graph/model claim held across every chunk and store/generation
+change; cover dropped/queued/active requests and actual cancel/drain/retire races.
+Use negotiated execution-device/resource admission and physical budgets, retaining
+unrelated engine progress and nonblocking capture. Complete direct synthesis/
+inventory setup cancellation and atomic/fresh provider environment validation;
+then consolidate remaining canonical manifests/readiness and Reader repository,
+voice resources, typed actions/history and required native acceptance. Do not
+reimplement this completed explicit-preparation owner or restart the assessment.
+
+All seven stages remain incomplete. **60–65% overall** remains an approximate
+work estimate, not native/acceptance completion. Independent implementation
+remains available, so the five-hour automation stays ACTIVE.
+
+
+### Final revision closure
+
+Final frozen checks pass on all 30 code/doc/test hashes: 1,253 default Rust tests
+(70 ignored), 1,237 mock Rust tests (58 ignored), both strict all-target Clippy
+configurations, build/check/lint/format/generation, 499 frontend tests, 164 Python
+tests and 16 scoped mocked-native browser scenarios. The additional actual native
+binary-output/detached-helper test passes; its **168.975 ms** observation includes
+the fixture's deliberate 150 ms drain, and is not an application latency number.
+
+Gitleaks scans **58 before/current source versions plus 102 stable verification
+records** (about 5.2 MB), with **zero reported or unresolved findings**. The only
+allowlist remains the exact pre-existing collection fixture; the ignore file is
+empty and inline allow comments are ignored. Failed intermediate runs and the
+pre-mock-Clippy revision are included. Final re-scan verifies every scanned hash.
+Advisory gates still fail, and Python transitive vulnerability auditing is not
+available. Repository Prettier still flags the same seven inherited files;
+current summary/new ledger entry and scoped source formatting pass separately.
+
+At the latest blocker check, free capacity is **1,633,366,016 bytes**, the default
+managed Vibe folder is absent and the external mirror is disconnected. No model,
+provider environment, hosted artifact or installed-app state changed. Final
+preservation checks cover all **1,259** files/modes, all seven protected paths,
+unowned patch sections, historical run records, the unchanged HEAD/branch and
+empty index. The 31 owned paths and exact admission/current diff are retained in
+`scope-current.json` / `slice-final.patch`; verification processes are reaped.
+
+The source slice is coherent and reviewable. Required native/provider/platform/
+artifact/latency acceptance and the next implementation action above remain open;
+this is not a completed stage or goal. Overall remains about 60–65%; the five-hour
+automation stays ACTIVE, and no additional commit or release action was taken.
+
+## Run 53: October 24 continuation — prepared managed jobs and exact graph drain
+
+Direct user instruction: **Continue**. Admission at 14:27 UTC verified all
+**1,259** Run 52 source fingerprints/modes, branch `codex/quality-rewrite`, HEAD
+`9bf67c95`, empty index and no competing implementation/compiler. Live AGENTS,
+the October 11 assessment and current ledger/runbook were read. This coherent
+slice continues Stage 3/4; it does not complete them or repeat the audit.
+Evidence: `output/staged-rewrite/2026-10-24-stage3-prepared-graphs/`.
+
+### Before, replacement owner and contracts
+
+PreparedSynthesis already held native model files across chunks/playback, but
+Python owned only each request's worker lock. Idle VibeVoice could expire between
+chunks; a prepared job did not block replacement/mutation. Cancelling native HTTP
+could release native execution/use/file guards before actual Python work drained.
+Voice Changer conversion used the same private service and is reconciled too.
+
+**One prepared Job** now carries a session-local increasing revision on the
+existing speech/conversion requests. Native SpeechJobs hands its execution lease
+and model-use guard to that Job's shared DrainFence. Python admits before a
+bounded executor hop, keeps the actual concurrent Future separately from an
+abandoned HTTP waiter, and pins the exact worker/binding across chunks and gaps.
+Queued claims exist before a worker starts. Idle expiry, model retirement and
+rebind reject those claims; failed/closed jobs cannot reopen or adopt a restart.
+Closed revision intervals and live jobs are bounded; WAV results are released
+between requests. Cancellation signals the existing Preparation and actual work
+must finish or exact process trees must drain before acknowledgment.
+
+Adapter **2026.10.24.2**, capability **prepared-jobs-v1**, requires `job_revision`.
+Last synthesis sets `job_final`; conversion is always final. Actual successful
+completion returns `x-vox-jot-job-drained` in the existing response. Native validates
+its exact revision after reading all bytes and releases at ordinary scope exit:
+**no extra success RPC/wait**. Failed/abandoned jobs alone use authenticated
+`/listen/close-job` in background. Missing/invalid/uncertain acknowledgments reap
+only the owned session while all retained claims remain reserved. Preparation
+and synthesis share the moved DrainFence; no duplicate authority remains.
+
+All plan callers (files, Reader/prefetch, Listen/Story/playback/preview), direct
+conversion, private Python requests and opt-in native acceptance callers consume
+the changed contract. Configured external speech retains its public payload.
+Public Local API/MCP authentication, settings transactions, audio/chunk/cache/
+export and tensor/sampling algorithms remain intact. Conversion's broader capture
+admission and physical device budgets remain separately open.
+
+One process-tree owner now serves setup and warm engines. Worker streaming stdin/
+stdout stays direct; no queue/forwarder/frame bound remains. Native teardown
+retains stderr observations/keepalives and waits for announced detached Unix group
+absence after coordinator death. Saved PIDs are probed only, never used to kill.
+The cleanup owner signals an unreaped exact group, then reaps leader, observer
+and pipes before retirement. Cached exit observation replaces production poll
+calls without per-chunk filesystem/health checks. Constructor failure reaps the
+cold child before returning its preparation. Windows job/pipe and Linux observer
+paths have source coverage only and still require platform execution.
+
+### Complete changed scope and deletion review
+
+**28 owned paths: 21 existing changes, seven new files, no whole-file deletion**.
+All inherited removals remain intact. Deleted superseded bodies: duplicate
+preparation fence, setup-only platform tree body, manual cold-worker cleanup,
+production per-request reaping polls and untracked direct synthesis executor
+dispatch. Intermediate stdin forwarding and success cleanup RPC designs were
+removed before closure. There is one live implementation for each replaced owner.
+
+| Path | Trigger, behavior and verification |
+| --- | --- |
+| `src-tauri/src/tts/managed/jobs.rs` | New exact-revision prepared Job and opaque final-response drain proof. Background authenticated close only for failed/abandoned jobs; invalid/lost ack reaps the exact session. Controlled TCP/retained model-use-slot tests and zero-success-RPC assertion. |
+| `src-tauri/src/tts/managed/drain.rs` | Moved shared DrainFence from preparation, extended to retain execution/model-use guards through actual reap, panic or abandoned cleanup. One authority for setup and synthesis; no copied fence. |
+| `src-tauri/src/tts/managed/preparation.rs` | Uses the moved shared fence with its existing installation lifetime. Explicit revision/capture cancellation tests retained. |
+| `src-tauri/src/tts/managed.rs` | Registers shared drain and prepared jobs beside canonical model access. |
+| `src-tauri/src/tts/execution.rs` | SpeechJobs retains one shareable execution lease through actual drain; PreparedSynthesis carries model-use and the managed Job across chunks/playback. Last chunk marks final; files, Reader/prefetch, Listen/Story and preview callers use the same plan. |
+| `src-tauri/src/tts/execution/tests.rs` | All callbacks/plan fixtures consume the lease contract. New test proves background retention blocks the same lane while an unrelated engine proceeds; prior error/panic/queue/capture tests remain. |
+| `src-tauri/src/tts.rs` | Single managed Job factory owns exact-session fallback; managed transport receives retained use/execution claims. Configured external transport remains under its existing endpoint policy. |
+| `src-tauri/src/tts/sidecar.rs` | Managed payload piggybacks job_revision/job_final. Exact final drain proof is confirmed after complete audio read; configured public payload unchanged. No success control RPC or extra await. |
+| `src-tauri/src/commands/tts.rs` | Voice Changer conversion uses the same Job, revision and final response proof with its existing model lease. Native command/public API authentication unchanged; broader conversion capture admission is not claimed complete. |
+| `src-tauri/src/tts/tests.rs` | Layout fixture and opt-in real-provider caller use the required Job/final contract. Real-model opt-in remains ignored, not acceptance. |
+| `src-tauri/src/owned_speech_runtime.rs` | Session monotonic job revisions and private owned-tree observations. Native teardown waits for announced detached Unix group absence after pipe/parent drain; stored PIDs are never used to kill. Actual coordinator/engine/helper test forces buffered input before watcher registration. |
+| `src-tauri/src/utils.rs` | Shared bounded binary-tolerant stderr drainer gains an optional observer; tail-only and owned-runtime callers retain one drain algorithm. |
+| `src-tauri/resources/python/vox_jot_speech/jobs.py` | New bounded job owner admits before executor submission, retains actual concurrent Future, pins exact worker/binding across gaps, rejects reopen/rebind, compacts retired intervals and preserves poisoned/uncertain claims. Final completion supplies response proof. |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py` | Mutation, binding replacement and idle expiry consult prepared claims. Cached non-reaping liveness replaces production poll calls; one cleanup owner handles exact group/reap/observer/pipes. Cold constructor failure keeps/reaps the child before releasing preparation. |
+| `src-tauri/resources/python/vox_jot_speech/preparation.py` | Shared child-retention/drain helpers and poison checks cover cold worker ownership transfer; setup cleanup reports drained only after group absence. Existing setup algorithms remain. |
+| `src-tauri/resources/python/vox_jot_speech/process_tree.py` | Moved common POSIX session/Windows kill-on-close job ownership and private started/drained events. Setup and workers share this owner; Windows remains unexecuted. |
+| `src-tauri/resources/python/vox_jot_speech/process_liveness.py` | New cached background non-reaping exit observer: Darwin process kqueue, Linux procfs, retained Windows handle. No per-chunk waitpid or filesystem lookup; real Darwin natural-exit/constructor-failure tests. |
+| `src-tauri/resources/python/vox_jot_speech/worker_tree.py` | New parent-closure supervisor leaves engine stdin/stdout direct. Darwin uses EOF-only kqueue with LOWAT suppressing ordinary data wakeups, fixing buffered-pipe poll failure. Linux poll/Windows pipe observation require platform acceptance. No queue, forwarding or new frame limit. |
+| `src-tauri/resources/python/vox_jot_speech/setup_child.py` | Uses the moved shared process-tree owner; duplicate Windows job/POSIX ownership body removed. Existing selected interpreter, bounded control and private keepalive remain. |
+| `src-tauri/resources/python/vox_jot_speech/app.py` | Managed speech/conversion require job revision; final speech/conversion replies carry proof after actual completion. Authenticated close-job signals on event loop and asynchronously observes drain independently of setup executor starvation. |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json` | Bundled adapter 2026.10.24.2 adds prepared-jobs-v1. Private negotiation changes as one slice; immutable core version/pins unchanged. |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json` | Normal generator updates only protocol header/capability. Models, layouts, controls, core and resource profiles are admission-identical. |
+| `speech-runtime/tests/test_jobs.py` | New 14 behavior tests: real process/descendant drain, decodable fixture audio, two chunks/playback gap, queued/running abandonment, stale/reopened/rebound revisions, limits/poison, failed drain, natural exit, cold observer failure and buffered non-consuming EOF regression. Fixtures are not tensor inference. |
+| `speech-runtime/tests/test_owned_session.py` | All negative credential/session operations include close-job; private endpoint cannot bypass authentication. |
+| `speech-runtime/tests/test_profile_requests.py` | Speech/conversion profile error cases use mandatory job revisions; UUID/path safeguards remain. |
+| `speech-runtime/tests/test_readiness.py` | Bad provider/model pair test uses mandatory revision and still fails before discovery; warm readiness/cache tests remain. |
+| `speech-runtime/README.md` | Documents prepared job/final proof, actual callers, shared tree/liveness owners, immutable core separation and unfinished acceptance. |
+| `docs/architecture/staged-rewrite-progress.md` | Current summary, scope/contracts/deletions/evidence/blockers/next action. Historical runs preserved verbatim; all seven stages remain incomplete. |
+
+Every row is source/component verification. None proves installed Tauri/WebKit,
+microphone, full provider tensors or Windows/Linux behavior. Generation outputs
+`src/bindings.ts`, `src/lib/ttsInstallations.generated.json` and
+`test-data/contracts/tts-controls.json` reproduced admission bytes; inherited
+changes remain untouched. All seven maintenance files, unowned hashes/modes/patch
+sections, branch/HEAD and empty index are checked against admission. Final source
+inventory: **1,266 files**. The **27** code/doc/test paths were frozen before final
+checks; this ledger is separately formatted/scanned and checked on closure.
+
+### Final validation and corrected failures
+
+| Evidence | Final result and practical limit |
+| --- | --- |
+| Source/default Rust | **1,257 passed, 70 ignored**. Normal bindings generation, cargo check, all-target Clippy with warnings denied and Rust formatting pass. Ignored acceptance is incomplete. |
+| Source/mock Rust | **1,241 passed, 58 ignored**; all-target mock Clippy with warnings denied passes. Controlled adapters are not actual model providers. |
+| Frontend | Production build/typecheck, lint, **499 tests** and notices check pass. No frontend flow/UI code changed; existing bundle-size advisory remains. |
+| Browser | **16 scoped Chromium scenarios pass** using mocked native bridges; no installed WebKit claim. |
+| Python | **128 Speech, 38 MLX, 7 control-contract, 5 receipt tests pass**: **178 total**. Includes 14 new prepared-job/EOF behaviors. No full checkpoint/provider environment installed. |
+| Native process/transport | Actual macOS coordinator/engine/helper and setup trees, non-reaping exit, constructor failure and exact group drain pass. Controlled authenticated TCP tests retain model/use/execution claims on lost/invalid ack and verify zero success cleanup requests. Decodable sine-WAV fixture is explicitly not tensor inference. |
+| Formatting/integrity | Scoped README/protocol/generated JSON, Rust and new ledger fragments pass. Whole-repo Prettier still fails on the same seven inherited files; no suppression or unrelated formatting. Final preservation and diff checks remain separate evidence. |
+| Security | Bun audit fails on the three existing jsdom/undici advisories. Cargo audit fails on four vulnerabilities plus eight warnings; Deny includes vulnerabilities, unmaintained/yanked packages. Before/current source and retained intermediate/final logs are scanned with Gitleaks; scan/triage results are recorded separately. pip-audit remains unavailable. No security all-clear. |
+
+The first full Rust pass exposed non-atomic test PID publication; the fixture now
+publishes by rename. The next pass exposed a real Darwin `poll` edge case: a pipe
+readable at registration could lose HUP after another reader consumed the data.
+Independent temporary-process and pipe probes reproduced it. The production
+watcher now uses kqueue EOF with LOWAT suppressing ordinary payload wakeups;
+LOWAT is a notification threshold, not a new request size limit. A deterministic
+buffered-input native test and direct non-consuming EOF regression cover the fix.
+Pre-fix source/checks remain in `pre-atomic-marker/` and `pre-pipe-watch-fix/`;
+all initial failed Python/Rust logs are retained. Full final groups restart on
+the corrected frozen source. No warning suppression or ignored required test
+was added to hide a failure.
+
+### Latency and UX evidence
+
+No UI/flow/color/keyboard/focus/destructive-confirmation changes; frontend UX
+guardrails are not newly applicable. Expected warm inference latency is unchanged
+or improved: same executor hop and direct engine pipe, no new network/disk/model
+probe/load/database phase, success cleanup RPC or awaited wait. New monitoring is
+created at cold worker start; failed/abandoned cleanup stays in background.
+Logical execution slots remain independent; these are not physical memory budgets.
+
+`warm-lookup-latency.json` compares admission/current cached worker lookup using
+an actual sleeping process, 10,000 samples each: idle p50/p95 **541/583 ns →
+292/334 ns**; inventory contention **708/5,166 ns → 333/375 ns**. Those are measured
+coordinator lookups, excluding HTTP, model/device inference and the application.
+Native component measurements: cached-root p50/p95 **458/541 ns** idle and
+**417/500 ns** with inventory contention; capture quiet **833/1,125 ns**, interrupt
+**834/1,125 ns**, competing playback **3,458/6,750 ns**, unrelated inference
+**42/84 ns**. Empty speech scheduler roundtrip (1,000 samples) p50/p95
+**14,000/17,042 ns**. Actual buffered-input coordinator/engine/helper teardown
+measured **1.320 ms** in the final explicit native test. These measurements exclude
+model/device/IPC or installed application as applicable; exact scopes/raw results
+are in their respective logs and `checks-native-component.json`.
+Source expectations and component measurements do not establish
+whole-app recording/stop-to-transcript/paste/overlay or provider latency.
+
+### Blockers, remaining scope and exact next action
+
+Runtime artifact changes are confined to the app-bundled adapter/control source.
+Immutable Python core, pins,
+hosted model/runtime files, resource layouts and benchmark rows are unchanged;
+there is no new core artifact to publish/mirror for this slice. Prior OCR/Moonshine
+provenance/publication and mirror requirements remain open. The external APFS
+AI Storage mirror (UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`) is disconnected.
+At recheck **1,682,350,080 bytes** were free; the complete VibeVoice inputs alone
+need **2,147,283,671 bytes**, before fresh Torch/cache space, and its default store
+is absent. Full provider setup/tensors were not run. Native installed acceptance
+requires separate explicit prescribed notarized build authorization after
+independent source work is exhausted; no rebuild/launch is performed now.
+
+**Next coherent source action:** map negotiated physical execution device/memory/
+concurrency admission against actual model graphs, then implement resource-specific
+budgets without serializing unrelated engines; extend warm graph/job ownership
+to remaining runtime families. Finish inventory setup cancellation and atomic
+fresh provider environment activation/retry, then cross-domain canonical manifest/
+capability/readiness, Reader repository/audio, voice resources and durable actions/
+history/native acceptance. Required installed, real-provider, platform, artifact
+and full hot-path latency evidence remain separate outstanding work.
+
+**Overall estimate remains roughly 60–65% of required work, all seven stages
+incomplete.** This is a work estimate, not measured acceptance coverage. The
+October 18 checkpoint remains fulfilled; no new stage/commit/push/merge/installed
+update/launch/distribution. Independent source work remains and the five-hour
+automation stays ACTIVE.
+
+### Final revision closure
+
+Final frozen source groups pass: 10 native checks, five frontend/browser checks,
+four Python suites and one additional native scheduler timing check. Required
+ignored acceptance stays incomplete. Native timing records and source hypotheses
+are reported separately from full provider/application latency.
+
+Gitleaks scans **49 source before/current versions plus 80 stable verification
+records**, including all intermediate failures, corrected native source snapshots,
+Darwin pipe diagnostics, final tests and scope/boundary/blocker records: **zero
+reported or unresolved leaks**, no new exclusions or allowlists. The exact existing
+collection fixture allowlist remains; inline source allow comments are ignored.
+The scan is repeated after this ledger closure so its final bytes are included.
+Dependency advisory gates and the seven inherited whole-repository formatting
+failures remain explicitly failed; scoped changed sources and ledger fragments
+pass formatting. `pip-audit` remains unavailable.
+
+`final-preservation.json` and `runtime-cleanup-final.json` close the 1,266-file
+inventory against admission, including all 28 owned paths, seven maintenance
+files, unowned modes/patches, unchanged branch/HEAD, empty index and historical
+run records. No owned verification worker/server/compiler remains at closure.
+No new commit/stage/push/merge, installed build/launch, model installation,
+artifact/mirror mutation, benchmark-rank update or distribution occurred.
+
+## Run 54: October 24, 18:04 UTC heartbeat — owned voice inventory and cancellation
+
+Heartbeat `2026-10-24T18:04:06.427Z`; admission at 18:04 UTC verified all **1,266**
+Run 53 hashes/modes, `codex/quality-rewrite` at `9bf67c95`, empty index and no
+competing editor/compiler. Live AGENTS, October 11 assessment, current conversation
+and ledger were read. This continues Stage 3/4 and the runtime part of M6; no stage
+is complete. Evidence: `output/staged-rewrite/2026-10-24-stage3-resource-admission/`.
+
+### Resource mapping and coherent boundary chosen
+
+Logical SpeechJobs limits do not represent physical memory. Managed device choice
+occurs inside provider interpreters; XTTS executes on CPU when CUDA is unavailable
+even when the common detector says MPS, while Supertonic explicitly uses CPU ONNX.
+A single coordinator device field cannot represent those workers. No resource
+costs, device claims, memory rankings or new inference negotiation RPC/wait are
+invented. Accurate per-worker descriptors and physical budgets remain required.
+
+The next complete resource gap was voice inventory. Its unowned default-executor
+call could install packages/start workers; OpenVoice listing loads six Melo
+language graphs. Native blocking GET timed out after ten seconds and released its
+file lease while Python could still be reading/loading. Routing could also inspect
+LFM files. Inventory lacked the synthesis Job's actual-Future ownership, child
+cancellation, worker/generation claim and exact drain acknowledgment.
+
+**Replacement:** one native async inventory captures settings and owns cancellation
+before queuing routing/file validation. Managed work subscribes to existing
+recording/Stop/shutdown priority first. One control worker handles routing, static
+inventories and managed model-file admission; it does not put LFM file reads on
+the command executor or create another worker phase for each static provider.
+The managed lease spans core/session setup and transfers into the same prepared
+Job/DrainFence used by synthesis. Abandoning the native caller signals cancellation;
+uninterruptible control workers retain their own lifetime until they return.
+
+Python inventory now uses Jobs.execute and its existing bounded executor, actual
+concurrent Future, pinned binding/worker and cancellable Preparation. The host's
+direct worker-send path is deleted. The existing GET requires `job_revision`;
+successful JSON piggybacks `x-vox-jot-job-drained` after actual work drains. Native
+requires its exact proof, returns provider errors honestly and adds no success
+cleanup request. Error/missing proof/recording/abandonment uses the existing
+background close-job path with file claims retained through actual ack or exact
+session reap. Listing cannot first publish tensor Ready; prior Ready remains valid
+only for the matching already-ready worker. Existing inference/model algorithms,
+raw audio, settings transactions and authenticated public trust boundaries remain.
+
+### Every caller, changed contract and removed path
+
+The unchanged IPC commands serve Listen/refresh, settings language actions,
+Feature Health Check and the selection wrapper used by useVoiceInventory and
+Voice Architect/Model Hub pickers. Reader/Story consumers of the shared hook reach
+the same wrapper. Public **GET /v1/voices** and **vox_jot.list_voices** both await
+the native owner; auth/origin checks precede dispatch. The private owned adapter
+and opt-in native provider test supply the revision/proof. Direct Python test
+ports explicitly supply Job. `caller-review.log` records all repository references.
+UI resource deduplication/invalidation, stale selection cancellation and failed
+cache retry remain Stage 6 work; this is not a claim that UI generations abort
+every native command. Actual framework disconnect behavior remains native acceptance.
+
+Private adapter **2026.10.24.3 / owned-inventory-v1** is negotiated with the existing
+owned-session handshake. Public command/HTTP/MCP shapes are unchanged. Normal
+generation reproduces `src/bindings.ts`, `src/lib/ttsInstallations.generated.json`
+and `test-data/contracts/tts-controls.json`; inherited changes remain untouched.
+Only protocol metadata changes in models.generated.json; model/control/layout/core
+and resource-profile definitions match admission.
+
+**17 existing paths changed; zero new/deleted files.** Removed obsolete authorities:
+Session.voices blocking GET, detached native inventory wrappers, duplicated
+default/selection routing and runtime_managed_voices, direct host worker send and
+unused public ModelBinding re-export. Generic blocking GET remains test-only for
+transport conformance; no production caller remains. No parallel job/cancel
+registry, migration, source-patching workaround or manual setup path was added.
+
+| Path | Trigger, behavior and verification |
+| --- | --- |
+| `src-tauri/src/tts.rs` | One async voice inventory owns the settings snapshot/cancellation before routing. Routing, LFM file validation, static inventories and managed file-lease acquisition share one background control worker. Managed core/session/setup and HTTP use that flag and existing model/job fence. Removed duplicated default/selection dispatch, runtime_managed_voices and the unused ModelBinding re-export. |
+| `src-tauri/src/tts/managed/jobs.rs` | Existing prepared Job now performs inventory GET with canonical binding/revision, requires exact final proof, preserves provider error details and checks cancellation while awaiting JSON. Two new native tests cover success/no extra RPC, missing/wrong proof, failed provider, recording and abandoned waiter with file claims retained through close acknowledgment. |
+| `src-tauri/src/owned_speech_runtime.rs` | Removed the old blocking ten-second Session.voices implementation. Closed-session test now exercises the common async Voices request used by Job; no replacement blocking authority remains. |
+| `src-tauri/src/commands/tts.rs` | get_available_tts_voices, get_tts_voices_for_selection and refresh_tts_voices await the common owner directly. Removed detached outer background/duplicate core setup; refresh retains cache invalidation. Wire command names/arguments/results are unchanged. |
+| `src-tauri/src/http_api/mod.rs` | Authenticated public /v1/voices awaits the common cancellable owner, preserving token/privacy boundary and VoiceInfo/ErrorResponse. Removed the detached blocking caller. |
+| `src-tauri/src/mcp.rs` | vox_jot.list_voices awaits the common owner and retains existing origin/authenticated routing and text result. Removed detached blocking caller. |
+| `src-tauri/src/http_transport.rs` | Generic blocking GET is now test-only after its sole production caller was removed. Existing redirect/proxy/confinement conformance tests retain that helper; production POST/async transport is unchanged. |
+| `src-tauri/src/tts/tests.rs` | Opt-in real managed-provider caller uses a separate owned inventory Job and final proof before synthesis. Required real-model test remains ignored, not acceptance. |
+| `src-tauri/resources/python/vox_jot_speech/app.py` | Existing authenticated GET /listen/voices requires job_revision and uses Jobs.execute with exact binding; final JSON reply carries proof only after work drains. Cancellation returns 409; other failures remain honest errors. |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py` | list_voices requires the existing Job and delegates to _execute_model with its cancellation Preparation and pinned worker. Removed direct ensure_worker/lock/send path. Listing does not first establish tensor readiness. |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json` | App-bundled adapter 2026.10.24.3 adds owned-inventory-v1. Immutable Python core/protocol/pins remain unchanged. |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json` | Normal generator changes only adapter protocol header/capability. Canonical models/layouts/control/resource declarations are admission-identical. |
+| `speech-runtime/tests/test_jobs.py` | Five new behaviors: authenticated inventory proof/retry/no unowned executor; abandoned active worker/helper drain; late cancelled GET/missing revision; queued cancellation preserves other claim/worker; actual cold dependency child/helper cancellation before ack. Controlled decodable synthesis and all prior job tests remain. |
+| `speech-runtime/tests/test_model_generations.py` | Direct stale-generation/retirement test ports supply a Job to the changed host contract; no production bypass caller remains. |
+| `speech-runtime/tests/test_readiness.py` | Direct inventory test port supplies a Job and still proves installed stays installed after listing. Existing warm/crash/retry cases remain. |
+| `speech-runtime/README.md` | Documents the shared inventory/synthesis owner, exact request/proof, caller cancellation, core separation and outstanding Stage 6/acceptance scope. |
+| `docs/architecture/staged-rewrite-progress.md` | Current summary/stage state, all changed paths/contracts/callers/tests, removed authorities, evidence categories, blockers and next action. Prior run history stays verbatim. |
+
+Every row has source/component evidence. None establishes installed Tauri/WebKit,
+microphone, real model inference or Windows/Linux acceptance. All seven protected
+maintenance files and unowned source hashes/modes/patches, HEAD/branch and empty
+index are checked against admission. Inventory stays **1,266 files**. **16** code/
+doc/test paths are frozen for final checks; this ledger is separately formatted,
+scanned and checked without rewriting historical runs.
+
+### Final validation, corrections and practical limits
+
+| Evidence | Final result and limit |
+| --- | --- |
+| Source/default Rust | **1,259 passed, 70 ignored**. Normal bindings generation, cargo check, all-target Clippy with warnings denied and formatting pass. |
+| Source/mock Rust | **1,243 passed, 58 ignored**, all-target mock Clippy with warnings denied passes. Required ignored acceptance is incomplete. |
+| Frontend/browser | Build/typecheck, lint, notices and **499 unit tests** pass; **16 scoped Chromium scenarios** pass with native mocks. No frontend/UI code or generated wire contract changed. Existing build-size advisory remains. |
+| Python | **133 Speech, 38 MLX, 7 control-contract and 5 receipt tests pass** (**183 total**), including five new inventory cases with real temporary process/child/helper trees and controlled voices/audio. No full provider dependencies or tensors were installed. |
+| Native components | Controlled authenticated TCP proves exact query/binding/proof, no extra success RPC, provider errors, missing/wrong proof, recording and abandoned caller while model mutation remains excluded until close ack. Capture publication is supplied by the existing observer in the app and explicitly by the isolated policy fixture. Actual macOS worker/helper/group drain regressions remain green. These are not installed-app or tensor tests. |
+| Formatting/integrity | Scoped README/protocol/generated JSON, Rust and new ledger fragments pass; whole-repo Prettier still fails on the same seven inherited paths. Diff checks and source-preservation closure are separate records. |
+| Security | Bun audit still fails on three undici advisories; Cargo audit on four vulnerabilities plus eight warnings; Deny includes vulnerabilities, unmaintained and yanked packages. Gitleaks scans before/current scope and retained verification evidence with exact manifest hashes. pip-audit remains unavailable; no security all-clear. |
+
+The initial Python/native checks correctly rejected stale generated protocol data;
+normal generation synchronized it. The first new capture test omitted the app's
+off-capture publication observer; its isolated fixture now explicitly publishes
+the existing cancellation event, without adding work to recording. All failed
+logs are retained. Full-scope review then found LFM routing can inspect model files;
+routing and static enumeration were kept together on the original background
+control phase. Pre-correction frozen source/checks are retained in
+`pre-resolution-background/`; every final group restarts on the corrected freeze.
+No failure was suppressed and no required acceptance test was newly ignored.
+
+### Latency, artifacts, blockers and exact next action
+
+Expected recording, inference, post-processing, paste and overlay latency is
+unchanged: no new hot-path disk/network/model load, lock, wait, queue or RPC.
+Inventory remains control work. The existing preparation capture observer runs
+off capture; only inventory waiting polls cancellation, with no inference watcher.
+Static inventories and routing use one background phase. Successful managed
+inventory returns its proof in the existing JSON response, without another request.
+Capture, cached-root, empty speech-scheduler, native inventory drain and process
+tree component measurements are recorded in their own final logs; actual values
+are appended below. They are not full application/provider/physical memory or
+concurrent-device acceptance. No UI contrast/focus/navigation/destructive-flow
+change was made; frontend UX guardrails are not newly applicable to this slice.
+
+Only bundled adapter/control and native source changed. Immutable core, dependency
+pins, hosted runtime/model artifacts, resource layouts and benchmark rows remain
+unchanged, so no new hosted core/model artifact needs synchronization in this
+slice. Prior OCR/Moonshine provenance/publication and model mirror obligations stay
+open. The expected APFS AI Storage UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` is
+absent from the APFS inventory and the mirror path is absent. At recheck **1,517,998,080
+bytes** were free; VibeVoice inputs alone require **2,147,283,671 bytes**, before
+fresh Torch/cache space. The default VibeVoice store is absent. These checks do
+not rule out every alternative model root. No full provider setup/tensors or
+installed-app rebuild/launch was attempted. Required installed acceptance awaits
+separate explicit prescribed notarized-build authorization after independent
+source work is exhausted; no approval is needed for the next independent slice.
+
+**Exact next source action:** put accurate per-worker CPU/CUDA/MPS/resource
+descriptors at the existing cold preparation boundary, cache/share them without
+per-chunk RPC/disk work, then implement physical memory/concurrency and remaining
+runtime graph leases without serializing unrelated resources. Finish atomic fresh
+provider environment activation/retry, cross-domain manifest/capability/readiness,
+Reader repository/audio, canonical voice/UI resources, durable actions/history
+and required native/provider/platform/artifact/whole-path latency acceptance.
+
+**Overall estimate remains 60–65% of required work; all seven stages incomplete.**
+This is a work estimate, not measured acceptance. The authorized October 18
+checkpoint stays fulfilled. No new staging/commit/push/merge, app rebuild/launch,
+model installation, artifact/mirror mutation, ranking or distribution. Independent
+source work remains and the five-hour automation stays ACTIVE.
+
+### Final revision closure
+
+Frozen-source groups pass: **12 native checks**, five frontend/browser checks and
+four Python suites. Required ignored native/provider acceptance remains incomplete.
+Final native component timings (p50/p95): cached-root **500/542 ns** idle and
+**458/500 ns** with inventory contention; capture quiet **833/1,125 ns**, interrupt
+**875/1,166 ns**, competing playback **3,750/6,750 ns**, unrelated inference
+**42/84 ns**. Empty speech scheduler roundtrip is **15,000/18,167 ns** across 1,000
+samples. Controlled inventory interruption-to-close-ack is **50.682 ms** for the
+isolated capture publication fixture and **0.560 ms** after caller abort. Actual
+temporary coordinator/engine/helper group teardown is **1.342 ms**. These scopes
+exclude real model tensors, full IPC/app behavior and physical-device contention;
+component variation does not establish a whole-app latency improvement/regression.
+
+Gitleaks scans **34 before/current source versions plus 68 stable verification
+records**, retaining all failures, pre-correction checks/source, final validation
+and boundary/caller/blocker records. **Zero reported or unresolved leaks**, no new
+allowlist/exclusion. The existing exact collection fixture exception remains and
+inline source allow comments are ignored. It is rerun after this ledger closure
+so the final ledger bytes are included. Dependency security and inherited whole-
+repository formatting gates remain explicitly failed; scoped sources and ledger
+fragments pass. pip-audit is unavailable.
+
+`final-preservation.json` and `runtime-cleanup-final.json` verify all 1,266 source
+fingerprints/modes, the 17 intentional existing changes, zero new/deleted files,
+seven maintenance paths, unowned patch sections, unchanged branch/HEAD, empty
+index and prior run history. No owned verification process remains. No new
+staging/commit/push/merge, installed build/launch, model installation, artifact/
+mirror/benchmark/distribution change occurred. Independent source work remains;
+the automation stays ACTIVE and overall work estimate remains roughly 60–65%.
+
+
+
+## Run 55: October 24, 22:58 UTC heartbeat — observed worker components and readiness
+
+### Admission and mapped boundary
+
+Continued Run 54's exact next source action. At admission `codex/quality-rewrite`
+remained at `9bf67c95ddfcacb13984cb2bdaa499028acaa517`, with an empty index and all
+1,266 prior source fingerprints/modes identical. No competing implementation or
+compiler was active. Evidence: `output/staged-rewrite/2026-10-24-stage3-worker-resources/`.
+`admission.json`, `working-before.patch`, per-path `before/`, `owned-paths.json`,
+`boundary-map.md`, `caller-review.log` and `scope-review.md` preserve the mapped
+old behavior, target owner, all callers and full reviewed scope.
+
+The prior host treated bare warm success as readiness; generic device detection
+could describe a GPU even when an SDK actually loaded CPU components. Native
+selection checked only status/preparation revision. Target: one canonical native
+component contract, one observed snapshot per exact worker, and bound preparation
+proof; observation stays on existing cold component creation. No new prepare RPC,
+physical GPU gate, per-chunk model/device/file probe or tensor census is added.
+
+### Replaced contract and all production paths
+
+Native `managed/resources.rs` declares required TTS/conversion and optional lazy
+components for all six managed providers/eight models. The normal generator emits
+`worker_resource_contract`; Python reads that startup manifest once. Each engine
+observes the actual first Torch parameter device of its declared components, or
+actual CPU execution providers of Supertonic's four ONNX sessions. XTTS records
+CPU when CUDA is off; Supertonic skips Torch availability detection. Existing
+inference/audio/sampling/checkpoint and provider-loading algorithms remain.
+
+One ComponentResources snapshot commits each batch atomically; lazy OpenVoice
+Melo and Chatterbox conversion graphs extend its revision. The existing warm,
+list_voices, synthesize and convert_voice responses piggyback only changed
+snapshots. Host validation rejects unknown/duplicate/missing components, invalid
+CPU/CUDA/MPS indices, unsupported evidence, regressions, shrinkage or movement of
+an already observed component. Invalid graphs retire under their exact execution
+lock and retain existing Job/file/drain claims. Chatterbox conversion alone
+cannot first establish TTS Ready; data-only voice listing stays installed.
+
+The host's sole production warm caller is authenticated `/listen/prepare`.
+`warm_model` returns exact canonical provider/model/root/payload/generation,
+worker UUID and validated resource snapshot under the existing graph lock,
+including cached warm. The revision-owned HTTP operation checks cancellation
+before returning; native `managed::preparation::prepare` validates this whole
+proof before selection can commit. Bare success/status/revision is insufficient.
+The common `_execute_model` gates every first Ready transition; cached chunks
+reuse that proof and validate only a changed report. Native IPC/Local API/MCP,
+prepared Jobs, resource-specific admission, recording priority and settings
+transactions keep their existing owners. UUIDs never become process kill targets.
+
+Bundled adapter **2026.10.24.4** negotiates **worker-resources-v1**. No resource
+requirement table is duplicated in Python and no startup handshake or protocol
+repair path is added. No source file is deleted in this slice: superseded bare
+readiness and availability-only authority are removed in place. Physical memory
+budgets, cross-process physical GPU identity and other runtime families remain
+unfinished; process-local CUDA indices do not prove physical identity or bytes.
+
+### Complete changed scope
+
+| Path | Completed behavior |
+| --- | --- |
+| `src-tauri/src/tts/managed/resources.rs` (new) | Canonical provider requirements and strict bound-ready validator; three native behavior tests. |
+| `src-tauri/src/tts/managed.rs` | Exposes the canonical component declaration through the normal generated manifest. |
+| `src-tauri/src/tts/managed/preparation.rs` | Replaces status-only acknowledgment; authenticated actual-TCP good/bad-resource test retains exact drain/file guarantees. |
+| `src-tauri/resources/python/vox_jot_speech/resources.py` (new) | Atomic observed component/cache owner, strict monotonic snapshots and revision-only response updates. |
+| `src-tauri/resources/python/vox_jot_speech/config.py` | Startup manifest shared with component contract; no per-request disk read. |
+| `src-tauri/resources/python/vox_jot_speech/engine_worker.py` | All Torch provider loader branches, conversion/lazy components and ONNX sessions observe actual anchors once; all four replies carry changed snapshots. |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py` | Exact UUID/cache, first-ready gate, proof under lock, invalid graph retirement and cached warm reuse. |
+| `src-tauri/resources/python/vox_jot_speech/app.py` | Existing revision/cancellation owner returns exact host preparation proof. |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json` | App-bundled version/capability for the new required contract. |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json` | Normally generated component contract/protocol; model/layout/control/profile/core fields identical to admission. |
+| `speech-runtime/tests/test_resources.py` (new) | Ten tests: every model, CPU/CUDA/MPS ports, no graph traversal/repeated probes, atomic failure, lazy/invalid reports, every loader, strict host readiness/retirement and cached chunks. |
+| `speech-runtime/tests/test_jobs.py` | Real supervised fixture worker reports initial resources once; invalid graph update reaps exact process/pipes before failed Job drain; no replay. |
+| `speech-runtime/tests/test_model_generations.py` | Existing generation/retirement/concurrent setup ports now supply matching provider observations. |
+| `speech-runtime/tests/test_readiness.py` | Warm/store/crash/HTTP observation ports; real Chatterbox conversion contract replaces unsupported Kokoro conversion fixture. |
+| `speech-runtime/tests/test_vibevoice.py` | Existing single-load/chunk reuse fixture now exposes an observed parameter anchor. |
+| `speech-runtime/README.md` | Documents negotiation, component producers, proof, cached behavior and remaining budgets/acceptance. |
+| `docs/architecture/staged-rewrite-progress.md` | Current status/estimate, path ledger, contracts, all validation, blockers and next action; historical records stay verbatim. |
+
+There are **17 changed paths: 14 existing and 3 new; no deleted files**.
+Prospective `test_preparation.py`, `test_runtime_voice_inventory.py`, generated
+`src/bindings.ts`, `ttsInstallations.generated.json` and `tts-controls.json`
+reproduced admission bytes and left scope. No product UI/status/focus/contrast,
+destructive confirmation or navigation change is made. Built-in Apple/system
+models, secure storage, authenticated public transports, pinned output/recovery,
+OCR provenance, settings atomicity, audio algorithms and unrelated maintenance
+work are preserved.
+
+### Validation and evidence limits
+
+The final **16 code/doc/test paths** (excluding this evolving ledger) are frozen
+by `source-complete-hashes.json`; every final check binds to those hashes. Full
+final source/native default: **1,263 passed, 70 ignored**. CI mock:
+**1,247 passed, 58 ignored**. The ignored cases remain incomplete required
+acceptance when applicable, never success. One first mock run failed at an
+unchanged binary-model installation lock; three isolated repeats and the full
+mock rerun passed without source changes. The first failure is retained under
+`transient-mock-lock-failure/`; its cause is not established and is not called a
+fixed bug.
+
+| Evidence | Result and practical limit |
+| --- | --- |
+| Native source/checks | Normal bindings generation, full default/mock tests, cargo check, both all-target Clippy profiles with warnings denied, fmt and focused actual child-tree/inventory controls pass. Four new native resource/preparation tests pass. Actual controlled TCP/process tests are not installed-app or provider/GPU proof. |
+| Python source | **144 Speech + 38 MLX TTS + 7 control + 5 receipt = 194 tests** pass. Eleven new Speech resource/actual-worker regressions are included. Mocked devices/engines and decodable fixture WAVs are not actual speech-provider synthesis. |
+| Frontend | Type/build, lint, **499 tests**, notices and **16 scoped Chromium mocked-native scenarios** pass. No new frontend UI path is claimed. |
+| Actual components | A real tiny CPU Torch Linear component and four real CPU ONNX identity sessions execute and report valid observations. Torch 2.8.0, ONNX 1.21.0, ONNX Runtime 1.25.1; no speech weights/model download. This is CPU component evidence only. |
+| Formatting/integrity | Scoped source/JSON/Rust and new ledger fragments pass. Whole repository Prettier still fails on the same seven inherited files. Diff, scope and final fingerprint/mode checks are separate closure records. |
+| Security/dependencies | Scoped before/current source and retained evidence are scanned with Gitleaks. Bun audit still reports three jsdom→undici advisories; Cargo audit still reports four vulnerabilities plus eight warnings; Deny still fails on unmaintained/yanked findings. pip-audit module/CLI remain unavailable. No dependency/maintenance file is altered. |
+
+An initial checker repeated validation per warm chunk and measured about
+0.17 microseconds extra. It was simplified to use validated Ready until a graph
+changes. The old implementation/hash/checks remain in
+`pre-hot-path-simplification/`; all full final checks were rerun after that change.
+Final interleaved 200,000 samples per source/mode measured cached host dispatch
+only, with controlled transport and no model/audio/disk work in the measured
+region:
+
+- Idle: source-before p50/p95 **1438/1583.5 ns**; final **1479.5/1625 ns**.
+- Unrelated provider setup gate held: source-before p50/p95 **1458/1604.5 ns**; final **1500/1625 ns**.
+
+The roughly 42 ns p50 difference is component CPU overhead, not a whole-app
+measurement or proof of zero regression. No RPC/wait/import/file/device probe was
+added to a warm chunk. Required installed recording/inference/paste/overlay and
+concurrent-device latency acceptance remains open. The existing native cached
+root, capture coordination, execution scheduling and exact worker/helper drain
+component measurements are retained separately. Actual tiny first-cold
+observation was **36.625 us** for one Torch anchor and **16.292 us** for four ONNX sessions.
+These are single CPU component samples, not model loading or provider benchmarks.
+
+### Artifacts, blockers, preservation and next action
+
+Only app-bundled adapter/native source and its generated contract changed.
+Immutable Python core, dependency pins, hosted model/runtime artifacts, artifact
+profiles, benchmark rankings and checksums remain admission-identical; this slice
+does not require republishing an unchanged core. Publisher SDK inspection was
+read-only, with the exact official Supertonic wheel digest recorded; no package
+was installed. Prior OCR/Moonshine provenance/publication and model mirror
+obligations remain open. The expected external APFS UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` and mirror path remain absent.
+
+The first bindings build hit ENOSPC. Removed only **33 inactive obsolete project
+test executables**, **7,006,481,712 bytes**, from reproducible build cache
+(`cache-cleanup.json`); source, model payloads, evidence and installed app were
+preserved. The prior local-space blocker must be re-preflighted after that
+cleanup; a fresh provider environment disk requirement has not been measured.
+No full speech-provider setup, GPU tensor observation, installed rebuild/launch,
+Windows/Linux run or whole-app latency acceptance occurred. Required installed
+acceptance awaits separate explicit prescribed notarized-build authorization
+after independent work is exhausted; no approval is needed for the next slice.
+
+**Exact next action:** use accurate observed component data as input while mapping
+physical resource identity/capacity and common cross-runtime admission. Implement
+bounded physical memory/compute leases without serializing unrelated engines or
+adding hot-path waits/probes; process-local CUDA indices alone are insufficient.
+Complete remaining runtime graph/capture leases and atomic fresh provider
+environment activation/retry, then cross-domain readiness, Reader repository,
+canonical voice/resources, durable actions/history, strict native acceptance and
+required artifact/platform/provider/whole-path latency evidence.
+
+Overall remains a coarse **60–65% work-scope estimate; all seven stages are
+incomplete**, not a verified acceptance percentage. October 18's checkpoint is
+unchanged; no new commit/staging/push/merge, installed build/launch, hosted/mirror
+publication or distribution. Automation stays ACTIVE because independent work
+remains. Final preservation and leak scan closure follow this ledger update.
+
+
+### Final revision closure
+
+Final frozen-source native/default/mock/check/Clippy/fmt, frontend/build/lint,
+Python and scoped browser checks pass. The initially failing unchanged mock
+installation-lock test and three passing isolated repeats/full rerun are retained;
+its cause remains unestablished. Tiny actual CPU component checks pass, separately
+from real speech-provider, GPU, installed-app, platform and whole-app latency gates.
+The final scoped leak scan covers **31 before/current source versions** and
+**138 retained verification records**, with **zero findings**. No scan exclusion
+or allowlist was added beyond the existing exact collection fixture rule.
+The source/model/control/layout/profile/core integrity and seven maintenance
+paths match admission; final file/mode, unowned diff, branch/HEAD/index and
+verification-process closure are recorded in `final-preservation.json` and
+`runtime-cleanup-final.json`. Dependency/security and seven inherited repository
+format failures remain reported gates. No stage or overall goal is marked complete.
+
+
+
+## Run 56: October 25, 01:25 UTC manual continuation — atomic provider environment generations
+
+### Admission and mapped behavior
+
+The user directly requested continued goal work now. At admission all **1,269**
+Run 55 source fingerprints/modes matched. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`; index empty,
+no competing repository compiler/runtime/editor. Evidence:
+`output/staged-rewrite/2026-10-25-stage3-atomic-environments/` includes admission,
+complete inherited diff, per-path before files, boundary/caller maps, reviewed
+scope, frozen source/checks and final preservation records.
+
+This is the remaining atomic fresh-environment part of Stages 3/4. Physical
+resource capacity/identity cannot be inferred from Run 55's component anchors;
+no GPU/memory estimate or shared admission wait is invented. The replaced host
+mutated one provider venv in place, adopted it with presence probes, retried a
+bootstrap marker, shared editable source links and retired an old graph before
+replacement dependency setup succeeded. A failed update could destroy the only
+usable dependency environment. Target: one executable recipe and exact binding,
+isolated stable generations, validated receipt/atomic pointer and real child
+claims through drain. No new recording/warm inference/output path is introduced.
+
+### Replacement and all callers
+
+`provider_environment` owns install groups, actual synthesis-module imports,
+existing version/provenance probes and the same recipe descriptor used for its
+fingerprint. Canonical provider/model/root/payload/generation, owned core version,
+interpreter identity, bootstrap requirements and execution recipe qualify reuse.
+Local package sources install noneditably, removing warm dependence on editable
+model-folder links. Existing package requirements/source resolution are otherwise
+retained; full dependency locking and provider artifact acceptance remain open.
+
+`Environments.prepare` creates each environment at its permanent app-managed UUID
+path. It validates setup/imports, writes a completed receipt, then atomically
+activates a small pointer. File/parent-directory flushes occur only in cold setup.
+Failed/cancelled preparation preserves predecessor bytes and pointer. A failure
+before/after pointer rename never deletes a possibly activated generation;
+explicit cold retry reuses its completed receipt. Missing/damaged pointer and
+partial receipt cases converge through valid completed receipts or a fresh build.
+Current and one usable rollback generation remain, plus every actual live lease.
+Unknown files are outside collection ownership, not silently removed.
+
+Existing `_execute_model` is still the common warm/inventory/synthesis/conversion
+owner. Only cold `ensure_worker` calls the recipe/store via `prepare`, which now
+returns EnvironmentLease instead of a bare Python path. `Preparation.run` attaches
+that claim to its existing setup watchdog. A new worker process inherits it too;
+WorkerProcess retains its parent claim until exact process/tree drain. Failed
+reaping keeps the claim, and poisoned setup remains fenced. POSIX uses inherited
+flock file descriptions; Windows uses sharing restrictions and a duplicated handle
+in the explicit child list. Actual macOS child/FD tests pass; Windows/Linux source
+implementation is not platform acceptance.
+
+An old usable worker is not retired until replacement setup and process start
+succeed. Its inference lock is never held during dependency installation. Busy
+old jobs/graphs still reject replacement. ImportError replies invalidate the failed
+environment only in memory, then reap its exact graph. The next explicit cold
+retry builds a replacement; no file repair, import probe, registry or new request
+is added to a warm chunk or failed audio response. Package setup ignores shell
+pip target/prefix/user/config overrides, while keeping explicit app state.
+Environment filesystem work is deferred out of owner construction.
+
+Removed together: old shared `envs/<provider>` execution, `_bin_dir`, `_python_path`,
+`_env_has_module`, `_provider_env_ready`, `_pip_install`, `_run_module`, `_run_python`,
+host `_bootstrap_unidic`, `_install_provider_runtime`, partial-bootstrap marker,
+VibeVoice environment marker/`profile_identity`, and editable install flags. No
+legacy adoption or developer interpreter fallback replaces them. Prior on-disk
+legacy data is not accessed or deleted in this source-only run.
+
+Bundled adapter **2026.10.25.1** negotiates **atomic-provider-environments-v1**.
+Native commands/bindings/public transport DTOs remain unchanged. The normal
+generator changes only the bundled adapter protocol header; canonical model,
+layout, control, resource profile, core/version and hosted artifact data match
+admission. All preparation/inventory/preview/job HTTP and native callers retain
+their existing settings snapshot, cancellation, recording-priority, model/file/
+use/execution/session and exact drain ownership. A prepared environment is not
+itself proof of model/TTS readiness; Run 55's bound actual graph proof still gates it.
+
+### Complete changed scope
+
+| Path | Trigger and completed source behavior |
+| --- | --- |
+| `src-tauri/resources/python/vox_jot_speech/environments.py` (new) | Stable generation paths, explicit OS file claims/child inheritance, canonical recipe receipts, fsynced atomic activation, rollback retention, corrupt/uncertain pointer recovery, cold GC, queued cancellation and poisoned-owner retention. No filesystem work at construction. |
+| `src-tauri/resources/python/vox_jot_speech/provider_environment.py` (new) | One executable recipe drives pip groups, actual imports/pins/provenance and fingerprint. Canonical binding/core/interpreter identity qualify reuse. Local package installs become noneditable. Core bootstrap does not assume a preinstalled wheel distribution. Existing package requirements/source selectors are otherwise retained; complete dependency locks remain separate work. |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py` | Old in-place environment/probe/marker branches deleted. Cold prepare returns EnvironmentLease. New environment/process is prepared before old graph retirement; no old inference lock is held during pip. Spawn/transfer/drain failures retain ownership. Import errors mark only in-memory invalidation before exact worker reap. Child env ignores developer pip target/config overrides. Warm execution/inventory/synthesis/conversion paths remain AST identical. |
+| `src-tauri/resources/python/vox_jot_speech/preparation.py` | Existing watchdog spawn inherits its current environment lease; actual child ownership/cancellation/drain is unchanged. |
+| `src-tauri/resources/python/vox_jot_speech/engine_worker.py` | Existing exception reply differentiates ImportError from execution failure so cold retry can rebuild dependencies; normal output/audio algorithms unchanged. |
+| `src-tauri/resources/python/vox_jot_speech/vibevoice.py` | Deletes the old independent environment-marker profile_identity function and its unused hash import. Actual VibeVoice algorithm/preset/processor/resource profile is preserved. |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json` | Bundled adapter 2026.10.25.1 adds atomic-provider-environments-v1. Sealed core version/pins remain unchanged. |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json` | Normal generator changes only bundled protocol metadata; model/layout/control/profile/core fields match admission. |
+| `speech-runtime/tests/test_environments.py` (new) | 22 behaviors: actual isolated Python/offline wheel/import/restart; stable paths; first/failed/cancelled/uncertain activation; actual parent-release/child lease; retention; pointer/receipt repair; actual queued cancellation/concurrency; poisoned claim; confinement; all provider recipes; old graph usable during failed setup/start; failed worker drain claim; actual import-error reap/retry; deferred filesystem work; base runtime without wheel. Controlled interpreter/engine ports are explicitly not full provider proof. |
+| `speech-runtime/tests/test_preparation.py` | Replaces obsolete marker retry test with fresh-generation cancellation/retry; cached graph forbids environment I/O as well as setup registry/spawn. Existing real child-tree tests retained. |
+| `speech-runtime/tests/test_worker_reliability.py` | Confirms shell pip destination/config overrides cannot redirect app-managed setup while required app state survives. |
+| `speech-runtime/tests/test_runtime_voice_inventory.py` | Actual synthesis-module import probe tests replace find-spec presence tests; XTTS recipe owns Coqui/transformers/codec requirements rather than editable weights-folder installation. |
+| `speech-runtime/tests/test_vibevoice.py` | Existing pinned source/dependency recipe assertions retained; a failed probe cannot activate an environment. Marker test authority removed. |
+| `speech-runtime/tests/test_jobs.py` | Existing real process-start/liveness failure port supplies the explicit environment lease seam. Prepared-job/actual tree behavior remains. |
+| `speech-runtime/tests/test_readiness.py` | Lifecycle setup ports return an explicit environment object; catalog still cannot import/setup dependencies. |
+| `speech-runtime/tests/test_model_generations.py` | Generation/retirement/concurrent setup ports use the new explicit environment return contract; no production bypass. |
+| `speech-runtime/README.md` | New owner/recipe/lease/activation/retry/cache/pip policy and clear provider/platform limits, with primary-source links. |
+| `docs/architecture/staged-rewrite-progress.md` | Current state and durable Run 56 path/contract/check/latency/blocker/next-action ledger; all prior run records preserved. |
+
+**18 changed paths: 15 existing and 3 new; no whole files deleted.** Five unchanged
+prospective paths were pruned: test_resources and the three generated frontend/
+control paths, plus README before re-registration for its actual documentation
+edit. Old functions/markers/probes/branches disappear in the same slice. No UI
+control/status/focus/contrast/navigation/destructive action, audio algorithm,
+pinned output/recovery, secure storage, public auth, settings transaction or
+built-in Apple/system model changed. Seven unrelated maintenance paths and all
+other source/diff/modes are preserved.
+
+### Verification and limits
+
+Final **17 code/doc/test paths** are frozen (this evolving ledger excluded).
+Every final check binds to those hashes. Initial source checks were preserved
+under `pre-core-bootstrap-compatibility/`: review caught a new assumption that
+the sealed base core contained wheel, although its contract guarantees only
+pip/setuptools. The final recipe bootstraps wheel without querying a nonexistent
+base distribution; a regression test covers that exact fresh-core case. Full
+checks were rerun after correction. Earlier review also fixed a post-rename
+flush-error case and tests prove retry cannot delete the newly active generation.
+
+| Evidence | Final result and practical limit |
+| --- | --- |
+| Native/source | Normal generation, **1,263 default tests / 70 ignored**, **1,247 mock tests / 58 ignored**, check, both all-target Clippy profiles with warnings denied and fmt pass. Actual temporary process-tree and controlled authenticated inventory/preparation regressions pass. Required ignored/provider/platform cases remain incomplete, not success. |
+| Python/source | **166 Speech + 38 MLX TTS + 7 control + 5 receipt = 216 tests** pass. The new environment file adds **22** behavioral cases. Existing audio/control/profile/resource tests remain. |
+| Actual environment/process mechanism | A fresh real isolated Python installs a tiny local wheel with network disabled, imports it, and reuses the same stable environment after restart and deletion of its installer. Actual child inheritance keeps an old generation alive after the parent lease closes; collection waits for real exit. Actual setup cancellation drains before discarding the partial directory; an actual ImportError worker is reaped and explicit retry rebuilds. These are not speech-model or full-provider results. |
+| Frontend/browser | Type/build, lint, **499 frontend tests**, notices and **16 scoped Chromium mocked-native scenarios** pass. No rendered UI change or installed Tauri/WebKit acceptance is claimed. |
+| Dependencies/security | Bun audit still fails on three jsdom→undici advisories; Cargo audit still reports four vulnerabilities/eight warnings; Deny still fails unmaintained/yanked findings. Python transitive pip-audit module/CLI unavailable. No dependency/maintenance file changed. Scoped before/current source and stable evidence receive the final leak scan. |
+| Formatting/integrity | Scoped README/JSON/Rust and new ledger fragments pass. Whole-repo Prettier still fails on the same seven inherited files. Full source/mode/unowned diff/HEAD/index preservation and owned verification-process closure are recorded separately. |
+
+Warm `_execute_model`, response reading, warm_model, resource validation,
+synthesis/conversion/inventory methods and cached ensure_worker branch have
+admission-identical ASTs (`latency-source-boundary.json`). Environment ownership
+performs no new startup filesystem probe. Final interleaved controlled cached
+host dispatch uses **200,000 samples per source/mode**; no tensor/audio/network/
+disk transport work occurs in that timed region:
+
+- Idle: before p50/p95 **1604/1708 ns**; final **1604.5/1708.5 ns**.
+- Unrelated provider setup gate held: before p50/p95 **1604.5/1708 ns**; final **1625/1708.5 ns**.
+
+Warm latency is expected unchanged; these small component distributions are not
+proof of installed recording/inference/paste/overlay or concurrent GPU latency.
+Cold installation/import validation is background and cancellable; actual full
+provider setup costs still require normal-user measurement. No benchmark rankings
+or smoke-derived scores were added. Native root/capture/execution component
+measurements remain distinct from model/hardware/whole-app acceptance.
+
+### Artifacts, blockers and next action
+
+Only app-bundled source/adapter protocol changed. Sealed core/dependency artifact
+pins, hosted runtimes/models, checksum/index/benchmark data are unchanged, so no
+unchanged core is republished. No full provider dependency set or weights was
+downloaded; the actual package test uses one tiny disposable local wheel. No
+installed app build/launch, notarization, publication/mirror mutation, distribution,
+staging, new commit, push or merge occurred. Prior checkpoint authorization is
+already fulfilled; no additional commit is inferred from continuation.
+
+The expected APFS AI Storage UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` and
+`/Volumes/AI Storage/Apps/Models/VoxJot` mirror remain absent at recheck. Prior
+OCR/Moonshine provenance/publication/mirror obligations stay open. Available disk
+and fresh full-runtime dependency requirements need preflight before large setup;
+this slice does not resurrect the prior insufficient-space assertion. Source
+fixture success does not establish fresh full-provider, GPU, installed-app,
+Windows/Linux or whole-path latency acceptance. Those gates remain required.
+
+**Exact next source action:** physical resource identity/capacity and shared
+cross-runtime memory/compute admission without invented budgets, unrelated-engine
+serialization or hot-path probes/waits. Finish remaining runtime-family graph and
+capture ownership; reconcile full dependency locks/artifacts and fresh provider
+acceptance. Then cross-domain readiness, Reader repository/session, canonical
+voice/resources, durable workspace/history owners, strict behavior acceptance and
+required installed/provider/platform/artifact/latency evidence. Independent work
+remains; installed acceptance still needs separate explicit prescribed notarized-
+build authorization when ready. No permission is requested prematurely.
+
+Overall remains a coarse **60–65% work-scope estimate; all seven stages are
+incomplete**. Automation remains ACTIVE. The full goal is not marked complete.
+Final source preservation and leak closure follow this ledger update.
+
+
+### Final revision closure
+
+All final frozen-source native/default/mock/check/Clippy/fmt, frontend build/lint/
+tests/notices, Python and scoped browser checks pass. No failed final run or
+required skip is counted as acceptance. Actual tiny isolated environment and
+process/lease mechanisms pass separately from full provider/model/GPU/installed/
+platform/whole-path timing gates. Final source leak scanning covers
+**33 before/current source versions** and **122 retained verification records**,
+with **zero findings**, no new allowlist and no inline allow suppression.
+The full 1,272-file source/mode inventory, unowned diff, seven maintenance files,
+branch/HEAD/index, and owned verification-process cleanup are checked against
+admission in `final-preservation.json` and `runtime-cleanup-final.json`.
+All Run 17–55 records remain verbatim. Existing dependency/security and seven
+inherited repository format failures remain reported gates. The goal and all
+seven stages remain incomplete; independent source work continues.
+
+## Run 57: October 25, 04:00 UTC heartbeat — common managed-worker idle leases
+
+### Admission and boundary
+
+Continued `codex/quality-rewrite` at `9bf67c95ddfcacb13984cb2bdaa499028acaa517`.
+All 1,272 source fingerprints and modes match Run 56's final closure; the index is
+empty and no other implementation/compiler owner was active. Admission and the
+complete inherited working diff are retained in
+`output/staged-rewrite/2026-10-25-stage3-idle-leases/`. Seven unrelated dependency
+maintenance paths remain protected. No new commit, staging, push, merge, installed
+app rebuild/launch or distribution is authorized or performed.
+
+Mapped the physical-admission input boundary: cached component anchors provide
+CPU/CUDA/MPS placement and process-local CUDA indices; they do not provide memory
+allocation/compute capacity or a physical UUID across runtime processes. Do not
+invent a physical budget from model file sizes or engine labels. Independent
+Stage 3 source work exposes a concrete unbounded residency gap: only VibeVoice
+had a 30-second idle timer, while every other managed provider retained workers
+indefinitely. This coherent slice closes that gap without claiming physical
+memory/compute admission is done. Full caller map and review:
+`boundary-map.md`, `scope-review.md`, per-path patches under `review/`.
+
+### Replacement, contracts and all callers
+
+| Path | Completed source boundary |
+| --- | --- |
+| `src-tauri/resources/python/vox_jot_speech/worker_host.py` | One common background 30-second idle lease for every managed graph. Activity advances a revision under the existing execution lock, including cached warm, failure and cancellation. Maintenance alone owns its clock/deadline; it renews after activity, setup, execution or a prepared claim. Exact `_drop_worker` process/tree, pipes and environment-claim ownership is retained. Failed drain stays Failed/owned and backs off for another interval. |
+| `speech-runtime/tests/test_idle_leases.py` | Eight focused cases with real temporary child processes, virtual maintenance times, controlled graph observations, pipe closure and environment release ordering; renewal, error/cancel, setup/execution contention, stale replacement, drain failure/backoff/peer isolation and unrelated warm progress during slow retirement. |
+| `speech-runtime/tests/test_jobs.py` | Generalized supervised fixture worker for canonical providers. All eight models retain one PID/graph and produce decodable fixture WAV through an hour-long simulated playback gap. Prepared/uncertain jobs exclude maintenance admission and retirement; only exact drain followed by a new idle interval releases the worker. Existing cancellation, mutation, inventory and HTTP proof tests remain. |
+| `speech-runtime/tests/test_vibevoice.py` | Removed two provider-specific idle tests superseded by common behavior coverage; retained algorithms, voices, prompt/sampling, device/dtype, provenance and failure/drain cases. |
+| `src-tauri/resources/python/vox_jot_speech/protocol.json` | Adapter revision `2026.10.25.2`, capability `bounded-worker-idle-v1`; separately distributed immutable core remains `2026.10.12.1`. |
+| `src-tauri/resources/python/vox_jot_speech/models.generated.json` | Native regeneration changes only its matching protocol descriptor; every model/layout/control/profile/component contract stays identical. |
+| `speech-runtime/README.md` | Documents common lease, protected jobs, honest failed drain, later separate-job cold-load possibility and physical-memory limitations. |
+| `docs/architecture/staged-rewrite-progress.md` | Current summary and this append-only run entry; earlier run records remain byte-identical. |
+
+Deleted authorities: VibeVoice-only `last_used`, both cached-ensure timestamp
+writes, the outer execution timestamp branch and provider-name filter in idle
+retirement. No whole source files deleted, no dual timer or temporary migration
+path. Seven implementation/document/test paths are frozen; ledger is the eighth
+owned path. One new test file, seven changed existing paths including this ledger.
+
+Callers: the existing once-per-second lifespan background task invokes
+`expire_idle`; explicit preparation, synthesis, conversion and voice inventory
+share `_execute_model`. Their native IPC, Local API and MCP paths retain existing
+authenticated binding/job/cancellation/drain behavior. Active and queued jobs
+bypass even maintenance's graph-lock attempt, with an additional claim check after
+nonblocking setup/execution admission. Prepared jobs retain their graph between
+chunks. A failed/abandoned request cannot release an uncertain claim. Mutation and
+shutdown keep the original exact `_drop_worker` owner. Foreground STT retention,
+all model/audio algorithms, dependency recipes, UI and navigation are untouched.
+
+### Verification and latency evidence
+
+The first targeted imports rejected temporarily mismatched protocol/manifest
+versions while native generation ran. After regeneration, 40 targeted lifecycle,
+job and VibeVoice checks passed. Final broad results below must use the frozen
+final source; they supersede those initial rejected imports.
+
+Source AST comparison (`latency-source-boundary.json`) confirms the transport,
+response reader, ready/resource acceptance, warm_model, synthesize, conversion,
+voice listing and exact drop implementation are unchanged. Cached ensure and
+execution add no calls and remove three VibeVoice clock sites. Activity adds one
+integer revision update inside the existing lock; no new RPC, probe, network,
+disk I/O, clock read, wait or graph lock is added to a chunk.
+
+Controlled cached-host timing uses eight interleaved before/current rounds and
+200,000 samples per source per mode. Idle p50/p95: before **1,584 / 1,687.5 ns**,
+after **1,583.5 / 1,667 ns**. With an unrelated setup gate held: before **1,583 /
+1,667 ns**, after **1,584 / 1,687.5 ns**. These differences do not establish a
+material regression or improvement. A separate behavior test proves an unrelated
+cached graph completes while a real peer's idle drain is held. Full recording,
+provider inference, paste/overlay and installed end-to-end latency remain open.
+
+Previously unbounded *unclaimed* graphs can cold-load on a later separate job
+after expiry, as required by the authorized bounded idle design. Maintenance
+begins the interval when it observes stable unclaimed activity (normally within
+the existing one-second tick), and may defer cleanup for actual setup/execution
+or process drain. It never evicts a current/prefetched prepared job or reloads
+between its chunks. This is a residency policy, not a physical memory budget.
+
+### Artifacts, blockers and exact next action
+
+No runtime archive, model payload, hosted artifact, checksum, rank/benchmark or
+mirror was modified. The October 25, 04:11 UTC APFS inventory still lacks expected
+UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`, and
+`/Volumes/AI Storage/Apps/Models/VoxJot` remains absent. A full fresh provider setup
+has not been run; available space is recorded without carrying forward an old
+insufficient-space assertion. Actual process/fixture evidence does not prove
+full app-managed dependencies, native catalog → voices → preset → real provider
+decodable synthesis, physical hardware, Windows/Linux or installed Tauri/WebKit.
+A new notarized installed-app rebuild requires explicit separate authorization;
+independent implementation remains and no premature permission request is made.
+
+Physical device identity/capacity and common cross-runtime memory/compute
+admission remain the next unfinished resource boundary. Use only actual cold
+observations and an executable shared owner; do not invent budgets, serialize
+unrelated engines, or add recording-path probes/waits. Complete remaining runtime
+graph/capture and dependency/artifact ownership, fresh provider acceptance and
+canonical readiness, then Reader repository/document sessions, shared canonical
+voice resources, typed workspace/history actions and full behavior acceptance.
+
+**Overall estimate remains about 60–65% of required work; all seven stages are
+incomplete.** Native/provider/platform/artifact/latency acceptance and security
+advisories prevent a 100% claim. The five-hour automation remains ACTIVE.
+
+### Final revision closure
+
+All broad checks use the final seven frozen source paths:
+
+| Evidence category | Result and limits |
+| --- | --- |
+| Native source | 1,263 default Rust tests passed, 70 ignored; 1,247 mock-feature tests passed, 58 ignored. Bindings regeneration, cargo check, strict Clippy in both configurations and cargo fmt passed. Required ignored hardware/provider flows remain incomplete, not counted as acceptance. |
+| Native controlled process/transport | Actual owned parent/engine/helper tree drain and managed inventory/cancellation/drain assertions passed. These are temporary source fixtures and controlled authenticated TCP, not the installed app. |
+| Python | 173 Speech, 38 MLX, 7 control-contract and 5 runtime-receipt checks passed: 223 total. New idle cases use real child processes and controlled component acknowledgments; all eight canonical models produced decodable fixture audio and retained one graph through simulated playback gaps. |
+| Frontend/browser | Build/typecheck, lint, 499 frontend tests, notice checks and 16 scoped mocked-native Chromium scenarios passed. No frontend implementation/UI changes, no installed WebKit claim. |
+| Timing | Paired cached-dispatch measurements above; cached root, capture-coordinator and speech-execution component timing tests passed. Full real-provider/recording/output/overlay/concurrent-hardware latency remains unverified. |
+| Dependency security | Bun audit still reports 3 undici advisories through jsdom: GHSA-xjj6-f33q-929c (high), GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472 (moderate). Cargo audit fails on ctutils 0.4.3 / RUSTSEC-2026-0385 and updater's ZIP 4.6.1 / RUSTSEC-2026-0367/0368/0369, plus 8 allowed warnings. Deny also fails on unmaintained zbus_names/zvariant/zvariant_derive and yanked clipboard-win. The Python pip-audit module and CLI are unavailable. These remain blockers, not passed security gates; protected dependency files stay unchanged. |
+| Formatting | Changed README/protocol/generated manifest and separately formatted ledger prefix/new entry pass. Whole-repository Prettier retains the same seven inherited failures as Run 56; no added failures. Earlier ledger history stays verbatim. |
+
+The first leak scan found five credential-like matches in the local process
+inventory's saved arguments. Removed **all** arguments from that diagnostic,
+retaining only PID, parent PID and executable basename; rebuilt the scan corpus
+without keeping raw backups. No source/commit included those matches, and no
+secret value was printed or uploaded. `secret-scan-remediation.json` records the
+repair without the values; final rescanning uses unchanged strict rules.
+
+Final scoped secret/leak scan and preservation receipt are recorded in
+`checks-security-final.json`, `secret-scan-manifest.json` and
+`final-preservation.json`. Source completion here is limited to the common idle
+lease slice. Required implementation, installed/provider/platform/artifact
+synchronization and latency acceptance remain open; no goal/stage completion,
+automation pause or delivery claim is made.
+
+## Run 58: October 25, 09:02 UTC heartbeat — native Reader repository and library ownership
+
+### Admission and mapped boundary
+
+Continued `codex/quality-rewrite` at `9bf67c95ddfcacb13984cb2bdaa499028acaa517`.
+All **1,273** Run 57 source fingerprints/modes matched, the index was empty and no
+competing editing/compiler owner was detected. Admission, full inherited diff,
+before copies and this slice's evidence are in
+`output/staged-rewrite/2026-10-25-stage5-reader-repository/`.
+Seven dependency maintenance files remain protected. No commit, stage, push,
+merge, installed app rebuild/launch or distribution.
+
+Physical memory/compute admission remains unfinished; cached component anchors
+still do not justify invented budgets. Continued the assessment's independent
+Reader repository boundary while keeping that runtime work explicitly open.
+Current source already rejected stale opens, replaced successful empty native
+lists and preserved frontend rows on removal failure. The remaining storage
+split persisted 48 browser entries against 200 native entries, updated recency
+only in the browser on cache hits, directly wrote separate cache/index files and
+silently converted some index failures into empty defaults. A direct cache lookup
+could return a document absent from the index. All behavior/callers/target owners
+were mapped in `boundary-map.md` before replacing those authorities.
+
+### Replaced paths, data contract and all callers
+
+| Path | Completed source work |
+| --- | --- |
+| `src-tauri/src/commands/reader/repository.rs` | New lazy app-owned native archive. Existing bundled SQLite stores metadata and extracted document payload in the same WAL/FULL transaction, with one 200-row retention rule. Cached opens update native recency. No shared inference/history mutex. Serialization/decoding, extraction/setup and per-document audio cleanup do not hold the transaction mutex. |
+| `src-tauri/src/commands/reader/repository/tests.rs` | Real temporary SQLite/filesystem behavior: concurrent imports, restart/offline payloads, failed update/delete rollback, native recency and retention, pending read/delete/supersession, cleanup failure/retry, native schema bootstrap, corrupt index/database, independent removal scopes, protected retention, linked paths, real queued executor admission, abandoned waiters and an explicit control-timing benchmark. |
+| `src-tauri/src/commands/reader.rs` | Native read/list/remove/page commands use the one repository; remove old cache/index read/write/delete helpers and empty-default reads. Admit read/removal before queueing blocking work, check queued cancellation before extraction/dependency setup, and emit `reader-library-changed` after successful mutation. Extraction, layout, sectioning and page-render algorithms remain. |
+| `src-tauri/src/lib.rs` | Register one empty Reader repository owner. No startup I/O or database/model loading. |
+| `src/components/dictate/reader/useReaderLibrary.ts` | New disposable native projection: coalesced refresh, stale-response exclusion, subscription lifecycle and separate query/update failures, visible reconnect/retry. Ignore and retire the old browser key; never adopt browser rows. |
+| `src/components/dictate/reader/useReaderLibrary.test.tsx` | Ten hook behavior cases, including 200 rows, late snapshots, empty convergence, independent errors, retry, unavailable storage, late unsubscribe, closed bridge and StrictMode remount. |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx` | Use the native list; remove local persistence/upsert/truncation. Per-document removal busy/error state and request guards protect newer opens and confirmations. Stop the active player before removing its book. Preserve existing inline confirmation, document/view controls and keyboard access; add readable status and retry. |
+| `src/components/dictate/reader/readerLibrary.ts`, `readerLibrary.test.ts` | Keep typed native-to-view mapping, sort and current-request check; delete the second retention/upsert/reconciliation authority. Test all 200 rows remain available. |
+| `src/components/dictate/reader/readerCommands.ts`, `readerPresentation.ts` | Route view/kind types to the native binding and current view mapper; no retired storage imports. |
+| `src/lib/readerLibraryStorage.ts`, `readerLibraryStorage.test.ts` | Deleted both old browser library storage files. Per-book disposable view/progress/voice state remains in its existing owner. |
+| `tests/app.spec.ts` | Preserve prior Reader confirmation/failure and playback/cancellation checks; add large-library open, visible keyboard retry, late-open supersession, newer-open preservation during removal and pending-open deletion behavior. Native fixture uses selected source paths and real request gates. |
+| `docs/architecture/staged-rewrite-progress.md` | Refresh current status and append this run; preserve all earlier run records verbatim. |
+
+Four new files, two deleted files and nine existing modified paths including this
+ledger. Twelve live implementation/test paths and both deletions are frozen;
+the ledger is the fifteenth owned path. Per-path review patches and scope inventory
+are retained. No dependency, provider/model/control/profile/manifest, artifact,
+benchmark rank, theme or primary navigation changes.
+
+Public Tauri command names, parameter/result shapes and Reader data types stay
+unchanged; regenerated bindings verify that contract. Native page rendering reads
+a repository snapshot rather than an unindexed JSON envelope. Authenticated HTTP
+Reader list/read/speak, and MCP through those existing routes, use the same native
+commands. Auth/security policy and settings storage are preserved. Local UI
+mutations also request a background refresh, so their own convergence does not
+require event delivery to succeed.
+
+Schema-zero initialization transactionally imports the **existing native** index
+and its available document caches, preserves metadata/timestamps and commits the
+new database schema before retiring old JSON artifacts. Corrupt index/database
+errors stay errors and never overwrite the archive with an empty default. A
+missing disposable extraction cache keeps its native metadata row and uses normal
+source re-extraction. After schema commit no normal read/writer consults those old
+JSON paths, and leftover/restored files cannot resurrect a removed row. This is
+native repository schema initialization, not a live parallel store, optional
+migration toggle, fallback reader or manual setup path.
+
+Deletion preserves the document row through audio cleanup and commits row removal
+only after cleanup succeeds. On cleanup/transaction failure, the row and extracted
+text remain retryable and survive restart. A per-document removal claim excludes
+same-document opens and retention; it does not retain the transaction lock during
+filesystem cleanup. If retention cannot make room without discarding a protected
+removal/current new import, the transaction fails without silently dropping data.
+Retained payload/metadata rows are atomically bounded to 200; disposable audio
+cache retention still belongs to the existing audio owner.
+
+### Review repairs and behavioral evidence
+
+Review found and repaired two additional ownership gaps before final native
+verification. Cleanup now rejects a linked audio-cache root, unlinks leaf aliases
+without following them, and does not traverse a linked retired document directory.
+Actual Unix filesystem fixtures preserve unrelated target files. The earlier
+blocking-worker admission order also allowed an old queued open to register after
+a deletion. Read/removal admission now occurs **before** executor submission. An
+async metadata mutex yields the Reader task under database contention rather than
+blocking a shared async worker; actual I/O stays on the existing blocking workers.
+Owned weak-tracked removal claims survive a dropped waiter and release without a
+blocking destructor. Queued cancellation is checked before provider setup. Tests
+use an actually occupied one-worker executor, both awaited and abandoned deletion
+waiters, actual database commits and empty-library assertions.
+
+Targeted final Reader checks passed **30 tests**, with the opt-in timing check
+separate. The first full frontend pass passed **503 unit tests**, build/typecheck,
+lint, notices and **101 complete Chromium scenarios**. This includes actual browser
+WAV decoding with mocked native admission; it is not native provider inference.
+After that pass only native confinement/admission and their tests changed.
+`verification-scope-reconciliation.json` verifies identical frontend/browser
+bytes, unchanged public native command shapes/registration and the relevant
+Python/dependency inputs. Native gates are rerun on the final frozen revision.
+Earlier compile/test attempts and pre-repair native scope are retained; they do
+not substitute for final checks.
+
+### Latency and UX guardrails
+
+Used `ux-ai-guardrails` and its heuristic/universal-rule references before frontend
+changes. Preserved Import → Open → Read/play/pause/seek/export and the existing
+Remove → Confirm/Cancel flow; no new required step, modal or browser confirm.
+Status/errors and keyboard retry remain visible. Existing focus, labels and
+contrast tokens are retained; retry has a minimum 28-pixel target and visible focus.
+Browser behavior covers keyboard confirmation/retry, large native lists, stale
+replies, playback/prefetch and recording cancellation.
+
+`latency-source-boundary.json` records **78 unchanged hot-path/audio files**,
+including dictation, output, audio policy, TTS execution, Reader playback/unit
+synthesis, chunking and cache algorithms. The new owner does no filesystem or
+model work at construction/admission. SQLite work is explicit Reader control work
+on blocking workers, independent of inference/history. Library refresh is not
+awaited before displaying a document. Large cache decoding happens outside the
+transaction mutex. Final control timing is recorded in
+`rust-reader-control-latency.log`: old file-cache read, SQLite cache read, durable
+native recency and concurrent library-query cases with 200 retained records.
+These are component measurements; full Reader UI, recording, model inference,
+paste/overlay and installed/concurrent hardware latency remain open.
+
+### Blockers, remaining work and exact next action
+
+No app/model/runtime artifact, hosted checksum or mirror was changed. The expected
+APFS UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0` and
+`/Volumes/AI Storage/Apps/Models/VoxJot` remain absent in this run's inventory.
+Available space and Python audit-tool availability are recorded. No fresh provider
+setup or full benchmark was run. Installed Tauri/WebKit, real providers, Windows/
+Linux and required artifact/latency acceptance are **not established** by these
+source/browser checks. A new prescribed notarized installed-app build is outside
+this heartbeat's authorization; independent source work remains, so no premature
+permission request is made.
+
+This completes the **Reader archive and UI library ownership slice**, not Stage 5
+or the overall rewrite. Pending/prefetched synthesis and export still use their
+existing audio/cache owner. A late draining native task can recreate disposable
+audio-cache files after deletion; it cannot recreate a library row. Remaining
+Reader document/transform/page/export generations, per-document audio use/drain
+leases and safe orphan-cache pruning still require implementation/acceptance.
+Reader extraction/alignment runtime setup also remains part of the unfinished
+runtime/canonical readiness work.
+
+**Exact next action:** continue Reader document/audio sessions: wire repository
+revision/use claims through pending/prefetched synthesis, export and cache cleanup
+until actual drain; apply session generations to same-book reloads, transforms,
+page renders and export completions. Keep database/disk/model work outside per-unit
+inference and recording paths. Physical cross-runtime memory/compute admission,
+remaining runtime setup/graph ownership, canonical model readiness/artifact sync,
+shared voice configuration/resources, typed workspace/history work and full
+installed/provider/platform/latency acceptance remain required.
+
+**Overall effort estimate: about 65%; all seven stages remain incomplete.** No
+100% claim, new checkpoint, goal completion, automation pause or distribution.
+The five-hour automation remains ACTIVE.
+
+
+### Final revision closure
+
+Final native gates pass on the final frozen native revision. Frontend, browser,
+Python and dependency checks remain applicable to byte-identical relevant source,
+as recorded in `verification-scope-reconciliation.json`; native public command
+shapes, registration and generated bindings are unchanged.
+
+| Evidence category | Actual result and scope |
+| --- | --- |
+| Native source | **1,280 default Rust tests passed, 71 ignored**; **1,264 mock-feature tests passed, 59 ignored**. Bindings generation, cargo check, strict Clippy in both configurations and cargo fmt passed. The final Reader subset has **30 passing tests**; the explicit timing case was also run. Required installed/provider/platform flows remain incomplete despite passing source checks. |
+| Native controlled processes/transport | Existing actual parent/engine/helper drain and managed inventory/drain tests passed. Reader tests use actual temporary SQLite databases, real transaction failures, native files/links and an occupied one-thread executor; awaited and abandoned waiter cases prove no queued-open resurrection. These are source fixtures, not the installed app. |
+| Python | **173 Speech, 38 MLX, 7 control and 5 receipt checks** passed, 223 total. Reader extraction fixtures are in the native Reader suite. No new real-provider inference claim. |
+| Frontend/browser | Build/typecheck, lint, notices and **503 frontend tests** passed. **All 101 Chromium scenarios** passed, including the new Reader flows and existing playback/recording cancellation with actual fixture WAV decoding and mocked native admission. Installed WebKit and real providers remain unverified. |
+| Dependency security | Bun audit continues to fail on 3 jsdom → undici advisories (GHSA-xjj6-f33q-929c high; GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472 moderate). Cargo audit continues to fail on ctutils 0.4.3 / RUSTSEC-2026-0385 and updater → ZIP 4.6.1 / RUSTSEC-2026-0367/0368/0369, plus 8 allowed warnings. Deny also fails on unmaintained zbus_names/zvariant/zvariant_derive and yanked clipboard-win. Python pip-audit module/CLI are unavailable. These security gates remain failed/unavailable, with all seven maintenance paths unchanged. |
+| Formatting/preservation | Changed TS/browser files and separate ledger prefix/new entry pass Prettier; Rust fmt passes. Whole-tree Prettier retains the same seven inherited failures. All unowned content/modes/diff sections and earlier ledger history, index and HEAD remain protected at closure. |
+
+Final explicit Reader control timing: 200 samples per case, 200 retained records,
+a 52,000-character controlled document body. Old native file-cache read p50/p95:
+**0.172 / 0.185 ms**; SQLite cache read: **0.170 / 0.182 ms**; cache read plus
+durable native recency: **0.286 / 0.329 ms**; that open control under concurrent
+library queries: **0.294 / 0.402 ms**. The file-only baseline excludes the former
+browser recency write, so it is not a full before/after open comparison. Native
+recency now performs a durable transaction in explicit Reader control work.
+Neither these samples nor unchanged hot-path source prove installed/end-to-end
+recording, inference, output, overlay or hardware contention latency. No ranking
+or full benchmark metric was added. Cached-root, capture-coordinator and speech
+execution component timing gates also passed.
+
+Strict scoped leak scanning reports one generic-key match that is an actual
+64-character generated source checksum. Recomputed the digest from its retained
+source bytes; it is a verified non-secret false positive. **Zero unresolved
+secret findings**, no new allowlist/exclusion, an empty ignore file and inline
+allow comments disabled. The CLI finding and reproduction are retained in
+`checks-security-final.json` / `secret-scan-triage.json`.
+
+The final strict scoped secret/leak scan, source fingerprints, per-path patch,
+source/scope reconciliation and runtime cleanup are recorded under this run's
+evidence folder. No raw process arguments are captured. `final-preservation.json`
+is the closure receipt. Source work is limited to this coherent archive/library
+slice; Reader audio/session work, runtime/artifact ownership and every outstanding
+required acceptance gate remain open. The automation stays ACTIVE.
+
+
+## Run 59: Reader document visits and asynchronous completion ownership
+
+October 25 direct **Continue** run. Admission matched Run 58's complete 1,275-file
+source inventory and modes on `codex/quality-rewrite` / `9bf67c95`; no competing
+implementation change was present. Evidence and exact admission backups:
+`output/staged-rewrite/2026-10-25-stage5-reader-sessions/`.
+
+### Replaced boundary and all live callers
+
+`ReaderDocumentSession.ts` now owns the mounted Reader's document, visit revision,
+open request, removal claims and independent request lanes. Stored IDs identify
+books; a new visit identifies every reopen, including the same path/ID and a
+failed replacement. `useReaderDocumentSession.ts` projects immutable snapshots
+through React state so the new document and restored view settings commit in the
+same batch. Failed opens retain the previous document; teardown invalidates all
+captured callbacks and supports StrictMode remount. Unrelated library removals do
+not retire the active book's requests.
+
+| Completed live path                                                                          | Behavior / success, failure and cancellation coverage                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ReaderDocumentsPanel.tsx` → open/import/drop/file picker, native repository and removal     | One owner replaces the separate open/pending/active ID/generation/removal refs and React document/removal/loading setters. Late picker completions cannot reopen a superseded/unmounted view. Native open errors leave a usable prior book. Removal acknowledgement clears only the captured visit; retry and newer-book preservation remain.                                                                                                                     |
+| Panel → `renderReaderPage` → `ReaderPageView`                                                | Independent per-page lanes; same-book visit guards for success, error, queued React map updates and finalizers. Retired pages cannot populate or clear newer state. Existing geometry/lazy rendering/highlighting algorithms stay.                                                                                                                                                                                                                                |
+| Panel → `useReaderUnitAudio.ts` / `ReaderAudioCache` / `useReaderPlayback`                   | Blob cache and playback reset use a visit, rather than stored ID. A committed immutable audio context scopes units, selected/default voice, rate and language; context changes pause only the owned web player and cancel current/prefetched leases. Checks surround existing native/file awaits, preventing late URL allocation/feedback. A later callback cannot start a fresh query under an old audio context. Normal explicit resume uses the new arguments. |
+| Panel → status/prepare/export native commands and save dialog                                | Independent status lane, exclusive prepare/export admission, and captured context for results/errors/finalizers. Save rejection/cancellation is inside owned try/finally; a retired dialog cannot start an export. Old completion cannot clear a newer busy state. Preparing audio stops its own web player, removing the global `ttsStop` command.                                                                                                               |
+| Panel → copy output and scroll feedback                                                      | Visit/section-scoped copy feedback and owned timer cleanup; existing clipboard/output implementation unchanged. A dispatched copy remains a real output even when its UI feedback is retired. Scroll feedback timers reset at visit boundaries.                                                                                                                                                                                                                   |
+| Panel → `ReaderTransformTools.tsx` → transform / copy / Listen                               | Visit-keyed tools and per-instance scoped lanes; stale success/error/finalizers, cleared result copy feedback and unmount cannot alter the new result. Normal failures remain visible/retryable and Listen remains accessible.                                                                                                                                                                                                                                    |
+| Panel section picker; `ReaderPlaybackBar.tsx` → `ReaderVoicePicker.tsx`; Story `CastBuilder` | Reader supplies the visit scope and guards post-materialization selections. Pickers reset per visit; shared picker checks lifetime/scope before selection/focus/error/finalizer. Story's existing unscoped caller remains valid and gains unmount protection. Canonical shared voice ownership is still Stage 6.                                                                                                                                                  |
+| Playback bar → all 17 `src/i18n/locales/*/translation.json` export labels                    | Replaced hard-coded WAV labels with the selected `{{format}}`. M4B/MP3/WAV arguments and encoders are unchanged. Translation interpolation checks pass.                                                                                                                                                                                                                                                                                                           |
+
+New implementation/test paths: `ReaderDocumentSession.ts` and its test,
+`useReaderDocumentSession.ts` and its test, `ReaderTransformTools.test.tsx`,
+`ReaderVoicePicker.test.tsx`, `useReaderUnitAudio.test.tsx`, and
+`src/test/readerDocumentFixture.ts`. Existing changed paths are the five Reader
+components/hooks above, `readerLibrary.ts` and its test, `tests/app.spec.ts`, the
+17 locale files, and this ledger: **34 owned paths, 26 existing modified and 8
+new**. No source file was deleted. Deleted superseded authorities include
+`openGenerationRef`, `openingDocumentRef`, `activeDocumentGenerationRef`,
+`activeReaderDocumentIdRef`, `removingRef`, duplicate React document/removal/loading
+setters, and `readerRequestIsCurrent` with its comparator-only test. No migration
+switch, fallback authority or manual setup was introduced.
+
+`boundary-map.md`, `scope-review.md` and the admission-relative per-file patches
+record the complete changed scope, callers and protected flows. All 33 live
+implementation/test/locale paths were frozen before final checks; the ledger is
+excluded from that frozen verification scope.
+
+### Verification and practical limits
+
+| Evidence category                   | Actual result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend source                     | Build/typecheck, lint, notices and changed-file Prettier pass. **528 tests pass** across 97 files, including the Reader suite, translation integrity, scope/teardown, same-ID reloads, copy clearing, preset creation and audio URL lifetime.                                                                                                                                                                                                                                                                                                                                                                                 |
+| Browser                             | **All 114 Chromium scenarios pass**, including 13 new Reader races: late picker after reopen/unmount; restored per-book view settings; late page success/failure; stale cache status; retired/rejected/cancelled save dialogs; old prepare/export failure while new work is pending; rate change while current/prefetched audio drains; and late transform failure. Existing recording/prefetch/playback scenarios also pass. Native admission is mocked; media uses actual decodable browser WAV fixtures. This is not installed WebKit or hardware/provider acceptance.                                                     |
+| Fresh native source checks          | Reader's **30 Rust tests pass, 1 explicit opt-in timing test ignored**. Cargo check and Rust fmt pass. These include actual temporary SQLite transactions, queued read/removal claims and filesystem fixtures from Run 58. No native source/API changed in this slice.                                                                                                                                                                                                                                                                                                                                                        |
+| Retained source-equivalent evidence | All **648 native/Python/script paths** in the equivalence set retain Run 58 bytes/modes. Its full default 1,280-pass/71-ignored and mock 1,264-pass/59-ignored suites, strict Clippy and 223 Python checks are retained evidence; those full suites were **not rerun** in Run 59. No new real-provider/platform inference claim.                                                                                                                                                                                                                                                                                              |
+| Security/dependencies               | Fresh Bun audit fails on the same 3 jsdom → undici advisories: GHSA-xjj6-f33q-929c high, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472 moderate. Cargo audit fails on ctutils 0.4.3 / RUSTSEC-2026-0385 and updater → ZIP 4.6.1 / RUSTSEC-2026-0367/0368/0369, plus 8 allowed warnings. Deny also fails on unmaintained zbus_names/zvariant/zvariant_derive and yanked clipboard-win. pip-audit module/CLI remain unavailable. All seven maintenance paths remain unchanged. Strict scoped leak-scan result and any reproduced checksum false positives are in `checks-security-final.json`; unresolved findings block closure. |
+| Formatting                          | All 33 changed code/test/locale files pass Prettier. Whole-tree Prettier retains the same seven inherited failures, including historical ledger text; prefix and Run 59 entry are formatted separately. Earlier run history is byte-preserved.                                                                                                                                                                                                                                                                                                                                                                                |
+
+Controlled JavaScript timing on arm64 macOS / Bun 1.3.10: 200 samples per case.
+Visit-scope guard p50/p95 **3.00/8.23 ns**, or **3.20/5.11 ns** with 200 pending
+page lanes; request/check/finish under those pending lanes **286/469 ns**; replacing
+a visit including 200 page admissions **9.59/30.25 µs**. These are batched
+in-memory microbenchmarks, not native workers, hardware contention, recording,
+inference, paste, overlay or end-to-end playback latency. No new per-unit await,
+network, database, disk or model load was added; checks surround existing waits.
+Native hot-path code remains identical. Full latency acceptance remains open.
+
+UX guardrails were read and applied: primary workflows, layout/navigation, text
+contrast, keyboard/focus access and inline destructive Confirm/Cancel are retained.
+Opening a book over an existing viewer now exposes inline readable status and
+`aria-busy`. No added dialog/step or hidden control. Export labels match the
+selected format in every locale.
+
+### Material environment change and exact next action
+
+The expected model mirror is **connected now** at
+`/Volumes/AI Storage/Apps/Models/VoxJot`. `diskutil info -plist` verifies APFS,
+mount `/Volumes/AI Storage`, writable volume and UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`. This removes the disconnected-drive blocker;
+it does **not** verify prior artifact synchronization or checksums/file counts.
+No runtime/model/artifact/ranking changed or was copied/published in this UI slice.
+Pending artifact/mirror and clean OCR/Moonshine provenance acceptance remain.
+
+**Next:** implement native Reader per-document generation/use claims through
+pending/prefetched synthesis, preparation/alignment, page/extraction and export
+until actual worker drain; bind deletion/retention/cache cleanup to those claims
+without per-unit DB/disk/blocking locks. An already-started native export or
+transform/Listen is not cancelled merely by retiring a frontend result. Native
+cache creation after deletion remains unresolved. Cache-query resource error and
+canonical same-preset tuning/catalog invalidation ownership remain Stage 6.
+Continue runtime physical admission/setup graphs, canonical model readiness and
+artifact synchronization using the now verified drive, shared voice resources,
+actions/history and full required acceptance afterward.
+
+**Overall effort estimate remains about 65%; all seven stages remain incomplete.**
+Native/provider/platform/installed-app and full latency/security/artifact gates
+remain required. The strict scoped Gitleaks scan passes with CLI exit 0, **0 reported/unresolved findings**, 60 before/current source versions plus the stable verification records. No new allowlist/exclusion; inline allow comments are disabled and the ignore file is empty. The automation is verified ACTIVE. No new staging, commit,
+push/merge, installed-app rebuild/launch, notarization or distribution occurred.
+
+
+## Run 60: Native Reader generations and actual work drain
+
+October 25, 2026 continuation of the authorized rewrite. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`.
+Admission rechecked all 1,283 prior source bytes/modes, empty index, seven protected
+maintenance files, live instructions/assessment and absence of a competing owner.
+The final inventory has 1,287 source paths: **24 existing modified and four new
+paths** in this slice. No file is deleted. No additional checkpoint, stage, commit,
+push, merge, installed-app rebuild/launch or distribution is authorized or done.
+Evidence: `output/staged-rewrite/2026-10-25-stage5-reader-drain/`.
+
+### Mapped boundary and replacement
+
+Previously, Reader UI visits rejected stale results, but native audio used a plain
+book ID, created the cache directory per unit and owned independent preparation
+flags. Deletion did not wait for actual cache/child writers. A dropped waiter
+could leave a running inference/helper behind, so clearing its directory could
+race a late writer. Target owner: the existing native repository owns durable
+content generations, cached uses and exact drain-aware retirement.
+
+| Paths / contract                                                                                                                               | Implemented behavior and callers                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commands/reader/repository.rs`, new `repository/leases.rs`                                                                                    | SQLite schema2 commits generation with metadata/payload. Atomic v0/v1 initialization; prior usable archive survives failed upgrade/commit. One cached registry resolves opened generation strings without DB/disk/blocking locks. Uses are bounded per document and acquired before executor queues. Read tickets include actual queued/extracting work.                                                                                                                            |
+| `commands/reader.rs`, `commands/tts.rs`                                                                                                        | Read returns flattened `ReaderOpenedDocument` plus `handle`. Page/cache/status/prepare/unit/audiobook consume `document`, the opaque generation string. All actual workers own uses. Deletion's owned task survives disconnect, waits outside the repository mutex, then cleans and commits. A 30-second drain timeout keeps the row/cache with a retryable failure. Cleanup/commit failure repairs disposable storage before admitting new audio; it never replays cancelled work. |
+| `tts.rs`, `tts/execution.rs`, Story and HTTP callers                                                                                           | An optional retained resource follows the existing execution lease through the exact managed worker drain fence. Reader supplies its use; both Story and both independent HTTP render call sites supply none. Alignment manifest/output cleanup and encoder inputs remain held by their actual blocking workers. Native inference/output algorithms and unrelated engine lanes remain.                                                                                              |
+| `audio_policy.rs`                                                                                                                              | Retiring a document cancels weak web flags even after native rendering ends and advances canonical playback revision only for a matching active flag. A newer unrelated player survives. The recording/output admission bodies are unchanged.                                                                                                                                                                                                                                       |
+| Panel, Reader session/unit hook/wrappers, fixture, generated binding and `tests/contracts/native-api.ts`; authenticated HTTP read/synth/export | Every caller passes the opened handle; one string remains on per-unit IPC. No plain-ID fallback. HTTP synthesis schema rejects the retired field/object shape. HTTP auth, generic authenticated MCP transport and endpoint inventory remain. Strict browser fixture validates the generation before work.                                                                                                                                                                           |
+| Panel confirmed removal controls                                                                                                               | Inline confirmation, keyboard pre-confirm cancellation, busy status and keyboard error retry remain. Pending removal keeps its controls when another card is selected. Cancel is disabled after native submission because it cannot retract a cleanup/commit. Retryable failure re-enables both controls. Existing components, navigation, contrast and focus styling remain; no added user step.                                                                                   |
+
+Old authorities removed in this same slice: plain-ID Reader audio/page lookup and
+per-unit directory creation; independent never-cancelled prepare flags;
+`export_reader_audio`, its duplicate flat writer, two types, command registration
+and capability. All normal WAV/MP3/M4B exports still use the audiobook command.
+Retired exact namespaces drain before background pruning, without touching a new
+content generation. Legacy v1 files are inert and pruned in background control
+work; they are not consulted for audio. Interrupted-cleanup reconciliation remains
+open and is not represented as finished.
+
+### Changed paths
+
+- `docs/architecture/reader-document-ownership.md` (new)
+- `docs/architecture/staged-rewrite-progress.md`
+- `src-tauri/permissions/app-commands.toml`
+- `src-tauri/src/audio_policy.rs`
+- `src-tauri/src/commands/reader.rs`
+- `src-tauri/src/commands/reader/repository.rs`
+- `src-tauri/src/commands/reader/repository/leases.rs` (new)
+- `src-tauri/src/commands/reader/repository/leases/tests.rs` (new)
+- `src-tauri/src/commands/reader/repository/tests.rs`
+- `src-tauri/src/commands/reader/repository/tests/generations.rs` (new)
+- `src-tauri/src/commands/story_studio.rs`
+- `src-tauri/src/commands/tts.rs`
+- `src-tauri/src/http_api/mod.rs`
+- `src-tauri/src/lib.rs`
+- `src-tauri/src/tts.rs`
+- `src-tauri/src/tts/execution.rs`
+- `src-tauri/src/tts/execution/tests.rs`
+- `src-tauri/src/tts/tests.rs`
+- `src/bindings.ts`
+- `src/components/dictate/reader/ReaderDocumentSession.ts`
+- `src/components/dictate/reader/ReaderDocumentsPanel.tsx`
+- `src/components/dictate/reader/readerCommands.test.ts`
+- `src/components/dictate/reader/readerCommands.ts`
+- `src/components/dictate/reader/useReaderUnitAudio.test.tsx`
+- `src/components/dictate/reader/useReaderUnitAudio.ts`
+- `src/test/readerDocumentFixture.ts`
+- `tests/app.spec.ts`
+- `tests/contracts/native-api.ts`
+
+### Verification and practical limits
+
+| Evidence              | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native behavior       | **1,301 passed / 72 opt-in ignored** default; **1,285 passed / 60 opt-in ignored** mock configuration. Both include bindings freshness. Reader has **50 passing focused tests**, covering actual retained late WAV writers, abandoned deletion waiters, timeout/retry, independent books, stale generation rejection under held DB mutex, replacement/retention, restart, atomic schema rollback, namespace/link safeguards and failed-delete repair. The retained execution-resource test proves drain ownership.                                                                                                                                                                                                                                 |
+| Native quality        | Cargo check/fmt and strict all-targets Clippy pass in both configurations. Initial Clippy double-borrow failure was repaired; full native validation reran on repaired bytes. A later panel/test/doc-only clarification leaves every native byte unchanged; final frontend/browser validation reran. Retained-check equivalence records distinguish those epochs.                                                                                                                                                                                                                                                                                                                                                                                  |
+| Frontend and browser  | Final type/build, lint, **528 unit tests**, notices and changed-scope formatting pass. **114 Chromium scenarios** pass with strict handle fixture and confirmed-removal busy/disabled/error-retry assertions. These are mocked-native browser results, not installed Tauri or real-provider acceptance.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Python                | **223 pass**: 38 MLX, 173 Speech, seven generated-control and five receipt checks. Initial generic-venv invocation failed from absent source/pinned imports; those logs are retained. Corrected verification uses source PYTHONPATH and the documented unmodified production-pinned mlx_audio package. Its archive checksum and all 862 package files were reverified. No package source was patched or installed; this is source-fixture evidence, not app-managed provider readiness.                                                                                                                                                                                                                                                            |
+| Security/dependencies | Fresh Bun audit still fails on the same three undici advisories (one high/two moderate). Cargo audit still fails on ctutils 0.4.3 RUSTSEC-2026-0385 and ZIP4.6.1 RUSTSEC-2026-0367/0368/0369, plus eight allowed warnings. Deny also fails on unmaintained zbus_names/zvariant/zvariant_derive and yanked clipboard-win. pip-audit CLI/module are unavailable. These gates remain open; seven maintenance paths retain admission bytes/modes. Scoped Gitleaks reports three verified generated SHA-256 checksum false positives and zero unresolved findings, without a new exclusion; retained source bytes reproduce all three. Final leak/diff/preservation records are reported in `checks-security-final.json` and `final-preservation.json`. |
+| Formatting            | Changed code/docs and native formatting pass. Generated bindings retain exact canonical generator bytes and are excluded by existing `.prettierignore`. Whole-tree Prettier retains the same seven inherited failures. Ledger prefix/new entry are formatted through the API while all earlier run history is byte-preserved.                                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+Controlled macOS arm64 measurements after all other verification workers/listeners
+finished: 2,000 samples per use-admission case. Cached document-use acquisition,
+namespace access and drop p50/p95 **1375/1542 ns**, or
+**1375/1417 ns** during concurrent library queries. This path adds cached
+atomics/ArcSwap ownership, with one string on the existing IPC and no new database,
+disk, model load, protocol repair, blocking lock or await. Per-unit directory
+creation is removed. Expected inference/output latency is unchanged or improved;
+full app/provider latency is unverified.
+
+Reader control timing (200 samples/case, 200 retained rows): old file-cache read
+p50/p95 **174.42/188.29 µs**, new SQLite cached open
+**182.00/199.04 µs**, cached open plus durable recency
+**290.88/343.08 µs**, and open under concurrent library queries
+**307.58/416.46 µs**. These are explicit Reader control measurements;
+namespace setup/metadata checks occur outside per-unit inference. Speech execution
+warm worker roundtrip (1000 samples) p50/p95 **13.46/17.46 µs**.
+No new model ranking, microphone, audio-device, installed-app, cross-app delivery
+or hardware/provider/end-to-end latency claim follows from these fixtures.
+
+The expected external mirror is connected: `/Volumes/AI Storage/Apps/Models/VoxJot`,
+APFS UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`, reverified this run. No hosted
+runtime/model/manifest/checksum artifact changed in this slice; no HF/mirror write
+or artifact-sync claim. Required prior runtime synchronization remains open.
+The installed app remains untouched; prescribed rebuild/acceptance still needs
+separate explicit authorization after independent work is exhausted.
+
+### Exact next action
+
+Continue Stage5 native visit/audio-context cancellation for already-started
+transform/Listen/prepare/export and prompt helper/encoder cancellation while
+preserving actual drain claims. Reconcile orphan generation namespaces after an
+interrupted cleanup and complete app-managed Reader helper setup. Then finish
+canonical shared voice resources, remaining runtime/readiness/physical-resource
+ownership, typed actions/history and required native/provider/platform/artifact,
+security and full hot-path latency acceptance. Do not count required skips as
+success or pause the automation as complete.
+
+**Overall effort estimate remains about 65%; all seven stages remain incomplete.**
+The five-hour automation remains ACTIVE. Independent source work is actionable;
+no new permission request or blocker-only pause is warranted.
+
+
+## Run 61: Reader helper process supervision and shutdown drain
+
+October 26, 2026 UTC scheduled continuation (October 25 evening America/New_York).
+Branch/HEAD remain `codex/quality-rewrite` /
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`, with an empty index. All 1,287
+Run 60 source fingerprints/modes matched on admission and no competing owner or
+verification process was active. This slice changes **16 paths: 11 existing
+modified, three new, two superseded deleted**, for 1,288 final source files.
+The seven maintenance paths and all other source bytes/modes/diff sections are
+preserved. No additional commit/stage/push/merge, installed build/launch, model
+artifact, mirror or distribution write.
+Evidence: `output/staged-rewrite/2026-10-26-stage5-reader-helpers/`.
+
+### Mapped boundary and implementation
+
+Reader generations already retained real worker uses, but extraction/page still
+polled `try_wait` every 40 ms, killed only their immediate child and joined detached
+pipe readers that could hang on inherited handles. Oversized stdout was reported
+only after the child exited. Alignment used an uncancellable, unbounded
+`Command.output`. Target: reuse the existing supervised native speech command
+owner with explicit structured-output and diagnostic-tail policies.
+
+`owned_command.rs` now owns Reader extraction/page/alignment and native speech/LFM
+CLI trees. The TTS-local module and tests are moved/deleted, with every product
+caller updated. Complete Reader stdout is accepted at its cap or rejected at the
+first excess byte; stderr remains a bounded tail. Cancellation, timeout, output
+limit and process failures are typed. The unreaped Unix group leader reserves its
+identity until group stop; Windows retains its existing Job ownership. Exit and
+pipe observation remain event-driven; existing 20 ms cancellation observation runs
+only while a background command is active. No fresh runtime is created per job;
+the existing cached IO executor remains shared. Native speech tails/deadlines
+and Reader 180 s extraction/60 s page deadlines remain. Alignment retains its prior
+batch-duration policy while gaining document/caller cancellation and bounded logs.
+
+Extraction/page borrow their existing input/document cancellation flags. A
+cancelled extractor is terminal and never invokes fallback extraction; ordinary
+recoverable extraction failures still preserve Rust fallback. Document uses and
+alignment artifacts remain owned through actual helper supervision/reap, including
+abandoned waiting callers. Reading, units, cache keys, word timing, voice, language,
+rate, copy and chaptered WAV/MP3/M4B algorithms are unchanged.
+
+Native shutdown closes cached Reader admission on the existing deferred worker,
+permanently closes content/input generations and then waits for actual uses and
+admitted removals. Removal drops its weakly indexed claim before notifying; the
+wait registers before checking. A late failed/abandoned removal cannot restore a
+closed generation. Five-second drain timeout reports retryable failure and does
+not discard the actual worker claim. A normal restart retains the archive/cache
+and durable handles. Shutdown does not create a previously unused repository or
+open a database. This is helper/repository behavior, not installed-app acceptance.
+
+Complete path/trigger/owner review is in `scope-review.md`; the final patch and
+review copies retain the entire before/after scope. Public transport/generated
+bindings, authenticated Local API/MCP, frontend controls/contrast/focus/inline
+confirmation, audio/STT algorithms and built-in/system models are unchanged.
+No frontend edit or new UX step; prior UX guardrails remain applicable.
+
+### Changed and removed paths
+
+- `docs/architecture/reader-document-ownership.md`
+- `docs/architecture/staged-rewrite-progress.md`
+- `src-tauri/src/commands/reader.rs`
+- `src-tauri/src/commands/reader/helper_tests.rs` (new)
+- `src-tauri/src/commands/reader/repository.rs`
+- `src-tauri/src/commands/reader/repository/leases.rs`
+- `src-tauri/src/commands/reader/repository/leases/tests.rs`
+- `src-tauri/src/commands/tts.rs`
+- `src-tauri/src/lfm_audio_gguf.rs`
+- `src-tauri/src/lib.rs`
+- `src-tauri/src/owned_command.rs` (new)
+- `src-tauri/src/owned_command/tests.rs` (new)
+- `src-tauri/src/tts.rs`
+- `src-tauri/src/tts/cli.rs` (deleted; superseded)
+- `src-tauri/src/tts/cli/tests.rs` (deleted; superseded)
+- `src-tauri/src/tts/runtime.rs`
+
+### Verification and limits
+
+| Layer                             | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fresh native behavior             | Final **1,310 passed / 73 opt-in ignored** default and **1,294 passed / 61 opt-in ignored** mock configuration. Reader contributes **56 passing behavior tests**; the Reader-helper, shared-CLI and cached-use timing diagnostics run separately. New cases use actual Unix children, bounded complete 100 KiB output, active extraction supersession, killed descendants, real temporary SQLite removal with abandoned waiter, shutdown/removal drain/restart and shutdown timeout/retry. The generic owner preserves old normal/error/cancellation tests and adds continuous-writer cap, closed-pipe/no-deadline cancellation and nonzero status/diagnostic tests. |
+| Fresh quality                     | Build/typecheck, lint, notices and changed-doc formatting pass. Cargo check/fmt and strict all-targets Clippy pass in both configurations. Initial unused imports after replacing the old helpers were removed. After adding the shutdown-timeout case and Unix fixture module guards, both full native configurations and quality checks reran on final native bytes.                                                                                                                                                                                                                                                                                               |
+| Retained source-equivalent checks | All **465 frontend/browser paths**, **168 Python/runtime-resource paths** and **161 generated/hosted-contract paths** in their overlapping sets retain Run 60 fingerprints. Its 528 frontend tests, 114 mocked-native Chromium scenarios and 223 Python checks remain evidence; these suites were not rerun in Run 61. No new real-provider, model, device, native UI or Windows/Linux runtime claim. Both fresh native suites assert generated bindings freshness.                                                                                                                                                                                                  |
+| Security/dependency gates         | Fresh Bun audit remains failed on three jsdom→undici advisories (one high/two moderate). Cargo audit remains failed on ctutils 0.4.3 RUSTSEC-2026-0385 and ZIP 4.6.1 RUSTSEC-2026-0367/0368/0369, plus eight allowed warnings. Deny additionally fails on unmaintained zbus_names/zvariant/zvariant_derive and yanked clipboard-win. pip-audit module/CLI are unavailable. These gates remain open; no maintenance file was changed. Final scoped leak scan/triage, diff and preservation evidence are in `checks-security-final.json` and `final-preservation.json`; unresolved findings block closure.                                                             |
+| Formatting                        | Changed docs and Rust formatting pass. Whole-tree Prettier retains the same seven inherited failures. Ledger prefix/new entry are formatted separately and all Run 17–60 history is byte-preserved.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+Controlled macOS arm64 component timings after other validation processes/listeners
+finished: 60 samples/case. Direct short command output p50/p95
+**0.73/0.93ms**; Reader's owned capped helper
+**0.74/0.84ms**, or **0.73/0.80ms** with an independent
+helper active. The prior Reader 40 ms poll interval is removed in source; the direct
+command is a comparison fixture, not an installed old-Reader baseline. Shared
+native CLI diagnostic p50/p95 **0.74/0.91ms**, or
+**0.75/0.86ms** with another independent child active.
+
+Cached document-use timing (2,000 samples/case) p50/p95
+**875/1500ns**, or **1500/1542ns** under concurrent library queries.
+Replacing the validity boolean with active/retired/closed uses the existing cached
+atomic check; it adds no per-unit lock, disk, database, model load, serialization
+or await. Shutdown work/waits stay outside recording/inference/output/overlay.
+Expected hot-path latency remains unchanged, with improved helper exit handling;
+full recording/provider/end-to-end latency remains unverified. No benchmark row
+or model ranking changed.
+
+The expected mirror is connected at `/Volumes/AI Storage/Apps/Models/VoxJot`,
+APFS UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`, reverified. Repository model/runtime resources
+and hosted contracts retain their bytes; no HF/mirror sync is required for this
+native-only slice and no sync is claimed. Prior runtime artifact synchronization
+and installed/native/provider/platform acceptance still remain open. No installed
+rebuild is authorized in this run.
+
+### Exact next action
+
+Finish native Reader visit/audio-context cancellation for already-started
+transform/Listen/prepare/export and link the encoder's cancellation token to its
+document/caller flag. Replace remaining Reader setup/venv/pip lifecycle with
+app-managed cancellable verified preparation and reconcile generation namespaces
+after interrupted cleanup. Then finish canonical shared voice resources, remaining
+runtime/readiness/physical-budget ownership, typed actions/history and required
+native/provider/platform/artifact/security/full latency acceptance. Required skips
+remain incomplete; source fixtures do not make a visible provider usable.
+
+**Overall effort estimate remains roughly 65%; all seven stages are incomplete.**
+The five-hour automation remains ACTIVE; independent implementation remains
+possible, so no blocker-only pause or new permission request is needed.
+
+
+## Run 62 admission: deferred for active dependency maintenance
+
+October 26, 2026. Continued the same authorized rewrite, with branch/HEAD still
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517` and an empty
+index. Source inventory remains 1,288. Compared every source hash/mode to Run 61:
+only `.nix/bun-lock-hash`, `.nix/bun.nix`, `bun.lock`, `package.json`,
+`src-tauri/Cargo.lock` and `src-tauri/resources/THIRD_PARTY_NOTICES.txt` changed.
+Those are unrelated maintenance changes and are preserved.
+
+App status confirms **Vox Jot Dependency Maintenance**
+(`01a1784f-9b6a-7f80-8afc-ce54dcae7381`) has an `inProgress` turn in this project.
+Its latest progress moves from isolated frontend testing to Rust suites. A compact
+status refresh reconfirmed ownership; lack of a compiler process at one instant
+does not prove the owner is finished. The rewrite therefore defers implementation
+and repository tests under the explicit non-overlap instruction.
+
+Only this ledger is refreshed. No product source, command/API, model/runtime,
+benchmark, installed app, mirror, commit/index or distribution is changed. No new
+behavior, build, test, provider, platform, security or latency result is claimed.
+No previous dependency result is applied to the newly changed lockfiles. The
+current maintenance validation is pending with its owner. Source-before/current
+preservation and exact owner evidence are retained in
+`output/staged-rewrite/2026-10-26-stage5-reader-encoder-deferred/`.
+
+Exact next action: wait for that owner to complete, reread live guidance/status,
+and fingerprint the resulting checkout without reverting its maintenance. Then
+link Reader's encoder cancellation token to its document/caller flag while
+retaining MediaRuntime child/reap ownership, output staging and prior-export
+preservation. Keep any forwarding observer limited to explicit export control;
+add no per-unit inference/recording/output wait or lock. Native visit/context
+cancellation, Reader setup, interrupted cleanup and all other required gates
+remain open as recorded in Run 61.
+
+Overall effort estimate remains roughly 65%; all seven stages remain incomplete.
+The five-hour automation stays ACTIVE. This is a safe deferral, not a new need for
+user permission or a completion/blocker-only pause.
+
+
+## Run 63 admission: shared-checkout maintenance still active
+
+October 27, 2026 UTC scheduled continuation. Live guidance and branch/HEAD remain
+unchanged, with an empty index and 1,288 source paths. Six maintenance paths have
+advanced since Run 62: `.nix/bun-lock-hash`, `.nix/bun.nix`, `bun.lock`,
+`package.json`, `src-tauri/Cargo.lock` and
+`src-tauri/resources/THIRD_PARTY_NOTICES.txt`. All product source outside those
+paths retains its prior fingerprints/modes. Preserve the current maintenance;
+none is reverted or classified as rewrite work.
+
+**Vox Jot Dependency Maintenance** remains `inProgress` in this project. Its latest
+progress reports default native validation and proceeds to CI-mock Rust/final
+checks. The maintenance paths also changed between this admission's initial
+read-only inspection and fingerprint capture, confirming the overlap. Those
+reported tests are not this run's validation and are not applied to newly changed
+lockfiles. An instant without a compiler process does not establish completion.
+
+Under the explicit non-overlap instruction, no rewrite implementation or repository
+test starts. Only this ledger is refreshed; product/maintenance bytes, modes and
+diff sections are preserved against this admission. No API/runtime/model/artifact,
+installed app, benchmark, commit/index, mirror or distribution change. No new
+behavior, security, provider, platform or latency result is claimed. Formatting
+and diff/preservation checks cover this documentation-only update.
+
+Evidence: `output/staged-rewrite/2026-10-27-stage5-reader-encoder-deferred/`.
+Exact next action remains Run 62's encoder cancellation linkage: after the active
+owner completes, reverify its resulting checkout and connect the encoder token to
+the Reader document/caller flag while preserving actual child/drain/staging and
+prior output. Keep preparation outside hot paths. All broader implementation and
+acceptance gates remain open; the roughly 65% effort estimate is unchanged. The
+five-hour automation remains ACTIVE, with no user action required for this deferral.
+
+
+## Run 64: Reader encoded-export cancellation and staging ownership
+
+October 27, 2026 UTC continuation. Branch/HEAD remain `codex/quality-rewrite` /
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`, with an empty index. The completed
+**Vox Jot Dependency Maintenance** owner was verified before implementation.
+All 1,288 source fingerprints/modes matched its completed admission state, and no
+competing implementation/compiler was active. This slice changes **seven paths:
+six existing modified, one new, no deletions**, for 1,289 final source files.
+All seven protected maintenance paths and other source bytes/modes/diff sections
+are preserved. No commit/stage/push/merge, installed build/launch, model/runtime
+artifact, mirror or distribution write.
+Evidence: `output/staged-rewrite/2026-10-27-stage5-reader-encoder/`.
+
+### Boundary map and replacement
+
+Before: encoded Reader export retained its document/use and staging through its
+actual worker, checked the document around encoding and atomically published only
+completed output. Its media cancellation scope was unrelated to the canonical
+AtomicBool set by document retirement or caller cancellation. The running encoder
+could therefore continue until completion after cancellation. MediaRuntime already
+owned child execution, pipes, process-tree cancellation/reap and shutdown; it
+remains that owner.
+
+Replacement: a separate `FlagCancellation` derives a scoped evented media token
+from the existing document/caller flag. Its background observer exists only inside
+the actual encoding worker and stops on completion/drop. Early cancellation makes
+an already-cancelled token and starts no observer. Dropping the scope cancels only
+the derivative and aborts its observer; it never writes the parent flag or cancels
+another job. Existing `Cancellation`/`CancellationScope` production types/bodies
+remain byte-identical.
+
+`encode_reader_output` replaces the disconnected final encoder/publication block.
+The actual worker owns the document, derived scope and staging through existing
+MediaRuntime completion, even if the async waiter is abandoned. Document checks
+before start, after completion and before publication reject retired/cancelled
+results. Nonzero process exit and cancellation preserve the user's previous target;
+owned temporary inputs/outputs are removed after actual work completes. A failed
+encode leaves the still-open document available for a new request. Success retains
+the existing atomic replacement, codec/chapter/cover/cache algorithms. Direct WAV
+publication is unchanged. The existing native panel command and authenticated HTTP
+source export both converge on the same inner operation; no public command,
+binding, payload or authentication contract changed.
+
+### Complete changed scope and deleted authority
+
+- `docs/architecture/reader-document-ownership.md`
+- `docs/architecture/staged-rewrite-progress.md`
+- `src-tauri/src/cancellation.rs`
+- `src-tauri/src/commands/reader.rs`
+- `src-tauri/src/commands/reader/encoder_tests.rs` (new)
+- `src-tauri/src/commands/tts.rs`
+- `src-tauri/src/media_runtime.rs`
+
+The disconnected export-only `CancellationScope` authority is deleted. Its role is
+replaced by the scoped child of the canonical document/caller flag. No files or
+product flows were deleted. `ReaderExportArtifacts`/`encode_reader_output` are
+crate-visible for native behavioral fixtures, with no new public API. MediaRuntime
+adds only a `cfg(test)` immutable executable fixture constructor; its production
+body, app-managed bundle resolution, execution/decoding and shutdown are byte-identical.
+The new Unix-gated test module uses real temporary SQLite/use claims and actual
+media processes. Full admission-relative patches are in `review/` and
+`slice-final.patch`; `scope-review.md` records every path and caller.
+
+### Behavioral and quality evidence
+
+Fresh on the frozen six implementation/test/architecture paths:
+
+- Default Rust: **1,317 passed**, 74 explicit opt-in diagnostics ignored; mock Rust:
+  **1,301 passed**, 62 opt-in diagnostics ignored. Both full suites include the
+  unchanged generated-bindings freshness check. Reader behavioral checks total 61.
+- Five new encoder behaviors pass in both suites: early cancellation/no spawn;
+  document retirement stops the actual root/descendant before removal drains;
+  an abandoned waiter keeps its live inputs until the actual caller cancellation;
+  real encoder failure retains the previous output and permits a successful retry;
+  normal MP3/M4B publication produces audio that the bundled media runtime actually
+  decodes with nonempty samples and the expected rate/amplitude. These codec
+  fixtures use valid generated WAV input, not a real speech provider or installed UI.
+- Two new scoped-flag tests verify independent cancellation, early cancellation and
+  observer/parent-reference release on drop. Cargo check, strict all-targets Clippy,
+  strict mock Clippy and Rust format all pass.
+- Frontend build/typecheck, lint, license notices and changed architecture-doc
+  formatting pass. No frontend edit, new UI step or public binding change.
+  Prefix/new ledger entry are formatted separately; Run 17–63 history remains
+  byte-identical. Whole-repository formatting has the same seven inherited failures.
+- Fresh Bun audit passes. Cargo Audit still fails on ZIP 4.6.1 advisories
+  `RUSTSEC-2026-0367`, `RUSTSEC-2026-0368`, `RUSTSEC-2026-0369`; Cargo Deny also
+  fails on unmaintained `zbus_names`/`zvariant`/`zvariant_derive`. The former Bun,
+  ctutils and yanked clipboard-win findings are absent. Python pip-audit is unavailable.
+  Final scoped leak scan and diff/preservation checks are recorded in
+  `checks-security-final.json`/`final-preservation.json`; these do not waive the
+  remaining dependency security gate.
+
+Retained evidence is explicitly separate: the completed maintenance run reports
+528 frontend tests; this slice does not rerun them. Run 60's 114 mocked-native
+Chromium scenarios are historical and dependency updates prevent calling them
+current full-browser acceptance. Its 223 Python checks are source-equivalent retained
+evidence, not new runtime/provider acceptance. Run 64 fingerprints all 465
+frontend/browser, 168 Python/runtime-resource and 161 generated/hosted-contract
+paths against admission; those source sets are unchanged. No native GUI, real
+speech-provider, Windows/Linux desktop, installed-app, full artifact or hardware
+latency acceptance is claimed.
+
+### Latency and remaining gates
+
+No added wait/lock/database/disk/model load/serialization on recording, inference,
+post-processing, paste/output, overlay or per-unit synthesis. The new observer
+reads only the existing flag while a user-requested background encoder is running.
+Existing hot-path cancellation and production MediaRuntime byte identity is saved
+in `latency-source-boundary.json`. No frontend change, so focus, inline destructive
+confirmation, contrast and navigation are unchanged.
+
+A separate controlled opt-in run passes: 60 short process completions per arm,
+40 flag-forwarding samples after 1 ms observer warmup. Direct completion p50/p95
+is **0.891/1.028 ms**; forwarding scope completion is **0.734/0.814 ms**;
+flag propagation is **20.095/21.135 ms**. This small sequential process fixture
+supports only background control behavior; it does not establish a performance
+improvement or real-provider, concurrent-load, end-to-end or installed latency.
+Existing Reader helper/admission concurrent diagnostics remain historical evidence.
+
+The expected APFS model drive is currently absent (`Could not find disk:
+/Volumes/AI Storage`), expected UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`.
+No changed model/runtime/hosted artifact needs synchronization in this slice;
+required future hosted/mirror acceptance remains open. Required installed testing
+still needs the separately authorized notarized installed-app workflow.
+
+**Next exact action:** implement native Reader visit/audio-context cancellation so
+switching documents or contexts cancels all already-started transform, Listen,
+preparation and export requests while their actual workers keep uses through drain.
+Then finish app-managed Reader setup and interrupted-cleanup reconciliation,
+canonical shared voice resources and the remaining physical/runtime/readiness,
+typed actions/history, installed/provider/platform/artifact/security/full latency
+gates. This source slice is verified; stage 5 and all seven stages remain incomplete.
+Overall remains **roughly 65% by effort**, with no claim of measured acceptance
+percentage. The five-hour automation remains ACTIVE.
+
+
+## Run 65: Reader background-batch visit and audio-context ownership
+
+October 27, 2026 UTC scheduled continuation. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`, index empty.
+All 1,289 Run 64 final fingerprints/modes matched on admission; the completed
+maintenance owner remained inactive and no competing compiler/implementation was
+active. This coherent slice changes **23 paths: 21 existing modified, two new,
+no deletions**, for 1,291 source files. The seven protected maintenance paths
+and every unowned source byte/mode/diff section are preserved. No new commit,
+stage, push, merge, installed build/launch, model/runtime/hosted artifact, mirror,
+benchmark or distribution write.
+Evidence: `output/staged-rewrite/2026-10-27-stage5-reader-visits/`.
+
+### Mapped boundary and replacement
+
+The web controller already discarded stale preparation/export results and reset
+busy state on a new document or voice/rate/language/section context. Native jobs
+used unrelated caller flags plus durable generation claims. A document switch
+could therefore leave the old native batch running. Failed opens/removals must
+continue to leave the displayed document runnable. Authenticated HTTP source
+exports are independent jobs, with no webview lifetime.
+
+`ReaderVisits` replaces unscoped web-batch admission with one native window/visit
+owner. The existing document-open command returns an opaque visit along with the
+durable document handle; no extra setup RPC precedes a batch or unit. Two bounded
+lanes accept typed monotonic work and audio-context revisions and register the
+actual batch cancellation flag. Context replacement cancels both old lanes;
+explicit cancellation before admission rejects the late command; duplicate delivery
+and stale finalizers cannot revive old work or cancel a newer lane. Registry
+entries keep only weak flags. Generation/provider/encoder workers still own their
+actual uses/staging until completion/drain and preserve prior output on failure.
+AudioPolicy observes those flags and wakes its existing queued speech waits.
+
+The frontend controller now sends the native invalidation it previously only
+projected locally. A failed replacement open or failed removal suspends work
+without permanently closing the displayed visit. Replacement, successful removal,
+teardown and rejected late opens close only their captured visit. Native window
+epochs fence results crossing webview reload/destruction. App close is permanent;
+visits are bounded to 16 per window/64 total and excess admission fails honestly.
+Per-unit playback keeps its existing admission/cancellation owner and never enters
+the visit control mutex.
+
+### Complete scope, contracts and callers
+
+- `docs/architecture/reader-document-ownership.md`
+- `docs/architecture/staged-rewrite-progress.md`
+- `src-tauri/permissions/app-commands.toml`
+- `src-tauri/src/commands/reader.rs`
+- `src-tauri/src/commands/reader/visits.rs` (new)
+- `src-tauri/src/commands/reader/visits/tests.rs` (new)
+- `src-tauri/src/commands/tts.rs`
+- `src-tauri/src/http_api/mod.rs`
+- `src-tauri/src/lib.rs`
+- `src/bindings.ts`
+- `src/components/dictate/reader/ReaderDocumentSession.test.ts`
+- `src/components/dictate/reader/ReaderDocumentSession.ts`
+- `src/components/dictate/reader/ReaderDocumentsPanel.tsx`
+- `src/components/dictate/reader/ReaderTransformTools.test.tsx`
+- `src/components/dictate/reader/ReaderVoicePicker.test.tsx`
+- `src/components/dictate/reader/readerCommands.test.ts`
+- `src/components/dictate/reader/readerCommands.ts`
+- `src/components/dictate/reader/useReaderDocumentSession.test.tsx`
+- `src/components/dictate/reader/useReaderDocumentSession.ts`
+- `src/components/dictate/reader/useReaderUnitAudio.test.tsx`
+- `src/test/readerDocumentFixture.ts`
+- `tests/app.spec.ts`
+- `tests/contracts/native-api.ts`
+
+`read_reader_document` is now the window adapter returning `ReaderOpenedVisit`;
+`open_reader_document` retains the common generation-backed source operation used
+by both authenticated HTTP Reader open/export callers. Web `prepare_reader_audio_cache`
+requires a `ReaderWorkIntent`; web `export_reader_audiobook` accepts a typed request
+containing its work intent. The former positional/unscoped web admission is removed,
+with no compatibility fallback or second live batch authority. The independent
+HTTP export adapter retains its caller flag and invokes the same shared batch job;
+its external request/response and authorization boundaries remain unchanged.
+
+All frontend wrappers, production controller construction, native registration,
+app capability permissions, generated bindings and contract fixtures are reconciled.
+`scope-review.md` inventories every changed path/trigger/owner/verification. The
+cached per-unit command, speech/cache/alignment/encoding algorithms and actual
+worker/drain owners are byte-identical to admission. Native transform and
+transformed-result Listen integration are still explicitly unfinished; this run
+does not declare every Reader operation linked.
+
+### Verification and limitations
+
+Fresh source behavior/quality:
+
+- **1,322 default Rust tests passed**, 75 explicit opt-in diagnostics ignored;
+  **1,306 mock Rust tests passed**, 63 opt-in diagnostics ignored. Reader behavior
+  now totals 66 checks. Cargo check, strict all-targets Clippy, strict mock Clippy
+  and Rust format pass; full suites verify current generated native bindings.
+- Five new native visit tests use actual temporary SQLite generations/uses. They
+  cover reordered cancellation/admission, duplicates, stale cleanup, context/lane
+  replacement, window/document/kind/revision validation, weak flags, bounded visits,
+  window epochs, permanent close and independent source requests. A real supervised
+  encoder is cancelled through context replacement, cleans staging after reap and
+  retains the previous target; a new batch under the still-open visit is admitted.
+  Existing actual MP3/M4B decode/error/retry/drain tests remain passing.
+- **531 frontend tests passed**, plus build/typecheck, lint, notices and changed-scope
+  formatting. New checks verify production bridge payloads, two native batch lanes,
+  failed open/removal recovery, stale finalizers, rejected opens and teardown. Pure
+  test fixtures explicitly supply test bridges; production always uses native commands.
+- **116 Chromium scenarios passed**, including two new settings-change/native-cancel/
+  retry assertions and existing Reader open/remove/transform/page/playback behavior.
+  The harness uses real browser audio decoding with mocked native commands; it does
+  not establish installed Tauri/WebKit or real-provider acceptance. An initial new
+  browser assertion expected the Prepare button after successful preparation; the
+  correct Ready-state assertion is fixed and the full suite passes.
+- Full gates ran on 22 frozen implementation/test/architecture paths. Afterwards,
+  the generated contract fixture needed repository formatting. Its TypeScript AST
+  excluding trivia is proven identical; the other 21 paths are byte-identical.
+  The final contract-format check passes. Whole-repository formatting retains seven
+  inherited failures; the one newly detected contract-fixture failure is repaired.
+- Fresh Bun audit passes. Cargo Audit/Deny still fail on ZIP 4.6.1 vulnerabilities
+  `RUSTSEC-2026-0367`, `0368`, `0369` and Deny's unmaintained zbus family dependencies;
+  Python pip-audit remains unavailable. Dependency/security gates remain open.
+  The scoped leak scan's generated-source checksum findings are reproduced from
+  actual retained bytes, with no unresolved finding or new exclusion. Raw results,
+  triage, diff and preservation proof are in `checks-security-final.json`,
+  `secret-scan-triage.json` and `final-preservation.json`.
+
+Python's 223 Run 60 checks are retained source-equivalent evidence, not rerun here:
+all 168 Python/runtime-resource and 160 hosted runtime/contract paths are identical
+to admission. No installed-app, actual speech-provider/catalog/preset, microphone,
+Windows/Linux desktop or full artifact acceptance is claimed. The expected APFS
+model drive remains absent (`Could not find disk: /Volumes/AI Storage`), expected
+UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`. No runtime/model artifact changed in
+this slice, so no new artifact synchronization is required; broader synchronization
+acceptance remains open. Installed testing requires the separately authorized
+notarized installed-app workflow.
+
+### UX, latency and exact next action
+
+The UX guardrails skill and its heuristic/universal references were applied.
+Reader's open/view/play/prepare/export flow, visible busy/error/retry states,
+keyboard/focus behavior, text contrast, existing controls and inline removal
+confirmation remain. No extra UI step, layout treatment or background replay.
+
+New cached metadata locking is confined to explicit Reader open/batch/context
+control, with no disk/database/model/network work under that lock. It does not
+serialize inference or unrelated resources. No new setup RPC or await is added to
+per-unit playback, recording, inference, output/paste or overlay. Ten hot-path/
+worker files, the native unit command and downstream batch algorithms remain
+byte-identical (`latency-source-boundary.json`).
+
+A separate controlled native diagnostic passes: 2,000 cached document-use
+admissions per arm. Idle p50/p95 **2.083/2.291 microseconds**; under concurrent
+visit-control changes **1.958/2.125 microseconds**. This establishes only the
+controlled admission behavior, with no claim of performance improvement or actual
+provider/recording/paste/end-to-end/installed latency.
+
+**Next exact action:** extend this same visit/work owner to native Reader text
+transforms and transformed-result Listen, including popup/request cancellation,
+all provider failure/cancellation paths and actual worker retention through drain.
+Then finish app-managed Reader setup and interrupted-cleanup reconciliation,
+canonical shared voice resources and the remaining physical/runtime/readiness,
+typed actions/history and required installed/provider/platform/artifact/security/
+full latency gates. Stage 5 and all seven stages remain incomplete; overall remains
+**roughly 65% by effort**, not a measured acceptance percentage. The five-hour
+automation remains ACTIVE.
+
+
+## Run 66: Reader native transform and transformed-result Listen ownership
+
+October 27–28, 2026 scheduled continuation. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`, index empty.
+All 1,291 Run 65 final source fingerprints/modes matched admission. No competing
+implementation owner/compiler was active. This coherent slice changes **27 paths:
+25 existing modified, two new, no deleted files**, for 1,293 source files. The
+seven maintenance paths and all unowned bytes/modes/diff sections are preserved.
+No commit, stage, push, merge, installed rebuild/launch, runtime/model artifact,
+benchmark ranking, hosted/mirror or distribution write. Evidence directory:
+`output/staged-rewrite/2026-10-27-stage5-reader-transform-listen/`.
+
+### Boundary mapped before replacement
+
+Preparation/export already used native Reader visits; transform requests only
+fenced web results and generic Listen did not retain a Reader document. Native
+AI/speech could therefore outlive modal/visit/context cleanup. Their actual local
+execution owners already retained model/worker claims, but Reader claims were
+not attached. HTTP transforms and file-transcript speech are independent product
+callers and must keep their own request lifetimes.
+
+`ReaderVisits` now owns four typed lanes over bounded cached atomic snapshots.
+There is no visit control mutex on transform/speech admission. A winning CAS alone
+cancels prior actual job flags; failed retries cannot cancel the winning revision.
+Transform/Listen acquire the cached document use without requiring a disposable
+audio-cache directory. Audio-context changes cancel only audio lanes. Native
+window/visit/document identity, monotonic revisions, pre-admission cancellation,
+reload/teardown, weak registration and stale finalizers remain enforced.
+
+One extracted transform implementation preserves all four prompts, 24,000-character
+truncation, provider/model/key resolution, privacy policy and Apple option. The
+window command requires the visit intent/document. The authenticated HTTP route
+calls an independent adapter with the existing external request and response.
+Cancellation drops the remote future without claiming the remote server stopped.
+Apple blocking work retains its document until its actual call returns. Managed
+local AI transfers the optional retained resource into the existing execution
+owner, revokes on error/drop and keeps it through owned runtime retirement/reap.
+A failed cleanup retains the claims and retries cleanup only, without replaying
+inference. Repeated cleanup prunes dead cancellation observations while preserving
+live preparations; 200 repeated retirements verify the registry does not grow.
+The OS kill/reap failure branch itself was not fault-injected.
+
+Scoped `tts_speak_reader_document` materializes the existing selected preset with
+rate/language and uses the visit's exact flag as native playback cancellation.
+Recording, document retirement, voice/context change, modal close, Clear result
+and replacement Listen cancel that flag. The existing synthesis/worker lease
+retains the document through actual provider/server drain. Ordinary speech and
+file-transcript `tts_speak_reader` remain independent through the same engine.
+
+The frontend session supplies both native intents and the captured document;
+modal cleanup/clear/new transform retire Listen. Superseding Listen cancels only
+the old request, and an old finalizer cannot cancel its replacement. Current
+errors remain inline/retryable; late results/errors cannot update a replaced
+visit/modal. Text transforms survive voice/rate/language-only changes.
+
+### Complete file and caller inventory
+
+| Path                                                          | Trigger, owner, replaced behavior or contract                                                                      | Verification status                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `docs/architecture/reader-document-ownership.md`              | Durable document/visit/transform/Listen contracts and evidence limits                                              | Documentation/source contract review                                        |
+| `docs/architecture/staged-rewrite-progress.md`                | Updated latest scope, preserved prior history and exact continuation                                               | Documentation/source contract review                                        |
+| `src-tauri/permissions/app-commands.toml`                     | Normal app permission for scoped Reader Listen command                                                             | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/audio_policy.rs`                               | Caller-owned exact flag; cancelled admission preserves current playback                                            | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/audio_policy/tests.rs`                         | Exact flag, recording interruption, stale cleanup and rejected admission                                           | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/commands/reader.rs`                            | Window/visit/document transform adapter; independent HTTP adapter; old inline algorithm removed                    | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/commands/reader/transform.rs`                  | One preserved prompt/provider/privacy algorithm; dropped transport and retained blocking/local execution (new)     | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/commands/reader/transform/tests.rs`            | Pre-cancel, cancelled transport, late result, task prompts and actual blocking-worker retention (new)              | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/commands/reader/visits.rs`                     | Bounded cached CAS state; four lanes and actual weak flags; control mutex removed                                  | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/commands/reader/visits/tests.rs`               | Independent Transform/Listen/context flags, playback ownership and concurrent CAS watermarks                       | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/commands/tts.rs`                               | Scoped Reader Listen; existing materialization, limits and independent transcript command retained                 | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/http_api/mod.rs`                               | Authenticated external transform now calls independent common adapter; auth/request/response unchanged             | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/lib.rs`                                        | Register scoped Reader Listen in generated/runtime command list                                                    | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/llm_client.rs`                                 | Common transport takes optional retained execution resource; existing routing/privacy/TLS unchanged                | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/local_llm/session.rs`                          | Actual execution retains document through runtime retire/reap and cleanup-only retry; no request replay            | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/local_llm/session/tests.rs`                    | Abandoned local AI request retains resources while real retirement is control-blocked                              | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src-tauri/src/tts.rs`                                        | Common speech runner accepts exact flag/retained document through existing worker owner; unused helper removed     | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/bindings.ts`                                             | Generated Transform work/document arguments, scoped Listen and four-kind union                                     | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/ReaderDocumentSession.test.ts` | Native intent/document identity and modal/repeat Listen finalizers                                                 | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/ReaderDocumentSession.ts`      | Same request authority supplies native Transform/Listen intents and captured document                              | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`      | Only TransformTools parent supplies document/audio scopes and selected voice/rate/language to scoped Listen        | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/ReaderTransformTools.test.tsx` | StrictMode, close/clear/current/late failures and normal retry                                                     | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/ReaderTransformTools.tsx`      | Native intent before transform/Listen; modal/clear/new-result cleanup, existing visible inline errors              | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/readerCommands.test.ts`        | New scoped Listen wire contract/current errors; independent generic readback preserved                             | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `src/components/dictate/reader/readerCommands.ts`             | Scoped Listen unwrap; generic transcript readback remains available                                                | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `tests/app.spec.ts`                                           | Mock contract has four lanes; real browser verifies Listen close/clear/stale failure/retry and same-book transform | Fresh source/native/frontend/browser checks below; installed app unverified |
+| `tests/contracts/native-api.ts`                               | Formatted generated native API fixture; AST identical to bindings before full checks                               | Fresh source/native/frontend/browser checks below; installed app unverified |
+
+Production caller trace: only `ReaderDocumentsPanel` supplies TransformTools;
+its transform button calls generated `readerTransformText(work, document, text,
+task)`. Its Listen callback calls `speakReaderDocumentText`, then generated scoped
+Listen with the selected preset/rate/language. The generic readback wrapper's
+remaining product caller is `useMediaTranscription`; it still calls the generic
+Reader speech command without a document. The authenticated HTTP transform route
+uses `transform_reader_request`; both adapters call the same transform function.
+Native registration, permission, generated bindings, formatted API fixture and
+all tests were updated together. No compatibility fallback or second algorithm.
+
+Deleted old authorities/code: the inline transform implementation and web-only
+transform request path, mutex visit state, generic Reader-document Listen caller
+and unused playback-ticket helper. Retained valid existing algorithms, repository
+transactions/retention, audio/STT settings/leases, cache/reading/export, OCR,
+public API/MCP authentication, secure storage and built-in/system providers.
+
+### Fresh verification and evidence limits
+
+- Default Rust: **1,332 passed, 75 opt-in ignored**; alternate mock-transcription
+  configuration: **1,316 passed, 63 opt-in ignored**. Reader behavior contributes
+  **73 passing tests** in the default full suite. Checks, strict all-target Clippy
+  in both configurations and Rust formatting pass. Ignored cases are not claimed
+  as required native acceptance.
+- Frontend: **534 tests in 97 files**, build/typecheck, lint, notices and all changed
+  file formatting pass. The 26 focused Reader tests also passed. An initial full
+  build found two frontend typing issues (unsupported test `at`, null/void wrapper
+  result); both were repaired, then full native/frontend/browser checks reran
+  against the final frozen implementation. Earlier attempts are retained under
+  `before-typecheck-repair/`. Final review then found the repeated cleanup observer
+  growth edge; dead-observer pruning plus a 200-retirement test were added. Full
+  checks reran afterward; prior evidence is in `before-cleanup-registry-review/`.
+  No source repair follows the final checks.
+- Real Chromium: **117 scenarios passed**, including a new Listen close/clear/
+  stale-error/retry flow and native intent assertions. Native commands are mocked;
+  browser WAV decoding is real. This is not installed Tauri/WebKit proof.
+- Real macOS system speech adapter opt-in: **one passed**, two non-silent decodable
+  22,050Hz WAVs with **37,264 / 34,002 frames**, two chunks **787ms** in this fixture;
+  output error cleanup, partial-render cancellation and worker drain passed.
+  No audio device, installed app, normal catalog/preset path or full TTS benchmark
+  was exercised. No ranking data changed. Apple Intelligence itself was not invoked.
+- Python/runtime source equivalence: 168 Python/runtime paths and 160 artifact/
+  contract/resource paths are unchanged. Retain the prior **223 Python checks** as
+  source-equivalent evidence only; not freshly rerun or new provider acceptance.
+- UX guardrails were applied: preserve four visible task controls, Listen/Copy/
+  Clear, task busy state, role=alert errors, keyboard Escape/focus, contrast tokens
+  and existing removal confirmation. No new UI step/navigation/decorative style;
+  no `window.confirm`/alert. Installed accessibility remains unverified.
+- Fresh Bun audit is clear. Cargo Audit fails on ZIP 4.6.1 advisories
+  RUSTSEC-2026-0367/0368/0369; Cargo Deny also fails on unmaintained zbus-family
+  dependencies. Protected dependency/notice files are unchanged. Python pip-audit
+  is unavailable. These remain open gates, not repaired by this slice.
+- Whole-repository Prettier has the same seven inherited failures; changed files,
+  new ledger prefix/entry and architecture documentation pass. Historical ledger
+  bytes through Run 65 are preserved rather than rewritten. Generated API fixture
+  and bindings have identical TypeScript ASTs excluding trivia.
+- Strict scoped Gitleaks scans before/current owned files and evidence with an
+  empty ignore file and inline allow-comments disabled. Raw exit **1**, **3**
+  reproduced source SHA-256 false positives, **zero unresolved**; no new exclusion
+  or allowlist (only the unchanged exact project collection fixture). Final scan
+  manifest and triage records hold the exact bytes and reproduction proof.
+
+### Practical timing, separate from app acceptance
+
+No new normal-path network/disk/database/model operation, blocking lock, setup RPC
+or wait was introduced. Optional resource references travel with existing
+execution. Cancellation's 20ms observer is confined to explicit transform control;
+failed reap's 1s retry is background cleanup only. Per-unit playback does not enter
+the visit registry. Existing recording/paste/overlay algorithms are unchanged.
+
+Controlled native timings: cached unit admission, 2,000 samples each, idle
+p50/p95 **2083/2125**, concurrent visit-control load **2417/2625** nanoseconds.
+Recording admission, 10,000 samples each, quiet p50/p95 **833/1125** and
+interrupting playback **834/1166** nanoseconds. With four competing
+playback workers, 1,000 samples, p50/p95 **3208/9916** nanoseconds; unrelated
+inference admission **42/84** nanoseconds. These are measured coordinator/
+cached-admission values, not full inference/post-processing/paste/overlay/installed
+latency. Scheduler outliers/maxima are retained in the logs; no causal regression
+or end-to-end guarantee is inferred from these samples.
+
+### Remaining gates and exact next action
+
+Source-native transform/Listen visit wiring is implemented and tested in this
+slice; **stage 5 and all seven overall stages remain incomplete**. Required
+installed application, broader local/cloud/Apple provider, hardware, Windows/Linux,
+physical memory/compute admission, canonical readiness/voice resources, actions/
+history, security and full end-to-end latency acceptance remain open. The expected
+external AI Storage model mount is absent (`diskutil`: `Could not find disk:
+/Volumes/AI Storage`, expected APFS UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`).
+No applicable runtime/model artifact changed, so no current artifact/mirror
+publication was attempted. Future required artifact synchronization remains open.
+
+Next coherent source slice: map interrupted Reader namespace/cache cleanup and
+startup/reopen ownership, replace incomplete reconciliation with one native
+background owner without disk/database work on per-unit playback, preserve atomic
+repository failure/retry and actual worker leases; then finish app-managed Reader
+runtime setup and shared canonical voice resources. Continue required cross-stage
+runtime/readiness/physical-budget/actions/history work and final acceptance.
+No installed-app rebuild is authorized by this heartbeat; do not bypass the signed,
+notarized, stapled and Gatekeeper path or the separate authorization boundary.
+
+Overall remains **roughly 65% by effort estimate**. This is not a counted fraction
+of verified acceptance or an ETA. A reliable completion date is unavailable while
+required native/provider/platform/artifact/security acceptance remains unresolved.
+Independent implementation remains actionable. The five-hour automation remains
+**ACTIVE**; the objective is not complete.
+
+
+## Run 67: Reader interrupted-cleanup reconciliation and background ownership
+
+October 28, 2026 scheduled continuation. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`, index empty.
+All 1,293 Run 66 final source fingerprints/modes matched admission; no competing
+implementation owner/compiler was active. **Eight paths changed: six existing
+modified, two new, no deleted files**, for 1,295 source files. All seven protected
+maintenance paths and unowned bytes/modes/diff sections are preserved. No new
+commit, stage, push, merge, installed rebuild/launch, model/runtime artifact,
+benchmark ranking, hosted/mirror or distribution write. Evidence directory:
+`output/staged-rewrite/2026-10-28-stage5-reader-reconciliation/`.
+
+### Current behavior mapped and replaced
+
+The native archive already owned atomic SQLite metadata/content generations,
+retention, actual document/job claims and honest retryable removal. Cleanup had
+three separate authorities: inline old-JSON deletion during connection setup,
+a detached legacy scan on each cache preparation and detached per-generation
+prune tasks after retirement. Interrupted or failed cleanup left obsolete UUID
+namespaces with no restart reconciliation. Slow legacy file cleanup also held
+the repository mutex. Keep current audio/reading/cache/export algorithms and
+actual worker claims; use the database as the only durable library authority.
+
+One lazy `cleanup::Owner` now receives coalesced control notifications from
+successful initialization/list, content retirement, activation replacement and
+removal completion/drop. Retirement wakes it even for a stored unopened book
+with no in-process handle and no frontend library refresh. Construction/admission
+stay IO-free; no cleanup callback/lock/query/wait/notification is added per unit.
+The old per-generation/prereparation tasks and inline JSON deletion are removed.
+
+The owner snapshots canonical SQLite generations and live/retired document uses,
+then performs filesystem work outside the database mutex. It protects unopened
+books, valid/current generations, observed pending confirmed removals and actual
+busy retired workers. Independent drain futures do not block other garbage work.
+Folder discovery is streamed, with at most **128 candidates per batch**. Every
+batch is revalidated against a fresh canonical/live view after discovery, before
+deletion. New saves persist a fresh UUID before preparing its directory, so a
+new generation found during a sweep cannot be classified from an older view.
+A deterministic native-import-during-sweep test verifies this safety boundary.
+
+Only Reader hexadecimal document IDs, canonical UUID namespaces, known old digest
+WAV/word files and old native JSON payload names are scavenged. Unknown siblings
+and all current namespace contents remain; obsolete recognized namespaces are
+removed as owned units. Stable document parents stay to avoid racing activation;
+explicit confirmed removal still clears the full directory after its existing
+admission fence/drain. Static linked ancestors are refused, stale owned leaf and
+nested aliases are unlinked without deleting their targets. No adversarial
+ancestor-swap fault testing is claimed.
+
+Transient IO/SQLite read failures retry with bounded background backoff; unsafe
+ancestors/invalid canonical generations block traversal until normal control
+retries inspection. Migration/initialization failure cannot start destructive
+cleanup. Exact-leaf absence succeeds; every remaining namespace removal error,
+including partial traversal NotFound, retains a retry. Cleanup never deletes a
+stored library row or reports failed removal as success. Explicit removal keeps
+its original transactional failure/restore/retry contract. Partial NotFound
+classification was reviewed in source, not directly fault-injected; actual
+permission-error retry and missing-directory/idempotence paths are exercised.
+
+A supervisor lease is captured before dispatch, including never-polled futures.
+A separate pass lease travels with the actual blocking filesystem child after an
+async waiter disappears. Closed/drop repositories stop background admission;
+shutdown waits for both coordinator and actual pass within its existing bounded
+failure contract. Replacement coordinators cannot overlap an abandoned actual
+pass. Active document/model worker leases remain the real drain boundary.
+
+### Complete changed paths, contracts and callers
+
+| Path                                                              | Trigger/owner/replacement                                                                                                                                              | Verification                                                                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/commands/reader/repository.rs`                     | Shared native state plus sole cleanup owner; initialization/list/retirement/remove/shutdown hooks; explicit remove filesystem policy                                   | Native repository/transaction/retention/restart/failure/drain tests; cached resolve/use bodies identical   |
+| `src-tauri/src/commands/reader/repository/cleanup.rs` (new)       | Coalesced background supervisor, canonical/live snapshots, streamed bounded batches/fresh validation, retries/blocked results, actual pass/worker leases               | Fifteen native behavioral cases plus real cleanup-load timing; source security/error review                |
+| `src-tauri/src/commands/reader/repository/cleanup/tests.rs` (new) | Replacement/retention restart, unopened/current/new-during-sweep data, busy/independent work, rollback/remove failure, links/unknowns, retries, lifecycle and batching | Actual temporary SQLite/filesystem/WAV fixtures; full default/mock suites                                  |
+| `src-tauri/src/commands/reader/repository/leases.rs`              | Removed detached legacy/per-generation cleanup authorities and helpers                                                                                                 | Acquisition/release/cancellation prefix exactly admission-identical; existing preparation guards preserved |
+| `src-tauri/src/commands/reader/repository/leases/tests.rs`        | Retired-helper-only tests removed; repository-owner tests replace their legacy/drain/link behaviors                                                                    | Full native suite retains claim, preparation, cancellation and shutdown coverage                           |
+| `src-tauri/src/commands/reader/repository/tests.rs`               | Existing bootstrap/legacy tests await background retirement rather than synchronous deletion                                                                           | Original atomic/no-resurrection/linked-payload assertions preserved                                        |
+| `docs/architecture/reader-document-ownership.md`                  | Reconciler, canonical/actual-use protection, restart and shutdown/error contract                                                                                       | Changed format and complete scope review                                                                   |
+| `docs/architecture/staged-rewrite-progress.md`                    | Current summary, exact next action and this receipt; Run17-66 history preserved                                                                                        | Final preservation and scoped leak scan                                                                    |
+
+`ReaderRepositories::get` remains the only product repository constructor. Native
+Reader commands and authenticated HTTP routes use the same existing repository.
+`finish_remove` is the only explicit full-directory deletion caller and still
+requires confirmed removal's real drain/transaction owner. `prepare_cache` keeps
+only its existing activation/restoration callers and starts no background task.
+Public/native command arguments, events, permissions, generated bindings and
+frontend controls are unchanged. There is no second writable archive, persistent
+cleanup journal, compatibility fallback or hidden/manual setup path added here.
+
+### Verification and evidence limits
+
+- Default Rust: **1,345 passed, 76 opt-in ignored**. Alternate mock-transcription:
+  **1,329 passed, 64 opt-in ignored**. Each includes **86 Reader behavior tests**,
+  including **15 new cleanup-owner cases**. Strict all-target Clippy in both
+  configurations, Cargo check and Rust format pass. Required acceptance is not
+  claimed from ignored cases.
+- Frontend: **534 tests / 97 files**, build/typecheck, lint, notices and changed
+  documentation formatting pass. Source/frontend/API contracts remain identical.
+- Real Chromium: **117 scenarios pass**, using mocked native commands with real
+  browser audio decoding. This does not exercise the native filesystem owner or
+  establish installed Tauri/WebKit behavior; native temporary fixtures are separate.
+- Real macOS builtin speech adapter: **one opt-in case passed**, two non-silent
+  decodable 22,050Hz WAVs (**37,264 / 34,002** frames), **790 ms** for two fixture
+  chunks; output-error cleanup, partial-render cancellation and actual worker
+  drain passed. No audio device, installed app, full catalog/preset path or full
+  TTS benchmark was exercised; rankings unchanged.
+- Python/runtime: 168 relevant Python/runtime paths and 160 hosted contract/
+  resource paths are source/mode-equivalent. Retain prior **223 Python checks**
+  as source-equivalent evidence, not fresh provider/runtime acceptance. No Python
+  or managed artifact changed in this slice.
+- Initial focused checks caught two old synchronous cleanup assertions; they now
+  await real background completion. An initial strict Clippy run caught a decimal
+  Unix mode literal; it is corrected to octal. Review added missing native
+  unopened-retirement notification, fresh discovery revalidation and explicit
+  partial-error retry. Tests use atomic orphan publication to avoid racing the
+  scavenger while constructing a crash fixture. Earlier runs/reviews are retained
+  under `before-*/`; final full checks use the frozen implementation with no repair
+  afterward.
+- Dependency: fresh Bun audit clear; Cargo Audit/Deny still fail on ZIP 4.6.1
+  RUSTSEC-2026-0367/0368/0369 and unmaintained zbus-family dependencies. Protected
+  dependency/notice files are unchanged. `pip-audit` unavailable. These are open
+  gates, not resolved by the cleanup slice.
+- Whole-repository Prettier retains the same seven inherited failures; changed
+  files and new ledger prefix/entry pass. Historical Run17-66 bytes are preserved.
+  Strict scoped Gitleaks before/current files and evidence use an empty ignore file
+  and disabled inline allow-comments, with only the unchanged exact collection
+  fixture exclusion. Final raw/triaged/unresolved counts are recorded in
+  `checks-security-final.json`; generated-checksum matches must reproduce actual
+  retained bytes. No new exclusion or real credential is accepted.
+- Frontend deletion confirmation, visible busy/error/retry states, focus/keyboard,
+  contrast and existing component patterns remain byte-identical; no new UI step
+  or `window.confirm`/alert. Installed accessibility/normal-user paths remain open.
+
+### Latency and concurrency, separate from app acceptance
+
+Cached repository resolve/use and Generation acquisition/release/cancellation are
+byte-identical. There is no added per-unit cleanup query, disk IO, blocking lock,
+wait, notification or setup RPC, and no unconditional startup cleanup IO. Metadata
+snapshots use Reader's existing serialized database owner; filesystem work is on
+one background pass outside its mutex. Recording/inference/paste/overlay code,
+TTS execution and document unit/cache/export algorithms are unchanged. Full
+archive/UI/hardware/end-to-end latency is not established by these measurements.
+
+Actual concurrent reconciliation, **600 stale namespaces**, 2,000 admission samples
+per arm: idle p50/p95 **1333/1500 ns**; during background filesystem cleanup
+**1334/1542 ns**. The test waits for real deletion to start and verifies cleanup
+completion and the current namespace. Separate 2,000-sample visit-control test:
+idle **2083/2250 ns**, concurrent control **2375/2667 ns**. Recording admission,
+10,000 samples each: quiet **833/1125 ns**, playback interruption **834/1125 ns**.
+Under four competing playback workers, 1,000 samples: **2958/10208 ns**; unrelated
+inference admission **42/84 ns**. Logs retain maxima/scheduler outliers;
+no causal improvement or full app/installed latency guarantee is inferred.
+
+### Remaining gates and exact continuation
+
+Reader interrupted namespace/legacy cleanup has a verified native owner in this
+slice; **stage 5 and all seven overall stages remain incomplete**. Continue the
+Reader extractor/alignment runtime preparation/readiness and request lifetime
+boundary: trace `ensure_reader_python`, alignment setup and helper callers,
+complete normal app-managed setup/cancellation, and validate text plus PDF/DOCX/
+EPUB, alignment, playback/cache/export and retries through normal user paths.
+Preserve all algorithms and actual worker/document/model claims; keep setup off
+recording/inference paths. Then finish shared canonical voice resources and
+cross-stage physical resource/readiness/actions/history work and full acceptance.
+
+Installed application, broader Apple/local/cloud providers, hardware, Windows/Linux,
+artifact/mirror synchronization, dependency/security and full end-to-end latency
+remain open. No installed rebuild was authorized/attempted. The expected external
+AI Storage mount is absent (`Could not find disk: /Volumes/AI Storage`, APFS UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`); no applicable artifact changed or needed
+synchronization in this source-only slice. Do not claim global completion or
+substitute source/mock/provider fixtures for required native acceptance.
+
+Overall remains **about 65% by effort estimate**, not a counted acceptance fraction
+or reliable finish date. Independent source work remains actionable. The existing
+five-hour heartbeat is verified **ACTIVE**; no pause/delete, commit/push, installed
+rebuild/launch or distribution action is taken.
+
+
+## Run 68: Reader opening identity, setup cancellation and actual request drain
+
+October 28, 2026 scheduled continuation, received at 17:01 UTC. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`, index empty.
+All **1,295** Run67 final source SHA/mode records matched admission. No competing
+implementation owner/compiler was active. **23 paths change: 21 existing, two
+new, no files deleted**, for **1,297** source paths. All seven maintenance paths,
+unowned bytes/modes/diff sections and Run17-67 history are preserved. No commit,
+stage, push, merge, installed rebuild/launch, model/runtime artifact, benchmark
+ranking, hosted/mirror or distribution write. Evidence:
+`output/staged-rewrite/2026-10-28-stage5-reader-opening/`.
+
+### Boundary mapped and replaced
+
+The existing web session rejected stale opening results, while native Reader
+created its visit only after setup/extraction. Closing a modal, opening a different
+book or reloading a window could discard the result while setup continued.
+Window epochs fenced final publication but did not own the work. Repository
+per-document tickets reached same-ID supersession/removal, rather than the whole
+window opening lifetime. HTTP opening futures had no drop cancellation guard.
+Reader venv/pip setup used unbounded `Command::output`, and alignment setup ran
+synchronously on the shared async executor before the supervised aligner.
+
+`ReaderVisits` now reserves one opaque, window-bound visit before work starts.
+`read_reader_document` requires that visit. The only product caller uses
+`ReaderDocumentSession.reserveOpen` before the read; the bridge deduplicates its
+reservation and closes a response arriving after replacement/unmount without
+starting extraction. Active opening close cancels the same flag used by queued
+repository admission, setup and extraction. Cancelled admission checks after the
+existing async repository control wait and cannot supersede an independent read.
+Duplicate admission and foreign-window access fail. A closed token cannot revive;
+successful publication atomically makes that same visit ready with its handle.
+
+The opening guard cancels and releases its own slot on failure or abandonment.
+Actual blocking workers retain their ticket/use and flag until real completion,
+including process-tree reap. A successful ready visit survives opening-guard
+cleanup. Old cleanup cannot touch a replacement visit. Reload/destruction and app
+shutdown reach pending as well as ready visits. Bounds remain **16/window,
+64 total**, covering all pending and ready states; no tombstone accumulation or
+new cancellation registry is needed. The former window-epoch map, final-only
+allocation and old command signature are removed together.
+
+Authenticated HTTP document/source-export handlers retain authorization and their
+public arguments. They call the same underlying repository opening adapter with
+an independent drop guard, without a web visit. A dropped handler future cancels
+its flag; real network-disconnect delivery is not established by the async-abort
+test. Existing same-document repository supersession remains its prior contract.
+
+Venv creation and pip commands now use the existing owned-command supervisor:
+bounded diagnostic tails, **600-second deadline per setup command**, exact owned
+process tree and the request flag. Cancellation is checked before fallback and
+marker publication. Alignment setup is background blocking work retaining the
+actual document use before the unchanged alignment algorithm. PDF page setup
+uses its existing document flag. No package, runtime/model artifact, version,
+manifest or catalog changes occur here. Self-contained/versioned preparation,
+shared mutable-install ownership, readiness and page-render UI supersession are
+still required subsequent Reader work; these existing paths are not declared
+complete or normal-user accepted by this source slice.
+
+### Complete changed paths and caller contracts
+
+| Path                                                              | Trigger, ownership and verification                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/commands/reader.rs`                                | New `reserve_reader_visit`; mandatory visit for web read, independent HTTP guard, shared flag through setup/extraction; all setup commands supervised; page setup passes current flag. Native behavior/process tests, generated API and browser adapter checks. |
+| `src-tauri/src/commands/reader/repository.rs`                     | Caller-supplied read flag; cancellation checked after control wait before prior-request supersession. Existing atomic archive/retention/handle behavior retained; native queue/transaction tests.                                                               |
+| `src-tauri/src/commands/reader/visits.rs`                         | One registry now includes opening flags; removed epoch map/final-only allocation; existing reload/destroy/shutdown callers. Per-unit admission body identical; native visit tests.                                                                              |
+| `src-tauri/src/commands/reader/visits/opening.rs` (new)           | Reserve/admit/publish/drop, window identity, winning CAS, bounds and real-work flag. Six new behavior tests.                                                                                                                                                    |
+| `src-tauri/src/commands/reader/visits/opening/tests.rs` (new)     | Late/duplicate/foreign/concurrent admission, close/drop/reload/shutdown, limits/retry and independent cancelled read. Actual cached owner and native repository fixtures.                                                                                       |
+| `src-tauri/src/commands/reader/visits/tests.rs`                   | Existing fixtures enter real opening protocol; late reservation replaces old epoch assertion; timing adds concurrent opening churn. Previous ready-lane behavior retained.                                                                                      |
+| `src-tauri/src/commands/reader/helper_tests.rs`                   | Real setup tree cancellation, import use through drain, dropped async extraction without fallback/other-read cancellation; opt-in setup cancellation timing.                                                                                                    |
+| `src-tauri/src/commands/reader/repository/tests.rs`               | Queued cancellation versus active read; deterministic old JSON archive fixture after source cleanup drains. No production cleanup change.                                                                                                                       |
+| `src-tauri/src/commands/tts.rs`                                   | Only alignment setup moves to a blocking worker with the actual document claim and checks before/after setup. Synthesis/chunk/cache/export algorithms retained.                                                                                                 |
+| `src-tauri/src/lib.rs`                                            | Registers reservation command. Existing page Started/window Destroyed/shutdown hooks continue to use the one visit owner.                                                                                                                                       |
+| `src-tauri/permissions/app-commands.toml`                         | Adds reservation to existing native app-command permission. Public HTTP/MCP auth untouched.                                                                                                                                                                     |
+| `src/bindings.ts`                                                 | Native-generated reservation command and required read visit argument.                                                                                                                                                                                          |
+| `tests/contracts/native-api.ts`                                   | Regenerated/formatted fixture; Babel TypeScript syntax tree matches generator output exactly.                                                                                                                                                                   |
+| `src/components/dictate/reader/ReaderDocumentSession.ts`          | Pending reservation deduplication and close on replace/clear/removal/failure; successful ready visit survives finalization; prior book remains retryable.                                                                                                       |
+| `src/components/dictate/reader/ReaderDocumentSession.test.ts`     | Four added behavioral cases for pending/active cancellation, stale cleanup, dedup, failures/retry and independent removal.                                                                                                                                      |
+| `src/components/dictate/reader/readerCommands.ts`                 | Typed reservation bridge and visit argument; no extra per-unit command/setup RPC.                                                                                                                                                                               |
+| `src/components/dictate/reader/readerCommands.test.ts`            | Reservation/read argument/result/error contracts.                                                                                                                                                                                                               |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`          | Only product native read caller awaits reservation before existing read and view restoration. Visible loading/error/delete UI retained.                                                                                                                         |
+| `src/components/dictate/reader/useReaderDocumentSession.test.tsx` | Bridge fixture includes reservation; StrictMode/unmount evidence retained.                                                                                                                                                                                      |
+| `src/test/readerDocumentFixture.ts`                               | Shared typed bridge fixture includes reservation.                                                                                                                                                                                                               |
+| `tests/app.spec.ts`                                               | Reserved mock identities; three new browser cases for late reservation replace/unmount and active opening unmount/retry. Existing replace asserts close before response completion.                                                                             |
+| `docs/architecture/reader-document-ownership.md`                  | Updated lifecycle/setup/API and remaining limits.                                                                                                                                                                                                               |
+| `docs/architecture/staged-rewrite-progress.md`                    | Current summary, this receipt and exact continuation; earlier history retained.                                                                                                                                                                                 |
+
+Searches traced product read wrappers, native commands, generated contracts,
+permissions, HTTP document/source export, window callbacks, all setup callers and
+test aliases. There is no native compatibility overload or separate writable
+archive. The changed API is native-web only; HTTP/MCP public schema/auth remains.
+UX guardrails: no new user step, navigation/layout/contrast/component change,
+`window.confirm` or destructive affordance. Existing inline confirmation, visible
+busy/error, keyboard retry, focus and retained previous-document recovery remain.
+Installed Tauri/WebKit accessibility and actual user paths remain unverified.
+
+### Verification, evidence and independent limits
+
+- Default Rust: **1,354 passed, 77 opt-in ignored**; mock transcription:
+  **1,338 passed, 65 opt-in ignored**. Each includes **95 Reader behavior cases**,
+  nine newly added in this slice. Cargo check, strict all-target Clippy in both
+  configurations and Rust format pass. Ignored cases do not satisfy required
+  acceptance. Three timing cases and one real builtin speech case ran explicitly.
+- Frontend: **538 tests / 97 files**, production build/typecheck, lint, notices and
+  changed-file formatting pass. **120 real Chromium scenarios pass** with mocked
+  native commands and real browser WAV decoding; these do not prove native
+  extraction/setup, installed Tauri/WebKit or real audio-device behavior.
+- Fresh real macOS builtin speech adapter: **one opt-in pass**, two non-silent
+  decodable 22,050Hz WAVs, **37,264 / 34,002 frames**, **785 ms** for two fixture
+  chunks. Output-error cleanup, partial-render cancellation and actual worker
+  drain pass. No device, installed application, catalog/preset user flow, full
+  TTS benchmark or real Reader package/alignment preparation is claimed.
+- Python/runtime resources: **168 paths**, hosted contract/resource artifacts:
+  **160 paths**, all SHA/mode-equivalent to admission. Prior **223 Python checks**
+  are retained as source-equivalent evidence, not fresh provider/setup proof.
+  Generated model/control/installation resources are unchanged; no applicable
+  artifact was altered or required publication in this slice.
+- The first native pass exposed an existing old-archive fixture racing the live
+  reconciler: `library.json` disappeared before its copy. The fixture now drains
+  its source repository before publishing old files. No production cleanup
+  algorithm changed. The first new browser cases referenced a helper scoped to
+  another suite; that test-only helper is shared at file scope. Focused retries
+  and final frozen full checks pass. The first formatting comparison wrapper
+  needed normalization of prior warning prefixes; actual seven failures matched.
+- Fresh Bun audit clear. Cargo Audit still fails on ZIP 4.6.1
+  RUSTSEC-2026-0367/0368/0369; Cargo Deny additionally fails on unmaintained zbus
+  family dependencies. Seven protected maintenance files remain unchanged.
+  `python3 -m pip_audit --version` fails: module unavailable. These remain open
+  dependency/security gates.
+- Whole-repository Prettier retains the same **seven inherited failures**.
+  Changed files and separately formatted ledger prefix/new receipt pass;
+  historical Run17-67 bytes are preserved. Strict scoped Gitleaks scans before/
+  current source and stable evidence with empty ignore and disabled inline
+  allow-comments. Only the unchanged exact collection fixture exclusion remains;
+  generated checksum matches must reproduce actual bytes. Final raw/triaged/
+  unresolved counts are in `checks-security-final.json`.
+
+### Latency and concurrency, not full app acceptance
+
+Native cached repository resolve/document-use/audio-use and `ReaderVisits::admit`
+method bodies are byte-identical; generation acquire/release, audio policy,
+owned-command implementation, capture/inference/paste/overlay code and unit speech
+algorithms are unchanged. There is no new per-unit IO, model load, lock, query or
+RPC. One IO-free native reservation occurs only at explicit document opening.
+Alignment's same setup is moved to background blocking work. Dictation hot-path
+latency is expected unchanged by source equivalence, not established end to end.
+
+Fresh controlled samples: opening close through actual setup process reap,
+**n=8**, p50 **19.237 ms**, p95/max **20.764459 ms**. This is a native supervised
+sleep-process fixture, not pip/network/model/installed timing; no old setup timing
+baseline or statistically broad tail is claimed. Cached unit admission, **2,000
+samples/arm**: idle p50/p95 **2083/2166 ns**, concurrent visit control **2500/2625
+ns**, concurrent opening churn **2458/2667 ns**. Recording admission, **10,000
+samples/arm**: quiet **834/1125 ns**, playback interruption **834/1166 ns**.
+Under competing playback, **1,000 samples**, **2917/5458 ns**; unrelated inference
+admission **42/84 ns**. Logs retain maxima/scheduler outliers. These do not
+establish full inference, startup, IPC, overlay, paste, hardware or installed-app
+latency, nor a causal speedup versus prior measurements.
+
+### Exact continuation and required gates
+
+The opening identity/cancellation source boundary is implemented and behaviorally
+checked; **stage 5 and all seven overall stages remain incomplete**. Next map and
+replace Reader's mutable venv/bootstrap/alignment installation authority with
+normal app-managed, self-contained versioned preparation/readiness and safe
+shared install cancellation/activation. Keep an existing usable runtime on
+failure, preserve Rust import fallback and reading/audio algorithms, and keep
+setup off recording/inference. Then finish page-render UI request supersession
+and normal text/PDF/DOCX/EPUB, alignment, playback/cache/export/retry acceptance.
+Continue shared canonical voice resources and physical resource/readiness/actions/
+history work and full required cross-stage acceptance.
+
+No installed rebuild was authorized/attempted. Broader native/provider/hardware,
+Windows/Linux, artifact synchronization, dependency/security and end-to-end
+latency acceptance remain required. The expected external mirror is absent:
+`Could not find disk: /Volumes/AI Storage`, APFS UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`. No relevant artifact changed here; future
+applicable hosted/mirror synchronization must occur in its artifact session.
+Independent source work remains actionable; no permission request is needed now.
+
+Overall remains **about 65% by effort estimate**, not a counted acceptance fraction
+or reliable completion date. The verified five-hour automation remains **ACTIVE**.
+Do not mark the goal complete or pause it as complete from these source/browser/
+component-provider checks.
+
+
+## Run 69: October 28, 2026, 22:01 UTC scheduled slot — Reader runtime generations
+
+### Admission and mapped boundary
+
+Continued stage 5 from Run 68 on `codex/quality-rewrite` at checkpoint receipt
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`. All 1,297 prior final source SHA-256
+fingerprints/modes matched before editing, with an empty index and no competing
+implementation/compiler. Live AGENTS and the original assessment hashes match.
+Evidence is in `output/staged-rewrite/2026-10-28-stage5-reader-runtime/`.
+The seven maintenance files, unrelated dirty work and historical Run 17–68
+ledger bytes are preserved. Sixteen paths change: nine existing, seven new,
+no file deletions; final inventory 1,304. No new commit/staging/push/merge,
+installed build/launch, notarization or distribution.
+
+Before replacement, opening/page rendering and optional alignment shared one
+mutable `reader-runtime/.venv`. Missing version markers could clear it while
+another caller used it; alignment pip mutated the same environment. Cancellation
+belonged to one request, and Python discovery depended on environment overrides,
+Homebrew or PATH. A version marker did not establish usable imports. Existing
+supervised helpers, repository generations, algorithms and proportional timing
+fallback were sound and retained. `boundary-map.md` records this mapping.
+
+The replacement authority is one lazy native `ReaderRuntimes` owner, with separate
+extraction/alignment profiles, one coalesced job per profile, independent caller
+interest and actual process/generation claims. It is created without startup I/O.
+Cold preparation is background work; cached documents bypass it entirely.
+
+### Complete changed-path and caller inventory
+
+All rows are source/default-and-mock Rust verification unless another evidence
+kind is stated. Installed Tauri/WebKit/native UI verification remains unverified
+for every applicable row; real package/helper checks are distinguished below.
+
+| Path                                                        | Trigger/callers and resulting behavior                                                                                                                                                                                                             | Verification/limit                                                                                                                                                                                             |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/commands/reader/runtime.rs` (new)            | One lazy owner; independent Extract/Align slots, cached leases, coalesced jobs, exact package pins/imports, typed prepared/lazy interpreter access. Reader open/page and TTS alignment use it.                                                     | Native concurrent/cancel/restart tests; actual managed packages. No developer interpreter in product code.                                                                                                     |
+| `src-tauri/src/commands/reader/runtime/job.rs` (new)        | Independently cancellable interested callers, permanent job flag, bounded waiters, actual-drain result, shutdown deadline. One actual-interest predicate governs join/publication/removal.                                                         | Regression reproduced before fix; all-cancelled work cannot be adopted before the old waiter polls. Live peers remain usable.                                                                                  |
+| `src-tauri/src/commands/reader/runtime/install.rs` (new)    | Stable UUID candidates, per-profile filesystem writer, process-inherited shared generation claims, bounded/constrained receipts/report hash and atomic current/previous activation. Cleanup preserves current/prior/live/unknown roots.            | Independent owners never overlap install; restart, bad imports, failed activation, corruption, cancellation, symlink confinement and actual Unix child retention tests. Windows behavior source-reviewed only. |
+| `src-tauri/src/commands/reader/runtime/tests.rs` (new)      | Sixteen runtime behavior cases cover normal/error/cancel/control boundaries, including cached/missing/rejected document admission without setup.                                                                                                   | Default/mock each pass; deterministic pre-poll regression fails on old join code.                                                                                                                              |
+| `src-tauri/src/commands/reader/runtime/tests/real.rs` (new) | Explicit opt-in uses production package builder and existing bundled core checksum transaction in app-managed storage; actual five-format extraction, decoded PDF page, real Align imports and cached admission under independent setup.           | Fresh and reuse passes; not installed app, full ASR alignment/model readiness or ranked benchmark.                                                                                                             |
+| `src-tauri/src/tts/reader.rs` (new)                         | Private Reader core installation reuses TtsManager's verified archive transaction and existing published index/protocol descriptor.                                                                                                                | All four original archive bytes/digests verified; no copied digest authority. Network fallback and other platforms not executed.                                                                               |
+| `src-tauri/src/atomic_file.rs` (new)                        | Shared existing Unix rename/Windows replace-file primitive for activation metadata and completed audiobook output.                                                                                                                                 | Existing export/activation tests pass; no change to audiobook algorithm.                                                                                                                                       |
+| `src-tauri/src/commands/reader.rs`                          | Open resolves the managed runtime lazily after cache/size gates; page rendering acquires the Extract lease. Actual helpers retain leases through supervised drain. Removes old venv/marker/pip/bootstrap and Python discovery functions/constants. | Reader tests and actual helper formats/render pass. Normal extraction failures keep intended Rust fallback; cancellation remains terminal.                                                                     |
+| `src-tauri/src/commands/reader/helper_tests.rs`             | Existing process/deadline/layout/cancellation fixtures use a test-only typed interpreter.                                                                                                                                                          | Existing algorithm/helper tests retained; fixture PATH lookup is absent from product builds.                                                                                                                   |
+| `src-tauri/src/commands/tts.rs`                             | `run_reader_alignment` uses independent Align preparation; setup/helper workers retain the document and runtime claim. Existing export delegates the shared replacement primitive.                                                                 | Default/mock export/alignment tests; actual Align imports. Existing model auto-resolution is explicitly still unfinished.                                                                                      |
+| `src-tauri/src/tts.rs`                                      | Declares the Reader core adapter module.                                                                                                                                                                                                           | Native check/strict Clippy and both suites.                                                                                                                                                                    |
+| `src-tauri/src/lib.rs`                                      | Registers lazy runtime state, closes admission before shutdown and waits bounded actual setup drain alongside existing cleanup.                                                                                                                    | Native close/publication/shutdown tests; installed quit not exercised.                                                                                                                                         |
+| `src-tauri/src/commands/denoise.rs`                         | Corrects comments which claimed the removed Reader bootstrap was still shared; denoiser behavior unchanged.                                                                                                                                        | Native checks; denoiser runtime rewrite remains outside this slice.                                                                                                                                            |
+| `docs/architecture/reader-document-ownership.md`            | Documents runtime owner, jobs/leases, stable generations, lazy cached admission and remaining alignment/page/acceptance work.                                                                                                                      | Changed document formatting passes.                                                                                                                                                                            |
+| `docs/model-download-benchmark-runbook.md`                  | Records managed Reader preparation, real dependency lesson, security scope and mirror/ranking limits.                                                                                                                                              | Changed document formatting passes; no catalog/rank/hosted manifest edits.                                                                                                                                     |
+| `docs/architecture/staged-rewrite-progress.md`              | Refreshes current inventory and this run's evidence/blockers/exact continuation.                                                                                                                                                                   | Prefix/new entry formatted separately; historical ledger retained exactly.                                                                                                                                     |
+
+No frontend, public command signature, HTTP/MCP/auth contract, binding, helper
+Python, extraction/chunk/cache/export/speech algorithm or audio-policy hot path
+changes in this slice. Old `ensure_reader_python`, `ensure_reader_alignment_runtime`,
+`locate_reader_python`, marker/package constants, `run_python_module` and their
+callers are removed. A source/test multi-signal search confirms no remaining
+product references. Existing disk `.venv`/markers are unread and untouched;
+there is no legacy fallback or temporary second runtime authority.
+
+### Runtime transaction, errors and practical verification
+
+Each generation receives its own self-contained existing checksum-verified Python
+core; no link to a mutable shared interpreter. Pip runs only inside the candidate,
+with an isolated configuration, bounded supervised lifetime and a hashed JSON
+installation report. Package pins drive both installation and exact metadata/
+import validation. One atomic current/previous pointer activates completed
+receipts. Failed/cancelled preparation retains the prior usable environment;
+a completed candidate whose activation fails is revalidated/reused on retry.
+Linked/oversized metadata blocks safely, malformed pointer data recovers only
+validated receipts, and actual process claims prevent premature cleanup.
+
+Cancellation belongs to interested requests, not the first waiter. A live peer
+keeps preparation alive; last-interest loss permanently cancels the old job.
+A new request waits for its actual drain before starting another. Final review
+found a narrow gap before an old waiter polled its flag. The new regression
+failed with exit 101 in `interest-race-before.log`; joining now observes the old
+participants immediately, using the same predicate as publication/removal.
+Default/mock suites pass that regression. Shutdown permanently closes admission;
+a bounded timeout reports that actual jobs are still draining, retaining claims.
+
+The native packages retain PyMuPDF 1.24.14, python-docx 1.1.2, EbookLib 0.18 and
+faster-whisper 1.0.3. Actual Align import exposed its undeclared Requests use;
+the recipe now installs/validates Requests 2.34.2. Its version was checked against
+[PyPI](https://pypi.org/project/requests/) and the
+[official release notes](https://requests.readthedocs.io/en/latest/community/updates/).
+Installed-profile auditing then found setuptools 84.0.0 in both candidates.
+The recipes install/validate 84.1.0, the fixed version identified by the
+[setuptools advisory](https://github.com/pypa/setuptools/security/advisories/GHSA-xmj3-9gf7-h52w).
+This is candidate preparation, with no installed third-party source surgery.
+
+Real verification uses the production package recipe and verified bundled-core
+transport, not host Python or a repo venv. The actual interpreter is Python
+3.11.15. Text/Markdown, PDF, DOCX and EPUB return non-fallback extracted text
+(8–11 words in the small fixtures). The PDF page PNG decodes at 595×842 with
+eight positioned words. Both alignment-package imports pass. The final reuse
+run prepares/revalidates extraction in 345 ms and alignment in 950 ms; its
+`phase=cached-reuse` is explicitly not a fresh concurrent-install sample.
+Fresh-generation/concurrent results are recorded separately below and in logs.
+A disposable verification profile under app-managed model storage is removed
+only after successful actual owner shutdown, without touching usable profiles.
+
+Earlier failed real/compile checks are retained: the first fixture tried a
+platform-only PNG crate and was corrected to decode through managed PyMuPDF;
+initial Align import failed on missing Requests; then installed audits found the
+setup-tool vulnerability and the new recipes repaired current candidates.
+The final-review regression is a deliberate red/green test, not a hidden suite
+failure. Audit CLI argument corrections and the exact reports are retained.
+`scope-review.md` covers the entire changed boundary, including limits.
+
+### Validation and timing
+
+Fresh final frozen-source checks: default Rust **1,370 passed, 78 opt-in ignored**;
+mock **1,354 passed, 66 opt-in ignored**; each includes **111 Reader behavior tests**,
+of which 16 cover the new runtime owner. Native check, all-target Clippy with
+warnings denied for both variants, and format pass. Frontend build/type, lint,
+notices, changed-document format and **538 unit tests in 97 files** pass.
+All **120 Chromium scenarios** passed with a mocked native bridge and real browser
+WAV decoding. The only later source changes are native Job interest and its Rust
+regression; all executed frontend/browser/contract sources remain identical.
+Frontend checks run again on the final freeze. This is not native UI acceptance.
+
+Real built-in speech verification passes: two actual decodable outputs with
+37,264/34,002 frames at 22,050 Hz, 782 ms for both chunks. Output-error cleanup,
+partial-render cancellation and actual worker drain are asserted. This is a
+native adapter test, not installed catalog/preset selection or hardware playback.
+Prior 223 Python suite checks remain source-equivalent across 168 Python/runtime
+paths; 160 hosted/helper/contract paths are also unchanged. The new actual Reader
+package/document tests are fresh and separately recorded, rather than relabeling
+prior Python suites or smoke cases as a model benchmark.
+
+No new recording/inference/post-processing/paste/overlay network, disk, database,
+model load, blocking lock, await or serialization was added. The cached runtime
+path checks flags and clones an immutable cached generation. Cached document
+opens now avoid setup completely. Leases/audio-policy/owned-command/recorder/
+overlay source files retain their admitted bytes/modes. Cold generation setup is
+measured separately and does not enter per-unit recording/audio admission.
+
+Fresh controlled measurements, not installed end-to-end latency: eight opening
+cancellations reach actual child reap at p50 **19.181 ms**, p95/max **21.129 ms**.
+Cached document-unit admission p50/p95 is **2.083/2.208 µs** idle,
+**2.375/2.500 µs** during visit control, **2.334/2.542 µs** during opening control.
+Capture/playback admission p50/p95 is **0.833/1.125 µs** quiet,
+**0.834/1.125 µs** interrupt, **2.666/8.334 µs** competing playback, and unrelated
+inference admission **42/84 ns**. These bounded fixture/real-package measurements
+are not a recording-to-transcript/paste latency promise; required installed,
+real-provider/concurrent-model/platform measurements remain open.
+
+Final frozen-source fresh-generation verification also passed: extraction setup
+took **5,203 ms**, alignment environment **14,026 ms**. During observed independent
+Align core/package preparation, 2,000 cached Extract admissions had p50/p95
+**125/125 ns**, equal to idle **125/125 ns**. This uses the existing verified
+bundled core and may reuse package download caches; it is not a full network-cold
+installation benchmark. The disposable environments were removed after successful
+actual shutdown; current usable profiles remain unchanged. See
+`rust-reader-fresh-real-final.log` and `checks-reader-fresh-real.json`.
+
+### Dependency, artifacts, preservation and remaining work
+
+Bun audit is clear. Cargo Audit/Deny still exit 1 on ZIP 4.6.1 advisories
+RUSTSEC-2026-0367/0368/0369; Deny also rejects unmaintained zbus family crates.
+Current Reader extraction/alignment pip-audit 2.10.1 reports **21/38 distributions,
+zero vulnerabilities and zero skipped packages**. The original reports are
+retained. This does not clear the older tool in the unchanged shared published
+core or retained rollback environments, which remain separate security/artifact
+work. No protected dependency maintenance bytes/modes were changed.
+Whole-repository Prettier retains the same seven historical failures; changed
+documents and ledger prefix/new entry pass. Scoped strict Gitleaks reports 18 generated-checksum matches, each reproduced
+from actual retained bytes; zero unresolved findings. The default rules, empty
+ignore file, ignored inline allow comments and only the existing exact collection
+fixture exclusion remain. The evidence classifier was corrected to include
+admitted unowned files when reproducing their checksums; this adds no exclusion.
+Final preservation proves all unowned bytes/modes/diff sections, the seven
+maintenance paths, HEAD/index and historical ledger unchanged.
+
+Actual normal app-support Reader environments were created. Current extraction
+contains 3,307 regular files, 188,034,112 logical bytes; current alignment contains
+6,483 files, 333,201,983 bytes. Both and their retained prior generations have
+zero macOS metadata and zero symlinks; full hashes/counts/receipts/report provenance
+are in `reader-runtime-inventory.json` and `reader-runtime-file-manifest.json`.
+The four original core archive sizes/digests match the unchanged native index.
+No hosted core/model archive, manifest, checksum, catalog or ranking changed,
+so there is no matching hosted artifact to republish for this private app-built
+profile recipe. Broader prior publication/provenance gates remain open.
+The expected external APFS volume is absent: `Could not find disk:
+/Volumes/AI Storage`, UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`.
+Copying/verifying the new local Reader environments at
+`/Volumes/AI Storage/Apps/Models/VoxJot` remains blocked on that volume.
+No installed rebuild/launch, new commit, artifact distribution or mirror write
+was attempted. Source/browser/package proof is not a substitute for those gates.
+
+Exact next coherent action: finish stage-5 Reader alignment model readiness.
+Trace `reader_align.py`, `commands/tts.rs::run_reader_alignment`, preparation
+and all precise-alignment/error/cancellation callers; move its implicit model
+fetch/load into explicit app-managed, verified offline preparation with an honest
+ready/blocked/failed state and actual model/worker lifetime ownership. Preserve
+alignment/proportional timing algorithms and do not add per-unit preparation.
+Then finish page-render UI request supersession/close/retry ownership through
+ReaderDocumentSession/ReaderDocumentsPanel/readerCommands, with behavior tests.
+Canonical voice resources, physical memory/compute budgets, actions/history and
+all required normal-user/native/provider/platform/artifact/security/latency
+acceptance remain. All seven stages and the overall goal remain incomplete.
+The roughly **65%** effort estimate is not a measured accepted-feature fraction
+or a completion-date guarantee. Automation remains ACTIVE every five hours.
+
+
+## Run 70: October 29 scheduled slot — Reader offline alignment model
+
+This continues Run 69; coalesced October 29 heartbeats did not start overlapping
+implementation. Branch/HEAD remain `codex/quality-rewrite` /
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`; the October 18 checkpoint is already
+fulfilled. Live AGENTS and assessment hashes match admission. The 1,304 admitted
+files/modes, unrelated diff sections, empty index and all seven maintenance paths
+are preserved. Final scope is 21 changed paths (17 existing, four new), 1,308
+source files, no deletions. Historical Run 17–69 bytes remain exact. Evidence:
+`output/staged-rewrite/2026-10-29-stage5-reader-alignment-model/`.
+
+### Boundary mapped and replaced
+
+Prepare audio formerly ensured only the faster-whisper package environment. The
+helper accepted an alias/manifest/environment-selected model and could download
+weights/tokenizer while loading. Native accepted exit zero without verifying the
+reported timings, discarded failures into logs and disabled preparation once WAVs
+existed. Ordinary per-unit playback never called this aligner and already had
+complete proportional highlighting; retain that algorithm and explicit batch
+behavior.
+
+One bundled `reader-alignment-model.json` now pins
+[Systran/faster-whisper-base](https://huggingface.co/Systran/faster-whisper-base)
+revision `ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66`, five publisher files totaling
+147,884,932 bytes. The existing native verified HF transaction checks SHA-256 /
+publisher Git-blob digests, preserves resumable staging and activates a
+preparation-only source cache. Each candidate Align generation receives its own
+verified copy with bounded cancellation checks. Model files validate before
+atomic runtime activation and cold reuse; the generation's actual process claim
+protects them through helper drain. Failed/cancelled replacement leaves the usable
+prior runtime intact. Extraction and cached runtime admission do not acquire the
+alignment model. The native descriptor and frontend download size share that one
+manifest; there is no new user model alias/catalog row or benchmark ranking.
+
+The helper requires an absolute complete local model directory, enables offline
+loading and preserves CPU/int8, one-load-per-explicit-batch transcription and word
+mapping. All-cached precise batches skip the helper. There is no model load on
+ordinary Reader playback and no need to retain an idle ASR model between manual
+batches. Shared physical-resource budgets remain a broader unfinished boundary.
+Native checks helper totals against valid sidecar contents and returns tagged
+`skipped`, `succeeded` or retryable `fallback` with actual counts/reason. Missing or
+invalid timings can be retried after audio is ready. Proportional playback/export
+remains usable on optional model/alignment failure; cancellation stays terminal.
+A private temporary manifest is owned by the actual blocking worker until child
+reap, including dropped awaiting futures.
+
+### Changed files, callers and normal/error paths
+
+| File                                                             | Trigger/owner/callers                                                                                    | Verified behavior and limits                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/resources/python/reader-alignment-model.json` (new)   | Canonical internal support-model plan, read by native and UI                                             | Immutable revision, five publisher sizes/digests; actual cache and generation files verified. Original publisher bytes are retained.                                                                                                                                                                |
+| `src-tauri/src/commands/reader/runtime/model.rs` (new)           | Align candidate setup and validation                                                                     | Existing native HF verified staging, bounded 64 KiB copy, cancellation before read/write, safe regular paths, digest validation. Preparation cache never selects executable model state.                                                                                                            |
+| `src-tauri/src/commands/reader/runtime.rs`                       | `Packages::descriptor/build/validate`, `Lease`                                                           | Only Align descriptor includes model. Candidate root/model and Python share exact lease; Extract descriptor unchanged.                                                                                                                                                                              |
+| `src-tauri/src/commands/reader/runtime/install.rs`               | Activation/reuse and regular-directory guards                                                            | Every `Builder::validate` caller receives candidate root. Same atomic current/previous receipt and actual-process claim behavior.                                                                                                                                                                   |
+| `src-tauri/src/commands/reader/runtime/tests.rs`                 | Fixture builder implementation                                                                           | Updated complete trait contract; existing cancellation, coalescing, rollback and drain checks still pass.                                                                                                                                                                                           |
+| `src-tauri/src/commands/reader/runtime/tests/real.rs`            | Opt-in actual managed setup/import/render/alignment diagnostic                                           | Five formats, valid PDF PNG, fresh/cached preparation, concurrent cached admission and real offline spoken word sidecar. No rank/full-suite or installed claim.                                                                                                                                     |
+| `src-tauri/resources/python/reader_align.py`                     | Native batch helper                                                                                      | Removes manifest/env/alias model selection and inference-time fetching. Requires local complete files before import; offline local-only faster-whisper load. Existing alignment math unchanged.                                                                                                     |
+| `tests/python/test_reader_alignment.py` (new)                    | Helper offline/error/math/output acceptance                                                              | Seven checks: missing/alias model rejection before import, ignored legacy override, offline arguments, required CLI, monotonic words, failed/empty outputs and atomic actual count.                                                                                                                 |
+| `src-tauri/src/commands/tts.rs`                                  | Tauri prepare command and batch worker                                                                   | Valid sidecar counts drive result; partial/failure remains retryable, cancellation cannot publish completion. Private manifest permission/lifetime owned through actual helper return. Five new native outcome/security cases.                                                                      |
+| `src/bindings.ts`                                                | Native generated command/type contract                                                                   | Required `ReaderAudioCachePrepareResult.alignment` tagged result generated with repository command.                                                                                                                                                                                                 |
+| `tests/contracts/native-api.ts`                                  | Frontend/native fixture                                                                                  | Exact formatted generated binding and identical syntax tree, not a second hand-maintained schema.                                                                                                                                                                                                   |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`         | Sole `ReaderPlaybackBar` parent and prepare handler                                                      | Stores only view-local outcome, resets on visit/audio context/voice/rate/language replacement; existing request generations reject late result/error.                                                                                                                                               |
+| `src/components/dictate/reader/ReaderPlaybackBar.tsx`            | Existing Prepare action/playback controls                                                                | Canonical first-use size; busy/precise/fallback status; keyboard `Prepare word timings` / `Retry word timings`; only verified precise success says Ready. Same accessible button patterns, readable muted token, live status and description.                                                       |
+| `src/components/dictate/reader/ReaderPlaybackBar.test.tsx` (new) | Rendered feedback/action cases                                                                           | Four checks for accessible description/focus/callback, usable retry, honest precise/reset and busy/duplicate suppression. Browser separately proves real decoded playback.                                                                                                                          |
+| `tests/app.spec.ts`                                              | Mocked-native browser harness                                                                            | Two added normal flows prove model failure → real WAV playback → keyboard retry, and late fallback suppression. Existing cache-status assertion now distinguishes audio-ready from precise-ready. One-off dated screenshot capture removed after visual inspection; behavioral assertions retained. |
+| `playwright.config.ts`                                           | Browser output device fixture                                                                            | Documented Chromium `--disable-audio-output` selects a test output stream while retaining real WAV decoding/clocks; no browser API/clock assertion patched. Physical device/installed acceptance remains separate.                                                                                  |
+| `src-tauri/src/artifact_install.rs`                              | `DirectoryInstall` and `reserve_existing_destination`; additional caller `tts/lfm.rs::prepare_installed` | Opaque nonclone exclusive writer reservation explicitly unlocks on native owner drop; inferred LFM guard lifetime unchanged. Shared model-reader/process leases retain their separate actual-drain contract.                                                                                        |
+| `src-tauri/src/artifact_install/tests.rs`                        | Reproduced installer-lock failure                                                                        | Duplicated descriptor held the previous completed writer lock: deterministic red before / green after. Both fresh install and existing-destination reservations exclude live competitors and release with owner.                                                                                    |
+| `docs/architecture/reader-document-ownership.md`                 | Durable ownership contract                                                                               | Documents canonical offline model, actual worker lifetime, retry/fallback and remaining page/resource/native gates.                                                                                                                                                                                 |
+| `docs/model-download-benchmark-runbook.md`                       | Model/setup/verification operations                                                                      | Records canonical publisher source, original digests, first-use bytes, actual spoken check, unchanged rankings and mirror/installed limits.                                                                                                                                                         |
+| `docs/architecture/staged-rewrite-progress.md`                   | Durable run owner                                                                                        | This current summary/inventory and Run 70; previous historical entries retained byte for byte.                                                                                                                                                                                                      |
+
+No new destructive action or confirmation step is introduced. Existing removal
+confirmations remain. No placeholder, hidden model bridge, developer-only runtime,
+source patch, fallback alias or duplicate selection authority is added.
+
+### Verification and failures kept visible
+
+| Evidence category                  | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Default/mock native source         | **1,379 passed / 78 ignored** and **1,363 passed / 66 ignored**; 114 Reader cases including 19 runtime cases plus five TTS alignment cases. Check, both strict all-target Clippy variants and rustfmt pass. Required opt-in acceptance is not inferred from ignored counts. `checks-native.json`, `native-counts.json`.                                                                                                                                                                                                                                                        |
+| Frontend source                    | **542 tests / 98 files**, build/typecheck/lint/notices and changed formatting pass. After later native-only reviews the executed frontend/binding/helper sources are hash-verified; final edits only remove the dated screenshot side effect and duplicate documentation word. Final build/lint/format and nine browser checks cover that cleanup.                                                                                                                                                                                                                             |
+| Python helper                      | **Seven tests pass**; actual pinned-runtime import/model execution checked separately. Prior broad Python evidence covers the 167 unchanged admitted source/resource paths only; changed helper is explicitly excluded. `retained-check-equivalence.json`.                                                                                                                                                                                                                                                                                                                     |
+| Browser                            | Last full run **119 passed / three timeouts**; previous **118 passed / four failures**, one explicitly `ERR_NETWORK_IO_SUSPENDED`. Final **nine affected/new scenarios pass without retries**. Earlier audio-clock failure was reproduced in a SHA-identical isolated Run 69 control; documented Chromium test output fixed the clock path. Host pause/suspension is plausible, not a proven cause of every timeout. Full-suite reliability remains unresolved; no clean 122-case claim. `browser-final-serial.log`, `browser-final-affected.log`, `browser-output-review.md`. |
+| Actual managed document/model path | Production core/package/model staging → validation → activation passes under normal app-support storage and in a disposable fresh profile. TXT/MD/PDF/DOCX/EPUB extracted; PDF decodes to 595×842 PNG. Local-only real spoken alignment yields 14 monotonic records ending 6,475 ms. Disposable profiles removed after successful owner shutdown. `checks-reader-real.json`, `checks-reader-fresh-real.json`.                                                                                                                                                                  |
+| Transfer/retry                     | First real large-file send failed; retained staging and an unchanged native retry completed. Primary publisher HEAD/range probes succeeded, but the original failure cause was not proven. No TLS bypass, transport repair or ad hoc product retry added. Native metadata/model verification and later fresh generation pass.                                                                                                                                                                                                                                                  |
+| Native cancellation/cleanup        | Existing independent-job cancellation/retry/rollback and inherited-process drain tests pass. Model copy checks cancellation between bounded chunks; private input uses actual worker ownership and permission assertion. Red/green installer descriptor-copy regression retained.                                                                                                                                                                                                                                                                                              |
+| UX/accessibility                   | Guardrails and heuristic/universal references used before frontend work. Existing navigation/primary controls preserved, visible status and canonical size, keyboard focus/Enter retry, readable existing tokens and no browser confirm dialog. Saved fallback screenshot inspected. Browser tests use mocked native admission and real decoded WAV, not native speakers.                                                                                                                                                                                                      |
+| Security/dependencies              | Bun clear; current Reader package audits 21/38 distributions, zero vulnerabilities/skips (`pip-audit 2.10.1`). Cargo Audit/Deny still fail inherited ZIP 4.6.1 advisories; Deny also flags unmaintained zbus family. Shared published core/retained old rollback setup-tool advisory remains. Strict scoped leak scan and final preservation are recorded in separate final evidence, with generated checksum matches verified against actual bytes, not newly excluded.                                                                                                       |
+| Formatting                         | Changed sources/docs and ledger prefix/new entry pass. Whole repository retains exactly the same seven inherited Prettier failures, including historical ledger formatting. Do not rewrite earlier history to hide this gate.                                                                                                                                                                                                                                                                                                                                                  |
+
+### Timing, artifacts and remaining work
+
+The final reused-runtime diagnostic measured Extract admission/setup 425 ms and
+Align 4,603 ms. The disposable fresh generation measured 8,678 ms and 37,919 ms;
+it reused a verified native model source cache and package/core caches, so it is
+**not a network-cold benchmark**. Actual spoken alignment took 1,105 / 1,392 ms
+for one batch, not model rankings. Cached runtime admission during independent
+fresh Align preparation was p50/p95 **209/250 ns**, equal to that run's idle
+209/250 ns (2,000 observations each). Cached document/audio admission with
+concurrent visit controls was p95 2,541 ns versus idle 2,125 ns; opening
+cancellation through actual reap p95 21.37 ms (eight observations). Built-in speech
+decoded two chunks in 799 ms. Audio-policy microbenchmarks are in
+`measured-timings.json`; none establish recording/stop-to-transcript/paste/overlay,
+physical device or installed end-to-end latency. No new network/disk/model load,
+blocking lock or extra wait is added to those hot paths; new model work is explicit
+cold preparation. The five hot-path/worker source files are hash-identical.
+
+Current/previous runtime receipts and file inventories are hash-verified, including
+five model files / 147,884,932 bytes, zero macOS metadata. All four original hosted
+core archives still match their index sizes/SHA-256 and contain neither modified
+Reader source; original publisher weights are unchanged. No hosted archive/index,
+rank/corpus or publisher content was changed or uploaded. New local derived Align
+runtime/model bytes still need their applicable external mirror. The expected
+APFS volume is absent (`Could not find disk: /Volumes/AI Storage`, UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`); no fake mount or alternate drive was used.
+Installed app rebuilding/launching, notarization and distribution were not
+requested or attempted.
+
+Exact next source action: trace `ReaderDocumentsPanel` page render requests and
+`renderingPagesRef` through native page-render work, replace any missing request
+ownership/cancellation boundary, and verify real PDF output, supersession,
+concurrent rendering, visit replacement, retry and actual process drain. Preserve
+the full-browser reliability issue as a separate open check. Then continue
+canonical voice resources, typed durable actions/revisions/history and remaining
+physical/runtime/readiness work. Required installed/provider/platform, mirror,
+security and end-to-end latency acceptance remain. Overall effort stays roughly
+65%; all seven stages remain incomplete. The existing automation remains ACTIVE
+every five hours. No further commit, staging, push or merge is authorized.
+
+
+## Run 71: October 31 scheduled slot — Reader page request ownership
+
+This continues the next unfinished Reader slice after Run 70, without restarting
+the audit. Branch/HEAD remain `codex/quality-rewrite` /
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`; the authorized October 18 checkpoint is
+already fulfilled. Live AGENTS/assessment hashes match admission, all 1,308 admitted
+source files/modes match Run 70, and no competing implementation/compiler/listener
+was active. Final scope is 19 paths (16 existing, three new), 1,311 source files,
+no deletions. Seven maintenance paths and all earlier Run 17–70 history bytes are
+preserved. Evidence: `output/staged-rewrite/2026-10-31-stage5-reader-pages/`.
+
+### Mapped behavior and replacement
+
+Page callbacks previously had web visit scopes, but native `render_reader_page`
+accepted only a durable handle and created a private fresh stop flag. Closing a
+visit or switching away could discard results while native work continued. React
+state and refs separately tracked rendered/pending pages, and successful request
+lanes were not finished. Original-file rendering also bypassed the source size/
+modified-time version used by repository opening.
+
+The existing `ReaderDocumentSession` now owns one immutable page ready/pending/
+error snapshot and native request identity. A `Page(index)` kind uses the existing
+window-owned visit contract. Native lanes keep independent high-water revisions
+and permanent flags for each page, rejecting duplicate/reordered/foreign-window/
+wrong-document/wrong-page requests and cancel-before-admission revival. A page
+identity map is bounded to 4,096 entries (above the existing 4,000 extracted-page
+limit) and stores independent small atomic slots. Fixed audio/batch snapshots hold
+only a shared pointer: audio controls never clone that map or wait for graphics.
+Existing-page retry/cancel changes only its slot. Closed visits remove this owner.
+
+The stable parent Reader view cancels hidden Page/Text/library work while keeping
+completed images for the same visit. The child fences obsolete observer callbacks;
+its development remount does not own cancellation. Open intent, removal and teardown
+reset/cancel matching pages, late completion cannot clear newer work, and completed
+requests finish. Narration settings leave unrelated graphics alone. Per-page status,
+errors and keyboard retry stay visible using existing controls and readable tokens;
+a page failure no longer overwrites unrelated top-level errors.
+
+The actual blocking worker captures document/runtime resources through supervised
+helper reap. Dropping a waiter signals its exact flag through the existing shared
+`ReadCancellation`; no duplicate guard or second renderer is retained. The original
+file remains required. Its size/modified time must match the repository generation
+before and after background rendering; changed/missing files fail clearly and
+reopening uses the existing document flow. This is metadata consistency, **not**
+cryptographic pinning or automatic original-file archiving. Helper page identity
+must match the requested index. PDF rendering/geometry, cached OCR layout fallback,
+word highlighting, audio cache and reading/export algorithms remain unchanged.
+
+### Files, contracts, callers and verification
+
+| Path                                                          | Trigger/owner/callers                                              | Verified behavior and limits                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src-tauri/src/commands/reader.rs`                            | Existing Tauri page command and common source-opening cancellation | Requires injected window plus `ReaderWorkIntent`, delegates to owned worker; rejects wrong returned page index. Source opening/page rendering share the same dropped-waiter guard. Old unscoped fresh-flag path removed.                                           |
+| `src-tauri/src/commands/reader/page_render.rs` (new)          | Page command worker                                                | Exact window/visit/document/page admission; cancelled-before-work and late-success checks; actual resource retention; original-file version before/after background work. No extra recording/unit-speech/paste/overlay I/O.                                        |
+| `src-tauri/src/commands/reader/page_render/tests.rs` (new)    | Native worker/metadata acceptance                                  | Five tests: pre-cancel/no dispatch, dropped waiter retains actual resource, real shell helper stops/reaps while document stays owned, wrong helper page rejected, changed/missing original rejected. Native source/process evidence; no installed UI claim.        |
+| `src-tauri/src/commands/reader/visits.rs`                     | Native work admission/cancel/close                                 | `Page(u32)` kind; independent page owner, exact kind equality, post-publication close-race check; visit/window/shutdown cancel pages without cancelling independent visits or jobs. Existing four batch kinds retain their contracts.                              |
+| `src-tauri/src/commands/reader/visits/pages.rs` (new)         | Per-visit page identities/slots                                    | Bounded map, cancellation tombstones, weak flags, atomic same-page replacement, idempotent closed cleanup. Existing-page operations do not copy the large map. Capacity test retains existing cleanup/retry at the bound.                                          |
+| `src-tauri/src/commands/reader/visits/opening.rs`             | Native visit reservation                                           | Creates its empty shared page owner once; later batch snapshot clones share that identity.                                                                                                                                                                         |
+| `src-tauri/src/commands/reader/visits/tests.rs`               | Admission/cancel/window races and timing                           | Four behavioral cases cover page independence, exact identity/revisions, close/window/shutdown and 32 admission/close races. Opt-in timing with 4,000 page identities exercises cached audio-unit admission under page cancellation.                               |
+| `src/components/dictate/reader/ReaderDocumentSession.ts`      | Sole web document/request owner                                    | Owns ready/pending/error state, deduplication, native page requests, completion/cleanup, retry and reset. Removes the need for independently writable state/ref maps in its parent. Cached pages and unrelated audio survive page visibility cancellation.         |
+| `src/components/dictate/reader/ReaderDocumentSession.test.ts` | Page session behavior                                              | Four added cases cover independent pages, duplicate suppression, actual intent forwarding, audio independence, hidden/retry/old-finalizer ordering, visible failure/identity mismatch, invalid indices, failed opens and removal recovery.                         |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`      | Sole page-session consumer and `ReaderPageView` parent             | Uses the session snapshot, forwards typed load/error conversion, and owns stable Page/Text/library visibility. Deletes duplicate maps/refs and inline async orchestration; keeps other UI requests/settings flows intact.                                          |
+| `src/components/dictate/reader/ReaderPageView.tsx`            | Page placeholders/images/observer                                  | Read-only snapshot props, mounted/effect fences for observer callbacks, loading status/error roles and existing keyboard retry. No cancellation ownership in conditional child cleanup. Same geometry/highlighting and visual controls.                            |
+| `src/components/dictate/reader/readerCommands.ts`             | Sole command wrapper                                               | Required work intent forwarded before durable handle/index/scale; existing native geometry conversion remains.                                                                                                                                                     |
+| `src/components/dictate/reader/readerCommands.test.ts`        | Native command fixture                                             | Asserts exact intent/handle/index/default scale and existing native failure/invalid-geometry behavior.                                                                                                                                                             |
+| `src/bindings.ts`                                             | Generated native command/types                                     | Page command requires work intent; `ReaderWorkKind` includes `{ page: number }`; no optional legacy invocation survives.                                                                                                                                           |
+| `tests/contracts/native-api.ts`                               | Generated API fixture                                              | Exact formatted generated binding and parsed syntax tree match. No manually maintained alternate schema.                                                                                                                                                           |
+| `tests/app.spec.ts`                                           | Mocked-native browser harness                                      | Models keyed native work kinds and cancellation. Four added flows cover view cancellation/cache/late error, narration independence, visible keyboard retry and unmount/remount. Two prior same-book stale-page flows remain strict.                                |
+| `src-tauri/src/commands/reader/runtime/tests/real.rs`         | Ignored real managed acceptance diagnostic                         | Test-only preparation probe observes build or cached validation. Uses actual setup deadline and cancels/joins before timeout failure; distinguishes active fresh preparation/cached validation/completed-before-sample. No production recipe/runtime/model change. |
+| `docs/architecture/reader-document-ownership.md`              | Durable boundary contract                                          | Current page lifetime/state/version/visibility/slot ownership and acceptance limits.                                                                                                                                                                               |
+| `docs/architecture/staged-rewrite-progress.md`                | Durable run ledger                                                 | This updated current summary/stage row and Run 71; historical bytes preserved.                                                                                                                                                                                     |
+
+All direct page command/wrapper/component parents, native admission callers,
+generated types/fixtures, command registration and permissions were traced. Public
+HTTP/MCP/CLI offer no page-render invocation to update; their independent Reader
+source/speech flows remain unchanged. No new destructive action or confirmation
+step is introduced; existing removal confirmations remain. No source patch, legacy
+fallback, temporary migration or hidden/manual runtime path is added.
+
+### Acceptance alongside implementation
+
+| Category                            | Result and evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native source suites                | **1,389 passed / 79 ignored**, **1,373 mock passed / 67 ignored**. Both contain **124 Reader cases**, 19 runtime cases and five new page-worker cases. Check, strict all-target Clippy in both feature modes and rustfmt pass. One added timing diagnostic is explicitly run rather than inferred from its ignored marker. `checks-native.json`, `native-counts.json`.                                                                                                                                                                                                     |
+| Frontend source                     | **546 tests / 98 files**; build/typecheck/lint/notices and changed formatting pass. Focused Reader suite: 102 tests / 14 files. `checks-frontend.json`, `frontend-reader-focused.log`.                                                                                                                                                                                                                                                                                                                                                                                     |
+| Browser                             | All **six page-specific flows pass** with strict render counts. Full run **121 passed / five other-flow timeouts**; all five pass a targeted run with **zero retries**. Full-run reliability remains incomplete. Raw Playwright duration 45.2 minutes versus wrapper 213.7 seconds suggests host interruption; no cause is claimed for every failure. `browser-full.log`, `browser-full-failure-analysis.json`, `browser-final-affected.log`.                                                                                                                              |
+| Proven remount regression           | Initial new child cleanup produced four renders instead of two. Moving visibility cancellation to the stable parent fixes all six page flows without weakening counts, timers or waits. Retained under `before-view-lifetime-review/`, `view-lifetime-review.json`.                                                                                                                                                                                                                                                                                                        |
+| Native fixture correction           | The first real-helper test attempted repository setup on an async test thread. Setup now runs on its blocking fixture worker; actual cancellation/drain assertions remain and pass. `first-rust-reader-focused.log`, `rust-page-final-focused.log`, full native tests.                                                                                                                                                                                                                                                                                                     |
+| Real managed runtime/document/model | Actual TXT/MD/PDF/DOCX/EPUB extraction, **595×842 decoded PDF PNG**, 14 offline spoken word timings ending at 6,475 ms, and cached runtime admission during actual cached validation pass. `checks-reader-real.json`. This exercises managed core/packages/helper/model files, not an installed Tauri webview or full model benchmark.                                                                                                                                                                                                                                     |
+| Real diagnostic correction          | An unchanged old mock five-second wait expired after valid PDF output because only fresh core extraction set its stage flag. A test-only builder probe now observes actual build/validation, labels the stage honestly and cancels/joins on failure. Application implementation/contracts and all earlier full-suite inputs remain identical; final real run plus both strict all-target Clippy variants/rustfmt pass. `before-real-preparation-review/`, `real-preparation-review.json`, `product-equivalence-after-real-review.json`, `checks-final-native-review.json`. |
+| Real built-in provider              | Two system voice chunks decode (37,264 / 34,002 frames at 22,050 Hz); output-error/partial-cancel cleanup and worker drain pass. **1,050 ms** for two chunks. No device/installed or other-provider claim. `rust-system-provider.log`.                                                                                                                                                                                                                                                                                                                                     |
+| Python/artifact equivalence         | All 170 Python/runtime resource paths and 161 scoped hosted-contract/resource paths remain identical to admission. Retained broader Python and seven Reader helper results are not a new full Python pass. Actual managed execution is fresh above. All **19,370** current/previous runtime/source-cache files, receipts/pointers/counts and four original core archives reverify unchanged.                                                                                                                                                                               |
+| Dependency/security                 | Fresh Bun audit reports **one moderate** lint-chain minimatch advisory, [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249). Packaged-runtime exploitability unassessed. Cargo Audit/Deny retain the three ZIP vulnerabilities and unmaintained zbus-family gate. Protected maintenance bytes/modes preserved; no override/allowlist added. Shared core/old rollback setup-tool and external mirror gates remain. Strict scoped secret/leak results and complete diff/preservation are recorded separately.                                           |
+| UX/format                           | UX guardrails and both references used before edits. No extra navigation/steps/modal, hidden status, changed contrast/targets or browser confirmation. Current page failure stays inline and keyboard retry succeeds. Changed sources/docs and ledger prefix/new entry pass formatting; whole-repository inherited formatting failures remain separately reported.                                                                                                                                                                                                         |
+
+### Timing and acceptance limits
+
+With 4,000 page identities, cached unit admission measured p50/p95 **1,833/1,875
+ns idle**, **2,292/2,375 ns** during page cancellation (2,000 each). The existing
+visit-control probe measured p95 **2,959 ns idle**, **3,958 ns** during audio-context
+controls and **4,125 ns** during opening controls. Close through actual setup reap
+measured p95 **20.58 ms** (eight). Audio policy quiet/interrupt p95 **1,167/1,208
+ns**, competing playback **10,958 ns**, unrelated inference **125 ns**. These are
+controlled source metadata/process diagnostics, not recording, inference endpoint,
+paste, overlay, hardware or installed end-to-end acceptance.
+
+The corrected real diagnostic measured Extract preparation/reuse **388 ms** and
+Align cached validation **2,520 ms**; cached runtime admission was p50/p95 **125/125
+ns** both idle and during that observed validation (2,000 each). One offline spoken
+alignment batch took **802 ms**. No fresh network-cold/provider/full-suite ranking
+claim follows. Runtime/model preparation stays explicit/background; page source
+metadata checks are graphics-only. Five hot-path/worker source files are hash-
+identical, and cached speech never enters the page registry. No new recording/
+inference/paste/overlay network/disk/model load, blocking lock or extra wait is
+introduced. Physical concurrent rendering/recording/provider budgets remain open.
+
+No Python helper, runtime recipe, model/hosted artifact, catalog/rank or benchmark
+corpus changed. Current/previous runtime model bytes remain exact. The expected
+external APFS volume is still absent (`Could not find disk: /Volumes/AI Storage`,
+UUID `9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`), leaving the prior Reader mirror pending.
+No installed-app rebuild/launch, notarization, distribution, commit, staging, push
+or merge was requested or performed.
+
+Exact next action: map native voice selection/presets/legacy synchronization and
+all materialization/cached inventory callers (`useTtsVoiceCatalog`, Listen, Reader,
+Story and Model Hub); replace them with one canonical voice schema/materialization
+operation and keyed independent resource state while retaining settings transaction,
+audio/resource claims, normal catalog → voice list → preset → decoded synthesis,
+retry/invalidation and built-in/system options. Keep Reader/native acceptance,
+full-browser reliability, dependency/security, physical budgets, mirror and required
+platform/end-to-end latency gates open. About 65% is an effort estimate; every stage
+remains incomplete. The existing automation stays ACTIVE every five hours because
+independent source work remains.
+
+
+## Run 72: November 1, shared voice enumeration ownership
+
+### Admission, scope and preservation
+
+Heartbeat `2026-11-01T05:31:50.946Z` resumed the next Stage 6 slice. The subsequent
+`06:00:51.279Z` and `11:01:55.212Z` heartbeats were coalesced into this same active
+run; no second implementation was started. Branch/HEAD remain
+`codex/quality-rewrite` / `9bf67c95ddfcacb13984cb2bdaa499028acaa517`. All 1,311 Run 71
+source files/modes matched at admission, the index was empty, and no checkout
+verification owner/listener was active. Existing unrelated MCP processes were
+preserved; process inspection used executable names only. Live AGENTS and the
+October 11 assessment matched their retained hashes. UX guardrails and both
+heuristics reference files were read before frontend edits.
+
+Evidence directory: `output/staged-rewrite/2026-11-01-stage6-voice-resources/`.
+`admission.json`, exact before copies, `working-before.patch`, `boundary-map.md`,
+`scope-inventory.json`, scoped patch and final preservation records distinguish
+this slice from the accumulated uncommitted rewrite and maintenance work. Reader
+panel's before bytes were recovered from Run 71's retained source-current corpus
+and verified against the admission SHA; no source was guessed or reset.
+
+### Boundary and complete caller map
+
+| Surface or authority                  | Trigger, old ownership and replacement                                                                                                                                                                                                                                                                                                                            | Verification and limit                                                                                                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listen active voice list              | `useListenSpeechState` previously used implicit selected-model native enumeration, local voices/loading/error and implicit refresh. It now observes an explicit preset/settings provider/model key. All seven `ListenSections` wrappers display that key's independent failure and keyboard retry. Unused old voices/options/loading/refresh outputs are removed. | Source, React owner tests and browser pass; other catalogue/profile/preset inventories remain their current owners.                                                                                  |
+| Listen draft editor                   | `VoiceArchitectSection` loses its separate voice array, retry epoch/ref counters and direct invoke. It observes the exact draft model; different-draft errors remain visible beside controls while the active selection status is rendered once by the parent.                                                                                                    | Existing tuning/preview selection workflows plus failure/keyboard retry and native descriptor controls pass.                                                                                         |
+| Reader                                | `useTtsVoiceCatalog` uses the shared enumeration and exposes its status to `ReaderDocumentsPanel`. Reader/section pickers keep existing selection and materialization callbacks; parent shows per-model errors/retry.                                                                                                                                             | Browser crosses from pending Listen/Story to Reader without a duplicate request, then reuses the settled voices. Existing Reader visit/audio/page tests pass.                                        |
+| Story                                 | `StoryStudioSection` uses the same owner; voice errors are visible without erasing cast/script or project-sound state. Existing empty-state refresh retries failed enumeration too.                                                                                                                                                                               | Shared-interest browser case and full Story/cast/unit/browser regression pass. Separate preset/catalogue state and duplicated materialization remain in scope for the next slice.                    |
+| Model Hub voice picker                | `CreateVoiceModelHubPicker` retains open/view admission and filters/selection/preview. Per-model failed state and retry use the same owner as all other surfaces.                                                                                                                                                                                                 | Cached voice appears in the actual picker after Reader/Story navigation without a second invoke. Existing picker capability/filter/preview tests pass.                                               |
+| Native command contract               | `get_tts_voices_for_selection(provider_id, model_id, refresh)` remains explicitly selected. Native system cache invalidation is restricted to `system_builtin` when refresh is explicitly requested. Automatic resource invalidation uses `refresh=false`.                                                                                                        | Regenerated bindings and formatted fixture have identical syntax trees. The obsolete `refresh_tts_voices` function, handler registration, permission, generated binding and mock branch are deleted. |
+| Native install/remove signals         | Canonical successful TTS installation completion invalidates its exact artifact identity; successful removal emits `tts-voice-inventory-changed` with provider/model and invalidates only that pair. Storage/catalogue observations fence cached generations.                                                                                                     | Adapter tests cover signals, ignored unrelated/nonterminal events and late listener teardown; service tests cover provider independence and stale work.                                              |
+| Language transaction / Feature Health | Their native current-selection snapshot/diagnostic calls are intentional, non-cache consumers of `get_available_tts_voices`.                                                                                                                                                                                                                                      | Traced and retained; they are not duplicate web voice-list owners.                                                                                                                                   |
+
+`VoiceInventoryStore` owns one resource per provider/model, one webview-lifetime
+subscription bridge, two actual concurrent enumeration calls, and an LRU of at
+most 64 inactive resources. Matching observers deduplicate; successful empty lists
+are ready, not failed. A first failure retries once, a second stays visible and
+retryable. Invalidation permanently fences older completion and queues replacement
+only after actual work drains. Closing the last observer removes unstarted work;
+a running native invoke is retained until settlement. Cached selections do not
+wake for an unrelated key. Native cancellation cannot be invented: this command
+has no per-request cancellation token, so the web owner does not claim to abort a
+running invoke. Existing native preparation/worker leases retain actual work.
+
+Removed files: `src/hooks/voiceInventory.ts` and its helper-only test. Their
+per-hook retry/remember helpers and local authorities are replaced by behavioral
+owner tests. Five new paths are `src/stores/voiceInventoryStore.ts` and its test,
+`src/lib/ttsVoiceInventory.ts` and its test, and the reused
+`listen/VoiceInventoryStatus.tsx` component. The 21 existing modified paths include
+all native command registrations/contracts, every discovered web enumeration
+consumer, actual browser harness and this ledger; `owned-paths.json` is exhaustive.
+No destructive control, confirmation, layout, navigation, model rank or runtime
+artifact is added or removed.
+
+### Review fixes and validation
+
+The first owner tests exposed non-idempotent disposal; it was corrected and
+verified. One asynchronous settlement assertion was corrected to await the
+observable failure. The first browser probes used the empty-setup button label on
+a configured voice screen; the selectors were corrected to the actual `Voices`
+button without relaxing behavior assertions or increasing timeouts.
+
+Review caught automatic invalidation clearing an unrelated native system cache.
+The final owner separates metadata invalidation from explicit native refresh;
+installation/removal match the exact canonical pair, while native refresh also
+checks the built-in provider. The initial accepted snapshot/logs are retained in
+`before-cache-refresh-review/`. Final native, full frontend and full browser suites
+were rerun for this meaningful correction; implementation stayed frozen during
+those runs. No weak assertions, arbitrary sleeps, advisory suppression or extra
+app-path waits were added.
+
+- **Native source:** `checks-final-native.json` records six zero exits and identical
+  frozen source: cargo check, default 1,389 passed/79 ignored, mock 1,373 passed/67
+  ignored, strict all-target Clippy in both configurations and rustfmt.
+- **Frontend source:** 558 passed in 99 files (`frontend-unit-accepted.log`), full
+  build/typecheck/notices and lint pass. `checks-accepted-frontend.json` records
+  fresh build/lint exits after expired command sessions. Browser/unit completion
+  is recorded from complete result logs without synthesizing a missing session
+  exit code. Generated API fixture/source AST equivalence and 20 changed TS/TSX
+  formatting checks pass; the generated binding retains its generator's layout.
+- **Browser:** final full Chromium **129 passed, zero retries**
+  (`browser-full-final.log`). New behavioral coverage asserts four-surface pending
+  and cached deduplication, independent visible failure/keyboard retry and stale
+  storage-result rejection with explicit provider/model arguments. Every scenario
+  asserts absence of page errors and console errors/warnings. These are actual
+  browser interactions with mocked native commands, not installed WebKit proof.
+- **Real provider:** actual system speech returns two decodable chunks, cleanup
+  removes failed/cancelled outputs and the actual worker drains. This source
+  diagnostic does not establish installed catalogue→voices→preset synthesis,
+  physical playback, other providers or cross-platform behavior.
+- **Python/hosted source:** all 201 Python/runtime resource paths and 168 hosted
+  artifact source paths retain their admitted bytes/modes. Earlier relevant
+  Python/package/runtime validation is retained, not described as fresh execution.
+  No hosted runtime/model, manifest, checksum, model corpus or ranked data changes.
+- **UX:** shared readable `--text` labels, status roles and existing buttons expose
+  retry; keyboard Enter is exercised in browser, existing focus/tuning controls and
+  inline deletion confirmations remain. No visual restyle or new dialog/step.
+
+### Latency, security and remaining gates
+
+No new network/disk/database/model-load/serialization/await is introduced on
+recording, transcription, post-processing, paste or overlay paths. Nine worker,
+settings-transaction and hot-path files are byte/mode-identical. New work runs in
+voice-choice preparation; shared keyed subscriptions reduce duplicate invocations
+and unrelated re-renders. Automatic metadata refresh preserves native cache use.
+
+`latency-voice-resources.json` measures a Bun source diagnostic with simulated
+metadata loaders: 200 warm model keys, 80 other pending keys with exactly two
+actual loaders, and 10,000 cached-read samples. Single-selection p50/p95 is
+84/125 ns idle and 42/84 ns with pending work; the full 200-key view is 7,416/9,416
+ns. Cached reads launch zero extra loads and preserve unrelated snapshot identity.
+This is not a physical app/inference benchmark or a ranking. The unchanged native
+audio-policy probe measures p95 750 ns quiet, 791 ns interrupt, 7,750 ns competing
+playback and 84 ns unrelated inference; maxima and sample counts remain in its log.
+Physical recording/inference/paste/overlay, memory/compute budgets and installed
+latency acceptance remain open.
+
+Fresh Bun audit reports the same one moderate minimatch development lint-chain
+advisory, GHSA-g3hv-75wg-m249. Cargo Audit reports ZIP 4.6.1 advisories
+RUSTSEC-2026-0367/0368/0369; Cargo Deny also flags unmaintained zbus-family crates.
+No maintenance/dependency changes, override or suppression is made. Packaged
+exploitability is unassessed. Previously observed core/rollback Python package
+advisories remain an inherited gate; no new full Python security audit is claimed.
+Strict scoped secret/leak checks, complete diff inspection and preservation are
+recorded separately. Whole-repository formatting retains the same seven inherited
+failures; changed source and current ledger prefix/entry are formatted, and all
+Run 17–71 history bytes remain exact.
+
+The expected `/Volumes/AI Storage` (UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`) remains absent, so prior Reader mirroring
+continues to be blocked. No new artifact publication is needed for this source-only
+slice. Installed macOS rebuilding/launching remains unauthorised by this heartbeat;
+no installed app, permissions, notarization submission or distribution is touched.
+All seven protected maintenance paths and all other unowned bytes/modes are
+preserved. No commit, staging, push, merge or goal-completion action occurred.
+
+**Next action:** map and replace native canonical voice settings/preset selection
+and atomic materialization with all callers, then finish shared
+catalogue/profile/preset/model resource ownership. Reuse this enumeration owner.
+Keep source acceptance separate from installed/catalogue/provider/device/platform,
+artifact/security and physical latency acceptance. Overall remains approximately
+65% by effort, with all seven stages incomplete and no reliable finish date. The
+existing automation stays ACTIVE every five hours while independent source work
+remains; duplicate wakeups resume this slice rather than overlap it.
+
+
+## Run 73 — native stock-voice materialization and explicit default resolution
+
+The November 1, 2026 16:02:21.456Z heartbeat resumes Stage 6. This is a coherent
+source slice; Stage 6 and the overall goal remain incomplete. `admission.json`
+verifies all 1,314 Run 72 source bytes/modes, `codex/quality-rewrite` at
+`9bf67c95ddfcacb13984cb2bdaa499028acaa517`, an empty index and no competing
+implementation/compiler/listener. The checkpoint was already satisfied in October;
+no additional staging/commit/push/merge/rebuild/launch/distribution is authorized
+or performed. Evidence lives in
+`output/staged-rewrite/2026-11-01-stage6-voice-presets/`.
+
+### Boundary and resulting contract
+
+`boundary-map.md` records the old callers and target owner before implementation.
+Reader and Story previously searched independently loaded preset arrays, ignored
+custom tuning when matching and called generic create; that command deliberately
+selected every new preset as the global default. Native default readers also
+split between explicit-only and implicit-first resolvers, and Listen/Reader/
+language synchronization could silently treat an unselected saved voice as active.
+
+The new `materialize_tts_catalog_voice(selection)` is a cold async control command
+running in the existing background facility. Pure native preparation requires a
+canonical provider/model recipe (or the exact System/Local Sidecar default),
+normalizes voice/display metadata, supplies native default tuning and grants no
+readiness or capability from labels. The existing serialized settings transaction
+reuses a matching stock voice by provider/model/voice, no clone profile and effective
+normalized default tuning, or appends one new ID. It never elects the app default
+or modifies an existing label/tuning/metadata. Concurrent views commit one ID.
+Authored preset create/update/clone/preview and authenticated HTTP/MCP behavior
+remain; authored creation still intentionally selects its new preset.
+
+There is one explicit active-preset read resolver. A nonempty saved library with
+no active ID remains unselected across normalization/restart and profile/model
+pruning. Empty startup alone creates/selects its configured legacy-derived default;
+a dangling explicit ID or removal of the active preset deliberately repairs the
+selection. Reader's saved document choice and Story's per-cast assignment are
+separate. Default Reader fallback uses its complete configured identity/tuning;
+its synthetic preset ID is stable and adds no UUID work per unit. Existing cache
+keys include provider/model/voice/profile/language/rate/tuning, not just this ID.
+
+Closing, changing or unmounting the shared Reader/Story picker retires its async
+generation. Escape is consumed by the popup before the containing Reader closes.
+Late success/failure cannot select a stale voice or clear a newer operation. An
+already committed preset remains saved/reusable; there is no rollback/replay.
+Failures render inline with keyboard retry. Listen's unselected saved library
+remains visible and supports explicit activation plus retryable failure status.
+
+### Completed paths and removed authorities
+
+The complete 32-path inventory and exact before versions are in `owned-paths.json`,
+`before/` and `source-review.patch`. There are 30 existing paths and two new files;
+no files are deleted. All 31 non-ledger source paths are frozen for the accepted
+checks. The table records every changed implementation/contract path; tests are
+listed separately. Installed Tauri/WebKit execution is unverified for every UI/IPC
+path; native source and mocked-native browser evidence are not installed proof.
+
+| Path                                                                            | Trigger / resulting behavior                                                                                                                                    | Verification                                                                        |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `src-tauri/src/tts/presets.rs` (new)                                            | Sole preset-input normalizer and prepared catalog-voice value; canonical stock identity/default tuning; transaction commit reuses or appends without activation | Native behavioral tests, controlled metadata timing, actual system-voice diagnostic |
+| `src-tauri/src/commands/tts.rs`                                                 | New background materialize command; existing authored create/update/select preserved; deletion repairs only an explicitly deleted default                       | Native regression suites, generated command contract, mocked-native UI              |
+| `src-tauri/src/settings.rs`                                                     | Native default tuning; explicit read/mutation resolver; preserve unselected library; intentional startup/dangling repair; stable fallback identity              | Normalization, serde restart, pruning, fallback and full native suites              |
+| `src-tauri/src/commands/models.rs`                                              | Model selection updates configured fallback when no default is selected, preserving saved voices                                                                | Native test covers empty, explicitly active and unselected libraries                |
+| `src-tauri/src/tts.rs`                                                          | Export the selection/value owner; all routing/inventory/preparation use the explicit resolver                                                                   | Native/provider tests and strict Clippy                                             |
+| `src-tauri/src/tts/lfm.rs`                                                      | LFM selection uses the one explicit resolver and configured fallback                                                                                            | Full native tests/check/Clippy; real LFM acceptance remains open                    |
+| `src-tauri/src/tts/vibevoice.rs`                                                | VibeVoice selection uses the same resolver                                                                                                                      | Full native tests/check/Clippy; real VibeVoice acceptance remains open              |
+| `src-tauri/src/commands/story_studio.rs`                                        | Import the moved preset normalizer from its native value owner                                                                                                  | Native regressions; no render/validation algorithm change                           |
+| `src-tauri/src/http_api/mod.rs`                                                 | Same moved normalizer for authenticated authored-preset routes                                                                                                  | Native/API regressions; no endpoint/auth change                                     |
+| `src-tauri/src/lib.rs`                                                          | Register materialization in the existing typed command inventory                                                                                                | Binding generation/checks                                                           |
+| `src-tauri/permissions/app-commands.toml`                                       | Permit that native app command                                                                                                                                  | Generated/native contract checks; installed IPC pending                             |
+| `src/bindings.ts`                                                               | Generated canonical selection DTO and typed native operation                                                                                                    | Generator plus exact formatted/AST fixture equivalence                              |
+| `tests/contracts/native-api.ts`                                                 | Generated-contract browser fixture updated together                                                                                                             | Same AST and full browser regression                                                |
+| `src/lib/ttsVoicePresets.ts`                                                    | UI preset/input/style types derive from generated Rust schema; finite normalized numeric UI view; one materialization transport/error adapter                   | Unit, typecheck/build/lint                                                          |
+| `src/components/settings/general/listen/createVoiceVoiceHub.ts`                 | One catalog-row-to-native-selection mapper                                                                                                                      | Typed callers and browser assertions of canonical arguments                         |
+| `src/hooks/useTtsVoiceCatalog.ts`                                               | Reader delegates materialization, merges returned ID and refreshes its read list                                                                                | Reader browser normal/failure/close/reuse flows                                     |
+| `src/components/story-studio/StoryStudioSection.tsx`                            | Cast delegates to the same owner, merges returned ID once; picker owns inline failure                                                                           | Story cast browser choice, shared picker tests                                      |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`                        | Saved Reader choice then explicit default then configured fallback; no first-saved inference; empty-list stale IDs cleared                                      | Reader browser and native request regressions                                       |
+| `src/components/dictate/reader/ReaderVoicePicker.tsx`                           | Retired generations on close/choice/default/visit/unmount; popup owns Escape; inline keyboard retry                                                             | Shared Reader/Story unit paths and browser cancellation/retry                       |
+| `src/components/settings/general/listen/useListenSpeechState.ts`                | Explicit-only default lookup and retryable activation error/status                                                                                              | Browser unselected-library keyboard activation/retry                                |
+| `src/components/settings/general/listen/sections/SavedVoiceProfilesSection.tsx` | Saved library accessible without active default; status role; existing inline delete/preview controls retained                                                  | Component tests and full browser regression                                         |
+| `src/components/settings/general/listen/sections/VoiceArchitectSection.tsx`     | Existing saved library/activation controls remain reachable when no default is selected; single failure status                                                  | Browser keyboard activation/retry; build/lint                                       |
+| `src/lib/languageSync.ts`                                                       | Language actions update only an explicit preset; otherwise configured fallback, never first saved voice                                                         | Explicit/missing/no-ID helper assertions and full frontend suite                    |
+
+Companion test changes: new `src-tauri/src/tts/presets/tests.rs`; extended
+`src-tauri/src/tts/execution/tests.rs`,
+`src-tauri/src/commands/reader/repository/tests/generations.rs`,
+`src/components/dictate/reader/ReaderVoicePicker.test.tsx`,
+`src/components/settings/general/listen/sections/SavedVoiceProfilesSection.test.tsx`,
+`src/lib/ttsVoicePresets.test.ts`, `src/lib/languageSync.test.ts`, and
+`tests/app.spec.ts`. These plus the table and this ledger account for all 32 paths.
+The real-speech test now materializes/reuses the actual enumerated System voice
+before the existing decode/error/cancellation/drain checks.
+
+Deleted code in the same slice: commands-local value normalization functions
+(relocated once), duplicate `explicit_active_tts_preset`, implicit first-preset
+reads in all discovered default callers, Reader/Story local find/create/tuning/
+label decisions and duplicate Story toast/console error handling. There is no
+compatibility alias or temporary alternate materialization operation. Generic
+`create_tts_voice_preset` remains intentional authored creation, not a migration.
+Story's first-preset _per-cast_ seeding remains intentional independent assignment.
+
+### Acceptance and repaired validation fixtures
+
+- **Native source:** default **1,401 passed / 80 ignored**, mock **1,385 passed /
+  68 ignored**, full library suites. Both `cargo check`, both strict all-target
+  Clippy runs and rustfmt pass (`checks-final-native.json`). Ignored hardware/
+  opt-in checks are not treated as required acceptance success. New behavioral
+  coverage includes 16 concurrent stock commits, canonical tuple rejection,
+  tuning/clone distinction, snapshot preservation, explicit-default preservation,
+  unselected restart/pruning and stable configured fallback.
+- **Frontend source:** **564 tests / 99 files**, full build/typecheck/notices and
+  lint pass (`checks-final-frontend.json`). Sixteen changed TS/TSX files pass
+  formatting; generated binding layout remains generator-owned. Native bindings
+  and the browser fixture have identical syntax trees and exact formatted source
+  equivalence (`contract-equivalence.json`).
+- **Browser:** full Chromium **134/134, zero retries**
+  (`browser-full-final.log`, `checks-final-browser.json`). Five new scenarios
+  exercise Reader native materialization/no default change, inline keyboard retry,
+  close then reuse of committed voice, unselected saved-library activation/retry,
+  and normal Story cast materialization. Every scenario checks page/console errors.
+  This remains mocked-native Chromium, not installed WebKit or physical audio.
+- **Real provider source:** actual installed System voice enumeration feeds the
+  native materializer twice with one ID/no activation; actual system speech
+  yields two decoded chunks (37,264 and 34,002 frames at 22,050 Hz), removes
+  failed/cancelled outputs and drains the actual worker. Two-chunk synthesis was
+  816 ms for this diagnostic. This does not prove installed IPC/settings
+  persistence, physical playback, other providers/platforms or full benchmark
+  metrics (`final-system-provider.log`, `latency-and-provider.json`).
+- **UX:** existing navigation, readable text tokens, component patterns and inline
+  destructive confirmations are preserved. Keyboard retry/activation and Escape
+  ownership are exercised; accessible status/error remains visible. No decorative
+  restyle or extra step is added to normal recording/playback.
+
+Initial validation evidence is retained. A TypeScript fixture accessed an optional
+preset array without narrowing; optional access fixes the assertion with the same
+expected value. The first mock native suite exposed an existing immediate
+`try_lock` assertion racing a legitimate brief cleanup snapshot. The test now
+explicitly polls removal into its pending drain, completes an independent save/list
+within two seconds while the actual writer is held, asserts deletion remains
+pending, then releases the writer and verifies cleanup, including abandoned waiter.
+No production Reader code changes or longer waits/sleeps are introduced. Both full
+native variants pass afterward. Earlier picker-close and duplicate-status failures
+were fixed in production before the full browser pass; the intermediate label
+selector mismatch was corrected to include its visible capability chip.
+
+The only changes after the full browser pass are the two native/TypeScript test
+fixtures above. `browser-source-equivalence.json` proves all product/browser
+fixture bytes and modes remain identical. Full final frontend/native suites and
+strict checks use the updated frozen test source; no browser gate is inferred from
+unrelated or missing session evidence.
+
+### Latency, security, preservation and next action
+
+No new network, disk, database, model load, blocking lock, await or serialization is
+added to recording/transcription/post-processing/paste/overlay. Materialization is
+cold user control work using the existing background transaction. Unchanged reuse
+causes no settings write/broadcast. Eight critical recording/audio/output/worker/
+transaction files remain byte/mode-identical; settings changes simplify default
+resolution and remove repeated fallback UUID generation. All 201 Python/runtime
+and 168 hosted artifact source paths are unchanged. Prior Python/runtime audits are
+retained evidence, not a fresh execution or security pass.
+
+The opt-in metadata probe uses 1,024 stored voices and 2,000 samples per condition,
+preparing/reusing the last voice. Idle p50/p95/max is 19,750/21,833/78,417 ns;
+concurrent independent settings serialization is 20,667/21,583/26,833 ns. The
+unchanged shared audio-policy probe reports p95 quiet/interrupt/competing playback/
+unrelated inference of 1,125/1,125/6,291/84 ns; maxima and sample counts are retained
+in `latency-and-provider.json`. These controlled source observations exclude
+settings persistence, IPC, devices, models and physical end-to-end latency. No
+benchmark/rank/corpus is changed and no hot-path regression guarantee is inferred
+from these small timings.
+
+Fresh Bun audit retains moderate minimatch GHSA-g3hv-75wg-m249 in the development
+lint chain. Cargo Audit reports ZIP 4.6.1 RUSTSEC-2026-0367/0368/0369; Deny also
+flags unmaintained zbus_names/zvariant/zvariant_derive. Earlier packaged core/
+rollback Python advisories remain open; no full Python re-audit is claimed.
+No dependency override, advisory suppression or maintenance edit is introduced.
+Strict scoped leak scan/checksum triage, complete diff checks and preservation are
+recorded in `checks-security-final.json`, `secret-scan-triage.json` and
+`final-preservation.json`. Whole-repository Prettier retains exactly the same seven
+inherited failures. Changed source and current ledger prefix/entry are formatted;
+Run 17–72 historical bytes remain exact.
+
+The expected external volume `/Volumes/AI Storage`, UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`, remains absent. Prior Reader mirroring is
+pending. No new hosted runtime/model artifact requires publication this slice.
+The prescribed signed/notarized/stapled/Gatekeeper installed rebuild remains
+outside heartbeat authorization; no existing submission or installed app is
+changed. All seven protected maintenance paths, unrelated source/diff sections,
+HEAD/branch and empty index remain as admitted. Automation remains ACTIVE every
+five hours; no goal-completion claim/action occurs.
+
+**Exact next action:** map `sync_legacy_tts_state_from_active_preset`, flat selected
+provider/model/voice/profile/rate fields, native default/preview/model/language
+writers and all UI/public callers into one canonical voice-configuration mutation
+owner. Replace the remaining flat synchronization authority and shared keyed
+preset/catalogue/profile/model resource owners, retaining the new materializer and
+Run 72 enumeration. Handle independent errors/retry/invalidation and stale
+requests together. Continue normal-user provider/catalogue→voices→preset→decodable
+synthesis acceptance, physical memory/concurrency/latency budgets, stages 1–5/7,
+security/artifact/platform/installed gates. Approximate overall effort remains 65%;
+all seven stages are incomplete and no reliable finish date is established.
+
+
+## Run 74 — canonical voice configuration and conditional mutations
+
+Heartbeat: November 1, 2026, 21:01:24.971Z. Source validation was performed on
+November 1; after the interruption, November 7 resumption verifies the frozen
+source and unrelated admitted bytes/modes identical. Dependency scans and final
+security/preservation records are refreshed on resumption. This resumes the same
+slice rather than starting a new audit or counting idle days as implementation.
+Evidence: `output/staged-rewrite/2026-11-01-stage6-voice-configuration/`.
+
+### Owner, changed contracts and deleted authorities
+
+`boundary-map.md` was written before replacement. `settings/voice.rs` now owns the
+persisted tagged `TtsVoiceSelection`: a saved ID reference or a boxed configured
+`TtsVoicePreset`. Only that variant governs default synthesis. The saved library
+is separate. The derived index is checked against the ID, omitted from the wire
+and prepared cold; a stale hint cannot select a different voice. Default speech
+borrows its one invocation-owned settings snapshot; explicit overrides alone
+construct another value. No installed third-party source patch or migration is
+introduced. Boxing fixes the strict Clippy enum-size finding at the value boundary.
+
+Deleted from AppSettings: `tts_engine_preference`, `tts_default_voice_id`,
+`tts_rate`, `tts_active_preset_id`, `selected_tts_provider_id`,
+`selected_tts_model_id`, `selected_tts_voice_id`, `selected_tts_profile_id`.
+Deleted the `TtsEnginePreference` enum, three engine/default-voice/rate commands
+and their registrations/permissions, old typed update variants,
+`build_tts_preset_from_legacy`, `sync_legacy_tts_state_from_active_preset`,
+`ensure_model_platform_defaults`, legacy provider mapping/fallback dispatch and
+orphan installed-pack helper. No physical files are deleted; the superseded bodies
+are removed from the listed paths in the same slice. Model-platform selected
+fields remain read-only projections, with no separate settings authority.
+
+Preset CRUD, pruning after profile/model removal, startup normalization and typed
+settings updates share this owner. Invalid saved IDs and duplicate library IDs
+fail atomically. Configured choices do not activate unrelated saved voices.
+Deleting a selected voice repairs its reference; deleting the last one restores
+the platform choice. Empty startup seeds its configured default, while a nonempty
+unselected library stays configured. Built-in System/Apple choices are preserved.
+
+The deliberate breaking storage contract retains saved presets but ignores and
+ceases serializing obsolete default-selection fields. A previously stored choice
+without `tts_voice_selection` starts at the platform default and can be reselected
+through Listen. No backwards migration/copy writer remains. Linux retains automatic
+installed Sherpa-pack selection for its platform default until an explicit model
+is chosen; explicit configured input requires a model. Linux runtime acceptance
+is still open. Portable mutation fixtures use an explicit canonical System target
+so they do not depend on macOS's nonempty platform default.
+
+`TtsVoiceSnapshot` carries selection and selected value. New background native
+`update_default_tts_voice(expected,input)` compares both under the existing
+settings transaction. A later default/tuning change rejects the old result;
+unrelated setting/library additions survive. Model preparation returns the exact
+committed snapshot through its existing owner, without another settings read or
+wait. Language sync enumerates the exact pair and conditionally writes that result.
+Native command permission/binding, HTTP/MCP command metadata, model selection and
+preset routes are updated together. Public authentication is unchanged.
+
+Listen/Voice Design resolve the configured or saved current value for controls,
+preview and save. Their explicit active badge still represents a saved selection.
+Draft caches distinguish their canonical source from the unsaved target, and
+fence same-ID model replacement. Reader keys only the synthesis inputs of voices
+actually used in its document: provider/model/voice/profile/locale/tuning. Renaming
+or adding unrelated voices does not cancel playback. Consumed-input changes retire
+current/pending/prefetched audio; resumption requires the existing explicit action.
+Run 72 keyed voice enumeration, Run 73 stock materialization, chunk/cache/export
+algorithms, audio cancellation/drain and recording leases remain intact.
+
+### Completed paths and caller inventory
+
+| Path                                                                        | Completed ownership change                                                                   | Verification                                                        |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `docs/architecture/staged-rewrite-progress.md`                              | Durable scope, proof, blockers and exact next action                                         | Preserved Run 17–73 history; current prefix/entry formatting        |
+| `docs/architecture/voice-configuration.md`                                  | Canonical contract and deliberate storage/API break                                          | Reviewed against native and public callers                          |
+| `src-tauri/permissions/app-commands.toml`                                   | Register/allow conditional mutation; remove three obsolete commands                          | Generated bindings, full native check and permission tests          |
+| `src-tauri/src/commands/models.rs`                                          | Model/preset/settings writers use single native selection authority                          | Full native suites, generated registration and Chromium fixtures    |
+| `src-tauri/src/commands/settings/preferences.rs`                            | Model/preset/settings writers use single native selection authority                          | Full native suites, generated registration and Chromium fixtures    |
+| `src-tauri/src/commands/tts.rs`                                             | Model/preset/settings writers use single native selection authority                          | Full native suites, generated registration and Chromium fixtures    |
+| `src-tauri/src/http_api/mod.rs`                                             | Authenticated settings/model/preset routes use canonical metadata                            | Full native HTTP/MCP contract suites; auth unchanged                |
+| `src-tauri/src/http_api/settings_contract.rs`                               | Authenticated settings/model/preset routes use canonical metadata                            | Full native HTTP/MCP contract suites; auth unchanged                |
+| `src-tauri/src/lib.rs`                                                      | Register/allow conditional mutation; remove three obsolete commands                          | Generated bindings, full native check and permission tests          |
+| `src-tauri/src/settings.rs`                                                 | Remove flat fields/sync/default builders; retain existing transaction and cold normalization | Restart, settings rollback/revisions, native full and strict checks |
+| `src-tauri/src/settings/update.rs`                                          | Remove flat fields/sync/default builders; retain existing transaction and cold normalization | Restart, settings rollback/revisions, native full and strict checks |
+| `src-tauri/src/settings/update/tests.rs`                                    | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src-tauri/src/settings/voice.rs`                                           | Selection, conditional updates, borrowed reads, index and pruning owner                      | Native behavior, restart, concurrency and timing                    |
+| `src-tauri/src/settings/voice/tests.rs`                                     | Canonical/invalid/stale/concurrent/restart/index cases; portable explicit fixture            | Both full native variants; ignored timing run separately            |
+| `src-tauri/src/tts.rs`                                                      | Canonical provider/model/voice/profile/tuning access; delete legacy routes                   | Full native provider/routing tests and System source diagnostic     |
+| `src-tauri/src/tts/binary/tests.rs`                                         | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src-tauri/src/tts/execution.rs`                                            | One default settings snapshot; explicit overrides only; consume canonical voice              | Snapshot ownership test, actual System audio and drain diagnostic   |
+| `src-tauri/src/tts/execution/tests.rs`                                      | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src-tauri/src/tts/installation.rs`                                         | Return canonical commit result through existing preparation owner                            | Native cancel/supersession and browser preparation coverage         |
+| `src-tauri/src/tts/lfm.rs`                                                  | Canonical provider/model/voice/profile/tuning access; delete legacy routes                   | Full native provider/routing tests and System source diagnostic     |
+| `src-tauri/src/tts/lfm/tests.rs`                                            | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src-tauri/src/tts/presets/tests.rs`                                        | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src-tauri/src/tts/readback.rs`                                             | Canonical provider/model/voice/profile/tuning access; delete legacy routes                   | Full native provider/routing tests and System source diagnostic     |
+| `src-tauri/src/tts/tests.rs`                                                | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src-tauri/src/tts/vibevoice.rs`                                            | Canonical provider/model/voice/profile/tuning access; delete legacy routes                   | Full native provider/routing tests and System source diagnostic     |
+| `src-tauri/src/tts/vibevoice/tests.rs`                                      | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src/bindings.ts`                                                           | Generated canonical selection/snapshot; old commands/fields removed                          | Exact formatted fixture and identical syntax tree                   |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`                    | Semantic context for only consumed synthesis inputs                                          | Reader cancel/resume Chromium, unit key cases, cold timing          |
+| `src/components/settings/general/listen/draftStorage.test.ts`               | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src/components/settings/general/listen/draftStorage.ts`                    | Fence voice draft cache by canonical source identity                                         | Draft test and Chromium saved/configured workflows                  |
+| `src/components/settings/general/listen/sections/VoiceArchitectSection.tsx` | Configured default and saved library share controls and visible failure status               | Chromium preview, accessible keyboard retry; native writes          |
+| `src/components/settings/general/listen/types.ts`                           | Fence voice draft cache by canonical source identity                                         | Draft test and Chromium saved/configured workflows                  |
+| `src/components/settings/general/listen/useListenSpeechState.ts`            | Configured default and saved library share controls and visible failure status               | Chromium preview, accessible keyboard retry; native writes          |
+| `src/lib/languageSync.test.ts`                                              | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src/lib/languageSync.ts`                                                   | Pure explicit selected/configured resolver; old flat fallback removed                        | Frontend semantic/selection tests; no first-row inference           |
+| `src/lib/modelPlatform.ts`                                                  | Forward exact committed voice snapshot without another read                                  | Typecheck, language and browser model tests                         |
+| `src/lib/ttsVoiceSelection.test.ts`                                         | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src/lib/ttsVoiceSelection.ts`                                              | Pure explicit selected/configured resolver; old flat fallback removed                        | Frontend semantic/selection tests; no first-row inference           |
+| `src/stores/settings/SettingsEdits.test.ts`                                 | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `src/stores/settings/languageActions.ts`                                    | Exact-pair voices and conditional mutation using committed native model snapshot             | Saved/configured, late rejection and event-independent unit cases   |
+| `src/stores/settings/settingsStore.test.ts`                                 | Behavioral assertions updated to canonical voice owner                                       | Full relevant native/frontend suites                                |
+| `tests/app.spec.ts`                                                         | Native fixture schema, configured preview and Reader cancellation flows                      | 136 Chromium scenarios, zero retries; mocked native                 |
+| `tests/contracts/http-api.v1.json`                                          | Remove obsolete patchable active-ID field                                                    | Native HTTP contract suite                                          |
+| `tests/contracts/native-api.ts`                                             | Generated canonical selection/snapshot; old commands/fields removed                          | Exact formatted fixture and identical syntax tree                   |
+
+### Behavioral and source verification
+
+| Evidence                        | Result and limits                                                                                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full frontend                   | 572 tests in 101 files; build/typecheck and lint pass                                                                                                                                                                |
+| Full native default / mock      | 1,412 / 1,396 pass; 81 / 69 opt-in tests ignored, reported separately                                                                                                                                                |
+| Native strict checks            | cargo check both variants, all-target Clippy with warnings denied both variants, rustfmt pass                                                                                                                        |
+| Mocked-native Chromium          | 136/136 pass with zero retries; configured empty-library preview, saved activation failure/keyboard retry, Reader context cancellation and explicit resume included                                                  |
+| Generated contract              | Source/fixture have identical syntax trees; fixture exactly equals formatted generator output; eight removed fields and derived index absent from AppSettings; three old commands/enum absent                        |
+| Actual System source diagnostic | Canonical voice materialized/reused, saved then configured choice resolved; two chunks decode to 37,264/33,999 frames at 22,050 Hz in 821 ms; output error, partial-render cancellation and actual worker drain pass |
+| Platform/installed acceptance   | Not performed: installed Tauri/WebKit, persisted native command flow, physical devices, other providers/platforms remain gates                                                                                       |
+
+New native cases cover saved-reference borrowing, configured normalization/restart,
+obsolete-key removal, atomic invalid writes, late/same-ID tuning rejection,
+concurrent recommendations, pruning and derived-index safety. Frontend cases cover
+saved/configured conditional language writes, delayed recommendation rejection,
+model-selection return use without waiting for an event, semantic Reader keys and
+draft cache identity. Browser/audio mocks remain explicitly distinct from native
+provider evidence; no skip is counted as required acceptance success.
+
+Development errors and corrections are retained in intermediate logs. Configured
+selection includes its voice, so the early test expecting its value to remain
+identical after editing was corrected. The browser fixture now replaces differing
+tagged-union variants instead of merging them; saved-library checks stay on their
+normal tab and reach Tuning explicitly. Strict Clippy's large enum/needless-return/
+useless-conversion findings were fixed. Review removes a duplicate/tautological
+model assertion and duplicated normalization in the cold default fallback. Scalar
+settings tests use valid volume values. Final native suites/checks were repeated
+after corrections; frontend/browser bytes and modes still match their full gate.
+`browser-source-equivalence.json` and `provider-source-equivalence.json` document
+these limits. No production Reader drain changes or longer waits were introduced.
+
+### Latency, security, preservation and next action
+
+No new network/disk/model/database work, blocking lock, await or serialization is
+added to recording, transcription, post-processing, paste or overlay. Selection
+normalization and conditional edits run on existing cold settings transactions.
+Canonical provider/model/profile/voice reads borrow indexed in-memory values, and
+default speech removes the second full AppSettings clone and duplicate preset.
+Reader's memoized semantic preparation runs only on relevant voice/document
+metadata updates, not recording, synthesis or playback ticks.
+
+The controlled borrowed-read probe uses 1,024 saved voices and 2,000 samples per
+condition: idle p50/p95/max 83/125/59,833 ns; concurrent independent settings
+serialization 83/125/416 ns. Stock materialization metadata p95 is 21,042/22,083 ns
+idle/concurrent. The unchanged audio-policy probe p95 quiet/interrupt/competing
+playback/unrelated inference is 667/709/6,459/84 ns; maxima, including scheduling
+outliers, remain in `latency-and-provider.json`. The Bun cold Reader-key probe
+uses 1,024 saved voices and 2,000 samples: one/32 consumed voices p95
+34.792/39.791 microseconds, max 489.708/608.666 microseconds. These exclude
+settings persistence, React/WebKit, IPC, models/devices and physical end-to-end
+latency. Structural expectation is unchanged or reduced hot-path cost; physical
+latency acceptance remains unverified. No ranking or benchmark corpus changed.
+
+November 7 Bun Audit reports moderate minimatch GHSA-g3hv-75wg-m249 in the development
+eslint chain. Cargo Audit now reports four ZIP 4.6.1 advisories through
+`tauri-plugin-updater 2.14.0`: 0367/0368/0369 and newly observed
+`RUSTSEC-2026-0429`; the reported fix requires ZIP >=9.0.0. Deny also reports
+unmaintained zbus_names/zvariant/zvariant_derive and now yanked
+`async-executor 1.14.0` through zbus. Audit's inherited paste/proc-macro-error/
+ttf-parser unmaintained and glib unsound warnings are retained. These are open
+security/dependency gates, not a clean audit or a packaged exploitability finding.
+Protected maintenance files remain byte/mode-identical; no override, advisory
+suppression or speculative dependency edit is introduced. Earlier packaged Python
+advisories remain open; all 201 Python/runtime files are unchanged and no fresh
+Python security/test execution is claimed.
+
+Strict scoped Gitleaks over exact before/current source versions and evidence,
+independently reproduced checksum triage, complete diff checks and preservation
+receipts are retained in `checks-security-final.json`, `secret-scan-triage.json`
+and `final-preservation.json`. Only the existing exact collection fixture exclusion
+is allowed, with empty ignore file and inline allow-comments ignored. No new
+secret exclusion is added. Whole-repository Prettier retains the same seven
+inherited failures; changed source and the new ledger prefix/entry are formatted.
+Run 17–73 history bytes remain exact. All unrelated bytes/modes/diff sections,
+seven maintenance paths, branch/HEAD and empty index are preserved.
+
+All 168 hosted artifact source files and six critical recording/audio/worker files
+remain unchanged. `/Volumes/AI Storage`, UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`, remains absent on November 7; prior Reader
+mirroring is pending. No new hosted model/runtime artifact or checksum is changed.
+Installed rebuilding/launch, notarization and distribution remain outside the
+heartbeat authorization and were not performed. A bounded app automation-view
+read did not respond; the persisted automation file confirms ACTIVE every five
+hours and is unchanged. No goal-completion or automation pause action occurs.
+
+**Exact next action:** map existing preset/catalogue/profile/model readers,
+refresh/lifetime/error and mutation-invalidation callers across Listen, Reader,
+Story and Model Hub into one shared keyed resource owner. Replace duplicate read
+caches together, retaining independent errors/retry, Run 72 enumeration, Run 73
+materialization and Run 74 canonical selection. Continue real normal-user
+catalogue→voices→preset→decodable synthesis, recording admission/resource budgets,
+physical concurrency/latency evidence, stages 1–5/7 and dependency/security/
+artifact/platform/installed gates. Overall remains approximately 65% by effort;
+all seven stages are incomplete and no reliable finish date is established.
+
+
+## Run 75 — shared committed voice library and keyed resources
+
+The November 7 14:45:45.266Z heartbeat admits all **1,322** Run 74 source
+bytes/modes, branch `codex/quality-rewrite`, HEAD `9bf67c95` and empty index
+unchanged. No competing implementation/verification owner or listener 1420 was
+active; unrelated Node/MCP processes were preserved. Live AGENTS and the assessment
+are unchanged. `boundary-map.md` maps current authorities and all target readers
+before replacement. Evidence is retained under
+`output/staged-rewrite/2026-11-07-stage6-shared-voice-resources/`.
+
+### Replaced ownership and contracts
+
+Saved voices and the default selection now come from the **committed native
+settings receipt** through `SettingsEdits.committedSettings`, the existing settings
+store and `useTtsPresets`. Pending optimistic preference edits remain a separate
+view projection and cannot masquerade as saved library/default authority.
+Concurrent refreshes share one request. Failures retain the prior receipt and
+expose an independent retryable error; a real empty receipt converges to empty.
+Publishing projected and committed settings uses the existing single store update.
+Run 74's selection schema, native settings transaction/revisions and conditional
+asynchronous updates remain intact.
+
+`SpeechResourceStore` owns finite `catalog`, `profiles` and `packs` metadata keys
+per webview. Consumers share one actual invoke per key while different keys run
+independently. Invalidations fence obsolete results but retain their actual slot
+until drain, then issue one successor. Closed queued/inactive views do not invoke.
+Stable snapshots and retained usable data keep controls interactive during refresh;
+empty success, loading and failure are distinct. Each error has its own retry;
+loading/success elsewhere cannot clear it. A blank native error still renders a
+readable failure and retry.
+
+One connection installs required invalidation listeners **before initial reads**.
+Registration errors fail visibly and retry; partial/late listeners are disposed.
+Committed provider/model changes refresh catalogue selection metadata. Terminal
+TTS artifact, managed catalogue and external storage events invalidate only
+relevant keys. Focus/visibility reconciles active resources and committed settings
+in the background without discarding data. Native profile controls notify on all
+exits, including partial failures, and HTTP callers use the same storage owner.
+Continuous reference collection retains its existing progress/optimized events;
+no new event is added to its audio append path. Separate webviews retain
+disposable metadata replicas; native settings/profile storage remain authoritative.
+
+Listen, Model Hub, Reader, Story and profile/design/conversion sections use these
+owners. The duplicate saved-list/model arrays, mount/focus/storage readers,
+optimistic manual preset appends and old shared-error helper are deleted. The
+frontend `listTtsVoicePresets` wrapper is removed; native/public HTTP/MCP listing
+and fresh `FeatureHealthCheck` diagnostics intentionally remain. Native profile
+descriptors use the generated contract with a finite numeric UI projection.
+No native binding, permission, public HTTP/MCP or persisted schema changes occur
+in this slice. Run 72 actual enumeration, Run 73 canonical materialization and
+Run 74 selection are retained, with no migration/synchronization writer restored.
+
+Reader's default and semantic audio context use the same committed selection.
+Saved Story voices can render while unrelated model enumeration is pending.
+Deleting a cast voice retains its ID, validation and “Voice unavailable”; the
+normal picker explicitly repairs it instead of silently choosing a different
+saved voice. Failed or missing metadata cannot clear Voice Design's configured
+clone ID. Cloning/conversion reconcile missing profiles only after successful
+resource data and require explicit repair rather than another arbitrary profile.
+Voice conversion chooses its initial default once per view. Existing Reader
+chunk/cache/export, Story render, capture, actual synthesis and drain algorithms
+are unchanged.
+
+### Complete changed-path inventory
+
+All paths below are relative to the repository. Final scope is **32 paths**:
+23 admitted existing, including two deleted, and nine new. Final source inventory
+is **1,329**. The 31 non-ledger keys include two intentional absent-file tombstones.
+
+| Path                                                                           | Result and verification                                                                                                           |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `src/stores/settings/SettingsEdits.ts`                                         | Exposes only native committed receipt; optimistic fallback is excluded. Unit coverage.                                            |
+| `src/stores/settings/SettingsEdits.test.ts`                                    | Pending edits and UI fallback do not become committed saved voices.                                                               |
+| `src/stores/settings/types.ts`                                                 | Shared committed settings/error contract for all readers. Type/build check.                                                       |
+| `src/stores/settingsStore.ts`                                                  | One publication and deduplicated refresh with retained receipt and retryable failure. Unit/browser coverage.                      |
+| `src/stores/settings/settingsStore.test.ts`                                    | Concurrent refresh, retained library, error/retry and committed projection assertions.                                            |
+| `src/stores/SpeechResourceStore.ts`                                            | New finite-key actual-flight/generation/snapshot/lifecycle owner. Unit and controlled timing evidence.                            |
+| `src/stores/SpeechResourceStore.test.ts`                                       | New 12 behavioral cases covering independent keys/errors, actual drain, closed views, empty convergence, connection and disposal. |
+| `src/lib/speechResources.ts`                                                   | New TTS metadata adapters and one required native/settings/focus connection. Unit/browser coverage.                               |
+| `src/lib/speechResources.test.ts`                                              | New five cases for targeted events, inactive keys, committed selection, partial cleanup and focus.                                |
+| `src/hooks/useSpeechResources.ts`                                              | New resource subscription and committed-preset projection shared by all UI readers.                                               |
+| `src/hooks/useSpeechResources.test.tsx`                                        | New assertion that pending optimistic selection/library cannot retarget the committed default.                                    |
+| `src/components/settings/general/listen/SpeechResourceStatus.tsx`              | New visible independent status/retry; blank errors get readable fallback. Keyboard/contrast check.                                |
+| `src/components/settings/general/listen/SpeechResourceStatus.test.tsx`         | New DOM assertion for independent failures, targeted keyboard retry, focus and blank error.                                       |
+| `src/components/settings/general/listen/inventoryStatus.ts`                    | Deleted superseded error authority; replacement owns independent resource errors.                                                 |
+| `src/components/settings/general/listen/inventoryStatus.test.ts`               | Deleted superseded helper tests; store/UI behavior tests cover retained invariants.                                               |
+| `src/components/settings/general/listen/useListenSpeechState.ts`               | Removes four local read/error lifetimes; canonical committed selection/CAS and resource issues. Browser coverage.                 |
+| `src/components/settings/general/ListenSections.tsx`                           | Shared resource status visible to all Listen/Model Hub parents. Browser coverage.                                                 |
+| `src/hooks/useTtsVoiceCatalog.ts`                                              | Replaces local saved-list/model caches with shared owners; keeps enumeration/materialization. Browser coverage.                   |
+| `src/lib/ttsVoicePresets.ts`                                                   | Removes unused frontend list wrapper; mutations/materialization and native diagnostics remain.                                    |
+| `src/lib/ttsVoicePresets.test.ts`                                              | Removes list-wrapper assertion; retains payload/error/materializer checks.                                                        |
+| `src/lib/ttsVoiceProfiles.ts`                                                  | Replaces duplicate descriptor interface with generated native type projection. Type/build check.                                  |
+| `src/components/dictate/reader/ReaderDocumentsPanel.tsx`                       | Shared data/errors and committed default/audio context. Reader/browser coverage.                                                  |
+| `src/components/dictate/reader/ReaderVoicePicker.tsx`                          | Missing explicit voice displays unavailable for repair. Browser coverage.                                                         |
+| `src/components/story-studio/StoryStudioSection.tsx`                           | Shared resources, independent saved render readiness and stable missing cast IDs. Browser coverage.                               |
+| `src/components/settings/general/listen/sections/VoiceArchitectSection.tsx`    | Preserves clone ID through unavailable metadata; visible failure/retry inside picker. Browser coverage.                           |
+| `src/components/settings/general/listen/sections/VoiceCloningSection.tsx`      | Only successful profile data can reconcile a missing target; no arbitrary replacement. Type/build and shared-resource checks.     |
+| `src/components/settings/general/listen/sections/VoiceChangerSection.tsx`      | Successful one-time initial default; failed refresh retains ID, missing target requires explicit repair.                          |
+| `src/components/settings/general/listen/sections/VoiceChangerSection.test.tsx` | Covers failed/missing profile receipts and repeated refresh without automatic retargeting; prior capture/drain cases retained.    |
+| `src-tauri/src/tts_profiles.rs`                                                | Six cold profile controls emit invalidation on all exits; existing audio append unchanged. Both native suites/checks/Clippy.      |
+| `tests/app.spec.ts`                                                            | Six new shared-resource browser scenarios and native fixture failure/commit accounting. Full 142-scenario suite.                  |
+| `docs/architecture/voice-resources.md`                                         | New authority/lifecycle/caller/error/selection and acceptance-limit reference.                                                    |
+| `docs/architecture/staged-rewrite-progress.md`                                 | Current scope, exact preserved history, evidence, blockers and next action.                                                       |
+
+### Behavior and source validation
+
+Final **594 frontend tests in 104 files**, build/typecheck and lint pass. Default
+native tests pass **1,412**, with 81 opt-in/fixture tests ignored; mock-feature tests
+pass **1,396**, with 69 ignored. Both Cargo checks, both strict all-target Clippy
+runs and rustfmt pass. These ignored tests are not native acceptance successes.
+Full mocked-native Chromium passes **142/142**, zero retries. New scenarios cover
+shared reads across all four surfaces, independent failure and keyboard-targeted
+retry, saved render while enumeration waits, deleted cast repair, Reader/Story
+recovery, Model Hub TTS-domain deduplication and clone-ID retention on profile
+failure. STT-domain reads remain independent and are not counted as duplicate TTS
+metadata. No required flow skip is converted to success.
+
+Development checks caught an absent test-only library import and a duplicate React
+runtime from the generic shallow-hook entry. Tests now use the repository's React
+act/root harness and existing `zustand/react/shallow` entry, with no dependency
+addition or browser workaround. A final source review corrected blank-error
+visibility and repeated full frontend/browser gates. The two late changed files
+are only the status component/test; `native-source-equivalence.json` proves all
+**579** native/binding/permission/manifest/diagnostic paths identical to accepted
+native/provider gates. Frozen bytes/modes are checked before and after each group.
+Full generated bindings and the formatted native fixture have equivalent syntax
+trees; no command/schema or permission regeneration is needed. All changed source
+and the current ledger prefix/entry are formatted. Whole-repository Prettier still
+reports seven inherited paths, including exact preserved historical ledger bytes;
+no blanket rewrite is performed.
+
+UX review preserves navigation, readable `--text`/`--muted` surfaces, visible
+status, native/inline destructive confirmation, focus and keyboard access. Retry
+buttons use the existing component; keyboard Enter/focus and retained choices are
+asserted. No modal step, hidden workflow, `window.confirm` or CSS/token change is
+introduced. Native Tauri/WebKit behavior remains a separate required gate.
+
+### Real-provider and latency evidence
+
+The actual built-in System CLI diagnostic materializes/reuses the canonical stock
+voice while preserving an explicit default, then uses saved and configured
+selection. It returns decodable **37,263** and **34,002** frames at **22,050 Hz**,
+with two chunks taking **823 ms** combined. Output failure, partial-render
+cancellation, cleanup and worker drain assertions pass. This is an actual provider
+diagnostic, not proof of installed catalogue→voice list→preset preview, physical
+playback, other models/providers, platforms or end-to-end hardware acceptance.
+
+The actual frontend resource/committed-settings getters, with 1,024 metadata items,
+200 warmups and 2,000 samples per condition, have p50/p95/max **42/84/6,833 ns** idle
+and **42/42/15,125 ns** with independent bounded metadata serialization; only one
+resource load occurs. The native borrowed canonical read has p95 **125 ns** idle
+and with concurrent settings serialization. Native cold metadata materialization
+has p95 **23,500 / 21,042 ns** in the same two conditions. Existing audio-policy
+quiet/interrupt/competing-playback/unrelated-inference p95 is
+**1,125 / 1,125 / 13,375 / 84 ns**. Raw conditions/maxima and logs are retained in
+`latency-and-provider.json`; these are control diagnostics, not benchmark rankings.
+They exclude React/WebKit, listener acknowledgement, IPC, filesystem/model loads,
+physical capture/playback, memory/resource budgets and physical end-to-end latency.
+
+All new lifecycle work is cold UI/control metadata. Cached snapshots and removal
+of duplicate list/catalogue work avoid added recording, inference, post-processing,
+paste or overlay I/O/network/model load/database/blocking-lock/serialization/waits.
+Continuous reference append, shared audio policy, settings mutation transaction,
+default speech execution, worker controls and Reader leases remain unchanged.
+No corpus, full-suite score, rank, hosted runtime/model artifact or checksum changes.
+
+### Security, preservation and remaining gates
+
+The scoped strict leak scan covers all **53** admitted/current source versions and
+verification evidence, with an empty ignore file, inline allow-comments ignored
+and only the existing exact `hf_tts_collection_[0-9]+` fixture exclusion. Every
+generated-checksum finding is independently reproduced from retained bytes; no
+unresolved finding or new allowlist remains. Finite resource keys, escaped React
+error text, native revision receipts and generated descriptor boundaries are
+reviewed; no raw HTML, credential/transport/storage permission change or new
+package is introduced. This source review is not a claim that dependency risk or
+all product security gates are clear.
+
+Fresh Bun/Cargo/Deny scans **fail** on inherited dependencies: moderate minimatch
+via development eslint; ZIP **4.6.1** through updater **2.14.0**, advisories
+`RUSTSEC-2026-0367`, `0368`, `0369` and `0429` (reported fix >=9.0.0); unmaintained
+zbus-family crates and yanked **async-executor 1.14.0**. Cargo also warns about
+inherited paste/proc-macro-error/ttf-parser and glib. Prior packaged Python
+setuptools advisories remain; no fresh Python scan is claimed. No suppression,
+maintenance edit, version override or packaged-exploitability assertion is made.
+Logs and the exact dependency summary are retained.
+
+The seven maintenance paths, all unrelated admitted bytes/modes/diff sections,
+branch/HEAD and empty index are preserved. Run 17–74 ledger history remains exact.
+**201** Python/runtime, **168** hosted artifact and **eight** critical recording/
+audio/worker paths match admission. `/Volumes/AI Storage`, UUID
+`9EFC9ACE-4316-41C1-8BC9-AAB04CDF48A0`, remains absent; prior Reader artifact
+mirroring stays pending. This slice changes no hosted artifact and needs no new
+publication. Installed rebuilding/launch, notarization, distribution and additional
+commits/pushes/merges were not performed. The existing notarization state is not
+touched. Persisted automation remains ACTIVE every five hours; no pause/completion
+action is appropriate while independent work remains.
+
+**Exact next action:** finish the remaining Stage 6 shared recording/admission
+boundary using the existing Run 22/25 audio policy: trace Listen/profile preview,
+reference/conversion capture, Reader playback/pending/prefetched synthesis and
+Story playback/render cancellation to the actual native claims/drain. Replace any
+remaining competing or bypassed owner in one coherent slice, preserve independent
+resources and measure concurrent-load control timing. Do not repeat the now-shared
+voice caches. Then continue Stage 7 typed durable workspace actions, record
+revisions/history ownership and behavior-based native acceptance. Normal-user
+catalogue→voice list→preset preview→decodable synthesis per actual provider,
+recording/memory budgets, physical latency, remaining stages 1–5/7, dependency/
+security, artifact synchronization and installed/platform gates remain incomplete.
+Overall stays approximately **65% by effort**, all seven stages incomplete, with
+no reliable finish date. This shared-resource source slice is complete; the goal
+is not complete.

@@ -34,11 +34,13 @@ def prepared_core(python, adapter, expected_core):
     """Use the app's preparation receipt, never filesystem enumeration order."""
     adapter = Path(adapter)
     protocol = json.loads((adapter / "protocol.json").read_text())
+    profile = adapter / "environment.json"
+    environment_version = (json.loads(profile.read_text())["version"] if profile.is_file() else protocol["adapter_version"])
     # Keep the venv location: resolving its Python symlink loses the receipt.
     receipt = json.loads((Path(python).parent.parent / "prepared.json").read_text())
     core = validate_core(receipt["core_root"], expected_core)
     expected = {
-        "adapter_version": protocol["adapter_version"],
+        "adapter_version": environment_version,
         "requirements_sha256": hashlib.sha256((adapter / "requirements.txt").read_bytes()).hexdigest(),
         "core_version": expected_core["adapter_version"],
         "core_root": str(core),

@@ -123,6 +123,21 @@ impl TranscriptionManager {
     pub(crate) fn model_snapshot(&self) -> (bool, Option<String>) {
         (false, None)
     }
+    pub(crate) fn catalog_readiness(
+        &self,
+        _model: &str,
+        installed: bool,
+    ) -> crate::model_platform::ModelReadiness {
+        crate::model_platform::ModelReadiness {
+            state: if installed {
+                crate::model_platform::ModelReadinessState::Installed
+            } else {
+                crate::model_platform::ModelReadinessState::Missing
+            },
+            issues: vec![],
+            active: false,
+        }
+    }
 
     pub fn get_current_model(&self) -> Option<String> {
         None

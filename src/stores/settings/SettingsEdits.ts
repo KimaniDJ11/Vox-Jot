@@ -14,6 +14,13 @@ export class SettingsEdits {
     }
   }
 
+  /** Only a native receipt is authoritative; `begin` can seed a UI fallback. */
+  committedSettings(): AppSettings | null {
+    return this.committed && this.committed.revision >= 0
+      ? this.committed.settings
+      : null;
+  }
+
   begin<K extends SettingKey>(
     key: K,
     value: SettingValue<K>,

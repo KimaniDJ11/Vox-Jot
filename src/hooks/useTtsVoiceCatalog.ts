@@ -1,24 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 
-import { useTauriEvent } from "@/hooks/useTauriEvent";
+import { useSpeechResource, useTtsPresets } from "@/hooks/useSpeechResources";
 import { useVoiceInventory } from "@/hooks/useVoiceInventory";
+import { type CatalogModelDescriptor } from "@/lib/modelPlatform";
 import {
-  getModelPlatformOverview,
-  type CatalogModelDescriptor,
-} from "@/lib/modelPlatform";
-import {
-  createTtsVoicePreset,
-  listTtsVoicePresets,
+  materializeTtsCatalogVoice,
   type TtsVoicePreset,
 } from "@/lib/ttsVoicePresets";
 import {
   buildCreateVoiceHubRows,
+  catalogVoiceSelection,
   type CreateVoiceHubVoiceRow,
 } from "@/components/settings/general/listen/createVoiceVoiceHub";
-import {
-  defaultVoiceTuning,
-  isDraftVoiceModelAvailable,
-} from "@/components/settings/general/listen/utils";
+import { isDraftVoiceModelAvailable } from "@/components/settings/general/listen/utils";
 
 export type TtsVoiceCatalog = {
   /** The user's saved voice presets ("My Voices"). */
@@ -28,11 +22,17 @@ export type TtsVoiceCatalog = {
   /** Full TTS model catalog — used to resolve per-voice capability flags. */
   ttsModels: CatalogModelDescriptor[];
   isLoading: boolean;
+  isLoadingPresets: boolean;
+  isLoadingModels: boolean;
+  presetsError: string | null;
+  voiceSettings: ReturnType<typeof useTtsPresets>["voiceSettings"];
+  voiceInventory: ReturnType<typeof useVoiceInventory>;
+  resourceIssues: import("@/components/settings/general/listen/SpeechResourceStatus").SpeechResourceIssue[];
   refreshPresets: () => Promise<void>;
   /**
-   * Materialize a catalog voice into a saved preset (reusing an existing one if
-   * it matches) and return its preset id, so playback can keep using presetId
-   * references. Mirrors Story Studio's Cast picker behavior.
+   * The native transaction materializes a catalog voice with native default
+   * tuning and reuses its matching preset, without selecting the app default.
+   * Reader and Story consume the returned preset id.
    */
   createPresetFromVoice: (voice: CreateVoiceHubVoiceRow) => Promise<string>;
 };
@@ -42,60 +42,35 @@ export type TtsVoiceCatalog = {
  * presets ("My Voices") plus the lazily-loaded per-model voice catalog ("Preset
  * voices") — so any surface can offer the full voice selection.
  */
+const EMPTY_MODELS: CatalogModelDescriptor[] = [];
+
 export function useTtsVoiceCatalog(): TtsVoiceCatalog {
-  const [presets, setPresets] = useState<TtsVoicePreset[]>([]);
-  const [isLoadingPresets, setIsLoadingPresets] = useState(true);
-  const [ttsModels, setTtsModels] = useState<CatalogModelDescriptor[]>([]);
-  const [isLoadingModels, setIsLoadingModels] = useState(true);
-
-  const refreshPresets = useCallback(async () => {
-    setIsLoadingPresets(true);
-    try {
-      setPresets(await listTtsVoicePresets());
-    } catch (error) {
-      console.error("Failed to load voice presets:", error);
-    } finally {
-      setIsLoadingPresets(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshPresets();
-  }, [refreshPresets]);
-
-  useEffect(() => {
-    let cancelled = false;
-    getModelPlatformOverview()
-      .then((overview) => {
-        if (!cancelled) setTtsModels(overview.tts.models);
-      })
-      .catch((error) => {
-        console.error("Failed to load TTS models for voice catalog:", error);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingModels(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useTauriEvent("external-model-storage-changed", () => {
-    void getModelPlatformOverview()
-      .then((overview) => setTtsModels(overview.tts.models))
-      .catch((error) => {
-        console.error(
-          "Failed to refresh TTS models after storage change:",
-          error,
-        );
-      });
-  });
+  const presetsResource = useTtsPresets();
+  const catalogResource = useSpeechResource("catalog");
+  const presets = presetsResource.presets;
+  const ttsModels = catalogResource.data?.models ?? EMPTY_MODELS;
+  const refreshPresets = presetsResource.refresh;
+  const resourceIssues = [
+    {
+      key: "presets",
+      label: "Saved voices",
+      error: presetsResource.error,
+      retry: refreshPresets,
+    },
+    {
+      key: "catalog",
+      label: "Speech models",
+      error: catalogResource.error,
+      retry: catalogResource.refresh,
+    },
+  ];
 
   const availableModels = useMemo(
     () => ttsModels.filter(isDraftVoiceModelAvailable),
     [ttsModels],
   );
-  const { voicesByModelKey } = useVoiceInventory(availableModels);
+  const voiceInventory = useVoiceInventory(availableModels);
+  const { voicesByModelKey } = voiceInventory;
 
   const presetVoices = useMemo(
     () => buildCreateVoiceHubRows(availableModels, voicesByModelKey),
@@ -104,47 +79,30 @@ export function useTtsVoiceCatalog(): TtsVoiceCatalog {
 
   const createPresetFromVoice = useCallback(
     async (voice: CreateVoiceHubVoiceRow): Promise<string> => {
-      const existing = presets.find(
-        (preset) =>
-          preset.provider_id === voice.providerId &&
-          preset.model_id === voice.modelId &&
-          (preset.voice_id ?? null) === voice.voiceId &&
-          (preset.voice_profile_id ?? null) === null,
+      const created = await materializeTtsCatalogVoice(
+        catalogVoiceSelection(voice),
       );
-      if (existing) return existing.id;
-
-      const created = await createTtsVoicePreset({
-        label: voice.voiceId
-          ? voice.modelLabel === "System Voices"
-            ? voice.voiceLabel
-            : `${voice.modelLabel} - ${voice.voiceLabel}`
-          : voice.modelLabel,
-        provider_id: voice.providerId,
-        model_id: voice.modelId,
-        voice_id: voice.voiceId,
-        voice_profile_id: null,
-        voice_label_snapshot: voice.voiceId
-          ? voice.voiceLabel
-          : voice.modelLabel,
-        locale_snapshot: voice.locale,
-        tuning: defaultVoiceTuning(),
-      });
-      setPresets((current) => {
-        if (current.some((preset) => preset.id === created.id)) return current;
-        return [...current, created];
-      });
       await refreshPresets();
       return created.id;
     },
-    [presets, refreshPresets],
+    [refreshPresets],
   );
 
   return {
     presets,
+    voiceSettings: presetsResource.voiceSettings,
     presetVoices,
     /** Full TTS model catalog — used to resolve per-voice capability flags. */
     ttsModels,
-    isLoading: isLoadingPresets || isLoadingModels,
+    isLoading:
+      presetsResource.isLoading ||
+      catalogResource.isLoading ||
+      voiceInventory.loadingKeys.size > 0,
+    voiceInventory,
+    isLoadingPresets: presetsResource.isLoading,
+    isLoadingModels: catalogResource.isLoading,
+    presetsError: presetsResource.error,
+    resourceIssues,
     refreshPresets,
     createPresetFromVoice,
   };

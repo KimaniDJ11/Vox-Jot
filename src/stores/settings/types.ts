@@ -20,6 +20,8 @@ export type SettingValue<K extends SettingKey> = Extract<
 
 export interface SettingsStore {
   settings: AppSettings | null;
+  committedSettings: AppSettings | null;
+  settingsError: string | null;
   defaultSettings: AppSettings | null;
   isLoading: boolean;
   initializePromise: Promise<void> | null;

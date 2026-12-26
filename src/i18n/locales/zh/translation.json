@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF、DOCX、EPUB、TXT 或 Markdown",
       "viewerEmptyTitle": "没有打开的文档",
       "viewerEmptyHint": "从你的库中选择一个文档",
-      "exportAudio": "导出 WAV",
+      "exportAudio": "导出 {{format}}",
       "exportingAudio": "正在导出",
       "libraryCardBadge": "{{kind}}，{{size}}",
       "sort": {

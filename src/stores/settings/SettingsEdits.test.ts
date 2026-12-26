@@ -5,12 +5,37 @@ import { SettingsEdits, SettingsUpdateQueue } from "./SettingsEdits";
 const settings = (patch: Partial<AppSettings> = {}) =>
   ({
     app_theme: "dark",
-    tts_rate: 1,
+    tts_volume: 1,
     selected_language: "en",
     ...patch,
   }) as AppSettings;
 
 describe("settings synchronization", () => {
+  it("keeps optimistic preset edits out of the committed native library", () => {
+    const edits = new SettingsEdits();
+    const native = settings({ tts_voice_presets: [] });
+    edits.accept({ revision: 1, settings: native });
+    const pending = [{ id: "pending" }] as NonNullable<
+      AppSettings["tts_voice_presets"]
+    >;
+    const edit = edits.begin("tts_voice_presets", pending, null);
+    expect(edits.project()?.tts_voice_presets).toBe(pending);
+    expect(edits.committedSettings()).toBe(native);
+    expect(edits.committedSettings()?.tts_voice_presets).toEqual([]);
+    edits.finish(edit);
+    edits.accept({
+      revision: 2,
+      settings: settings({ tts_voice_presets: pending }),
+    });
+    expect(edits.committedSettings()?.tts_voice_presets).toBe(pending);
+  });
+
+  it("does not treat an optimistic fallback as a native receipt", () => {
+    const edits = new SettingsEdits();
+    edits.begin("app_theme", "light", settings());
+    expect(edits.project()?.app_theme).toBe("light");
+    expect(edits.committedSettings()).toBeNull();
+  });
   it("keeps newer edits visible while an earlier save completes", () => {
     const edits = new SettingsEdits();
     edits.accept({ revision: 1, settings: settings() });
@@ -36,12 +61,12 @@ describe("settings synchronization", () => {
   it("rejects stale responses and reflects backend normalization after saving", () => {
     const edits = new SettingsEdits();
     edits.accept({ revision: 1, settings: settings() });
-    const edit = edits.begin("tts_rate", 5, null);
-    edits.accept({ revision: 3, settings: settings({ tts_rate: 2 }) });
-    edits.accept({ revision: 2, settings: settings({ tts_rate: 1.5 }) });
-    expect(edits.project()?.tts_rate).toBe(5);
+    const edit = edits.begin("tts_volume", 0.9, null);
+    edits.accept({ revision: 3, settings: settings({ tts_volume: 0.8 }) });
+    edits.accept({ revision: 2, settings: settings({ tts_volume: 0.7 }) });
+    expect(edits.project()?.tts_volume).toBe(0.9);
     edits.finish(edit);
-    expect(edits.project()?.tts_rate).toBe(2);
+    expect(edits.project()?.tts_volume).toBe(0.8);
   });
 
   it("restores the committed value after a failed edit without losing other writes", () => {

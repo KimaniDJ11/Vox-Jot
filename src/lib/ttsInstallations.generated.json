@@ -1,0 +1,147 @@
+{
+  "installations": {
+    "chatterbox": {
+      "chatterbox": "chatterbox:chatterbox",
+      "chatterbox-multilingual": "chatterbox:chatterbox-multilingual",
+      "chatterbox-turbo": "chatterbox:chatterbox-turbo"
+    },
+    "kokoro": {
+      "kokoro-82m-v1.0": "kokoro:kokoro-82m-v1.0"
+    },
+    "lfm_audio_gguf": {
+      "lfm2-5-audio-1-5b-q4-0": "lfm_audio_gguf:lfm2-5-audio-1-5b-q4-0"
+    },
+    "mlx_bark": {
+      "bark-small": "mlx_bark:bark-small"
+    },
+    "mlx_breeze_tts": {
+      "breeze-tts-2-4bit": "mlx_breeze_tts:breeze-tts-2-4bit",
+      "breeze-tts-2-bf16": "mlx_breeze_tts:breeze-tts-2-bf16"
+    },
+    "mlx_chatterbox": {
+      "chatterbox": "mlx_chatterbox:chatterbox"
+    },
+    "mlx_csm": {
+      "csm-1b": "mlx_csm:csm-1b",
+      "csm-1b-8bit": "mlx_csm:csm-1b-8bit"
+    },
+    "mlx_dia": {
+      "dia-1.6b": "mlx_dia:dia-1.6b",
+      "dia-1.6b-4bit": "mlx_dia:dia-1.6b-4bit"
+    },
+    "mlx_fish_audio": {
+      "fish-audio-s2-pro": "mlx_fish_audio:fish-audio-s2-pro",
+      "fish-audio-s2-pro-8bit": "mlx_fish_audio:fish-audio-s2-pro-8bit"
+    },
+    "mlx_higgs_audio": {
+      "higgs-audio-v2-3b-q6": "mlx_higgs_audio:higgs-audio-v2-3b-q6",
+      "higgs-audio-v2-3b-q8": "mlx_higgs_audio:higgs-audio-v2-3b-q8"
+    },
+    "mlx_indextts": {
+      "indextts-1-5": "mlx_indextts:indextts-1-5"
+    },
+    "mlx_irodori_tts": {
+      "irodori-tts-500m-v2-4bit": "mlx_irodori_tts:irodori-tts-500m-v2-4bit"
+    },
+    "mlx_kitten_tts": {
+      "kitten-tts-micro-0.8": "mlx_kitten_tts:kitten-tts-micro-0.8",
+      "kitten-tts-mini-0.8": "mlx_kitten_tts:kitten-tts-mini-0.8",
+      "kitten-tts-nano-0.8": "mlx_kitten_tts:kitten-tts-nano-0.8"
+    },
+    "mlx_kokoro": {
+      "kokoro-82m": "mlx_kokoro:kokoro-82m"
+    },
+    "mlx_kugel": {
+      "kugel-audio-7b": "mlx_kugel:kugel-audio-7b"
+    },
+    "mlx_lfm_audio": {
+      "lfm2-5-audio-1-5b": "mlx_lfm_audio:lfm2-5-audio-1-5b"
+    },
+    "mlx_longcat_audiodit": {
+      "longcat-audiodit-1b-4bit": "mlx_longcat_audiodit:longcat-audiodit-1b-4bit",
+      "longcat-audiodit-1b-bf16": "mlx_longcat_audiodit:longcat-audiodit-1b-bf16",
+      "longcat-audiodit-3-5b-4bit": "mlx_longcat_audiodit:longcat-audiodit-3-5b-4bit"
+    },
+    "mlx_melotts": {
+      "melotts-english": "mlx_melotts:melotts-english"
+    },
+    "mlx_ming_omni": {
+      "ming-omni-0.5b": "mlx_ming_omni:ming-omni-0.5b"
+    },
+    "mlx_miso_tts": {
+      "miso-tts-8bit": "mlx_miso_tts:miso-tts-8bit",
+      "miso-tts-bf16": "mlx_miso_tts:miso-tts-bf16"
+    },
+    "mlx_moss_tts": {
+      "moss-tts-nano-100m": "mlx_moss_tts:moss-tts-nano-100m"
+    },
+    "mlx_omnivoice": {
+      "omnivoice": "mlx_omnivoice:omnivoice"
+    },
+    "mlx_orpheus": {
+      "orpheus-3b-0.1-ft-4bit": "mlx_orpheus:orpheus-3b-0.1-ft-4bit"
+    },
+    "mlx_oute": {
+      "outetts-1b-4bit": "mlx_oute:outetts-1b-4bit"
+    },
+    "mlx_pocket_tts": {
+      "pocket-tts": "mlx_pocket_tts:pocket-tts",
+      "pocket-tts-4bit": "mlx_pocket_tts:pocket-tts-4bit",
+      "pocket-tts-8bit": "mlx_pocket_tts:pocket-tts-8bit"
+    },
+    "mlx_qwen3tts": {
+      "qwen3-tts-0.6b-4bit": "mlx_qwen3tts:qwen3-tts-0.6b-4bit",
+      "qwen3-tts-1.7b": "mlx_qwen3tts:qwen3-tts-1.7b",
+      "qwen3-tts-1.7b-base-8bit": "mlx_qwen3tts:qwen3-tts-1.7b-base-8bit"
+    },
+    "mlx_soprano": {
+      "soprano-1-1-80m-bf16": "mlx_soprano:soprano-1-1-80m-bf16",
+      "soprano-80m-4bit": "mlx_soprano:soprano-80m-4bit"
+    },
+    "mlx_spark": {
+      "spark-tts-0.5b": "mlx_spark:spark-tts-0.5b",
+      "spark-tts-0.5b-4-6bit": "mlx_spark:spark-tts-0.5b-4-6bit"
+    },
+    "mlx_vibevoice": {
+      "vibevoice-realtime-0-5b-4bit-mlx": "mlx_vibevoice:vibevoice-realtime-0-5b-4bit-mlx"
+    },
+    "mlx_voxcpm": {
+      "voxcpm2-4bit": "mlx_voxcpm:voxcpm2-4bit",
+      "voxcpm2-8bit": "mlx_voxcpm:voxcpm2-8bit",
+      "voxcpm2-bf16": "mlx_voxcpm:voxcpm2-bf16"
+    },
+    "mlx_voxtral_tts": {
+      "voxtral-tts-4b": "mlx_voxtral_tts:voxtral-tts-4b",
+      "voxtral-tts-4b-4bit": "mlx_voxtral_tts:voxtral-tts-4b-4bit"
+    },
+    "mlx_zonos2": {
+      "zonos2": "mlx_zonos2:zonos2"
+    },
+    "openvoice": {
+      "openvoice": "openvoice:openvoice"
+    },
+    "qwen3_native": {
+      "qwen3-0.6b-base": "qwen3_native:qwen3-0.6b-base"
+    },
+    "sherpa_pack": {
+      "tts-sherpa-de-de-thorsten-medium": "sherpa_pack:tts-sherpa-de-de-thorsten-medium",
+      "tts-sherpa-en-gb-alan-medium": "sherpa_pack:tts-sherpa-en-gb-alan-medium",
+      "tts-sherpa-en-us-amy-medium": "sherpa_pack:tts-sherpa-en-us-amy-medium",
+      "tts-sherpa-en-us-lessac-medium": "sherpa_pack:tts-sherpa-en-us-lessac-medium",
+      "tts-sherpa-es-es-davefx-medium": "sherpa_pack:tts-sherpa-es-es-davefx-medium",
+      "tts-sherpa-fr-fr-siwis-medium": "sherpa_pack:tts-sherpa-fr-fr-siwis-medium",
+      "tts-sherpa-it-it-paola-medium": "sherpa_pack:tts-sherpa-it-it-paola-medium",
+      "tts-sherpa-pt-br-faber-medium": "sherpa_pack:tts-sherpa-pt-br-faber-medium",
+      "tts-sherpa-zh-cn-melo": "sherpa_pack:tts-sherpa-zh-cn-melo"
+    },
+    "supertonic": {
+      "supertonic-3": "supertonic:supertonic-3"
+    },
+    "vibevoice": {
+      "vibevoice-realtime-0-5b": "vibevoice:vibevoice-realtime-0-5b"
+    },
+    "xtts": {
+      "xtts-v2": "xtts:xtts-v2"
+    }
+  }
+}

@@ -171,20 +171,40 @@ pub(crate) fn active_download_jobs(domain: &str) -> Vec<String> {
     ids
 }
 
+/// Observe this exact admitted job during exceptional preparation cleanup.
+/// A newer request for the same artifact can never extend the old drain.
+pub(crate) fn job_has_live_workers(flag: &Arc<AtomicBool>) -> bool {
+    DOWNLOAD_JOBS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .values()
+        .any(|job| Arc::ptr_eq(&job.flag, flag) && job.lifetime.strong_count() > 0)
+}
+
 /// Retain native admission through queued/running preparation even if its
 /// awaiting request is abandoned. The caller's drop signals cancellation; the
 /// last actual worker releases registration. No preparation work or new lock is
 /// added to capture/inference paths.
+pub(crate) struct PreparationLifetime {
+    _lifetime: Option<Arc<JobLifetime>>,
+}
+
+pub(crate) fn retain_preparation(cancel: Option<&Arc<AtomicBool>>) -> PreparationLifetime {
+    PreparationLifetime {
+        _lifetime: cancel.and_then(|flag| {
+            let jobs = DOWNLOAD_JOBS.lock().unwrap_or_else(|e| e.into_inner());
+            jobs.values()
+                .find(|job| Arc::ptr_eq(&job.flag, flag))
+                .and_then(|job| job.lifetime.upgrade())
+        }),
+    }
+}
+
 pub(super) fn spawn_preparation<T: Send + 'static>(
     cancel: Option<Arc<AtomicBool>>,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> tokio::task::JoinHandle<T> {
-    let lifetime = cancel.and_then(|flag| {
-        let jobs = DOWNLOAD_JOBS.lock().unwrap_or_else(|e| e.into_inner());
-        jobs.values()
-            .find(|job| Arc::ptr_eq(&job.flag, &flag))
-            .and_then(|job| job.lifetime.upgrade())
-    });
+    let lifetime = retain_preparation(cancel.as_ref());
     tokio::task::spawn_blocking(move || {
         let _lifetime = lifetime;
         work()
@@ -210,7 +230,6 @@ pub type HfFileFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) enum HfValidation {
-    CompleteManifest,
     RequiredFiles(Vec<String>),
     SharedModel(String),
 }
@@ -218,7 +237,6 @@ pub(crate) enum HfValidation {
 impl HfValidation {
     pub(crate) fn check(&self, root: &Path) -> Result<(), String> {
         match self {
-            Self::CompleteManifest => Ok(()),
             Self::RequiredFiles(files) => {
                 for path in files {
                     let path = safe_join(root, path)?;
@@ -717,7 +735,7 @@ async fn get_file_with_optional_auth(
         .map_err(|err| err.to_string())
 }
 
-async fn sha256_file(path: &Path) -> Result<String, String> {
+pub(crate) async fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file = tokio_fs::File::open(path)
         .await
         .map_err(|err| format!("Failed to open {} for checksum: {err}", path.display()))?;

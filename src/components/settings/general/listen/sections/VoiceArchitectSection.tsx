@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { useVoiceInventory } from "@/hooks/useVoiceInventory";
+import { VoiceInventoryStatus } from "../VoiceInventoryStatus";
 import { useTranslation } from "react-i18next";
 import { Check, Dna, Layers, X } from "lucide-react";
-import { commands, type VoiceInfo } from "@/bindings";
+import { commands } from "@/bindings";
 import { ActionIconButton } from "@/components/ui/ActionIconButton";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -34,7 +36,6 @@ import {
   DEFAULT_TTS_PREVIEW_TEXT,
   buildPresetInput,
   defaultVoiceTuning,
-  getTtsVoicesForSelection,
   isDraftVoiceModelAvailable,
   isVoiceFixedToModel,
   profileSupportsModel,
@@ -43,8 +44,10 @@ import {
   voiceTuningMatchesDefault,
 } from "../utils";
 import { resolvedTuningControlsForModel } from "../tuningControls";
+import { SpeechResourceStatus } from "../SpeechResourceStatus";
 import {
   buildVoiceArchitectDraftFromPreset,
+  voiceArchitectSourceKey,
   getCachedVoiceArchitectDraft,
   readVoiceArchitectUiDraft,
   saveVoiceArchitectDraft,
@@ -65,14 +68,16 @@ export const VoiceArchitectSection: React.FC<{
   showTitle?: boolean;
 }> = ({ speech, showTitle = true }) => {
   const { t } = useTranslation();
+  const sourceKey = voiceArchitectSourceKey(speech.currentVoice);
   const initialDraft = useMemo(() => {
     const cached = getCachedVoiceArchitectDraft();
-    if (cached && cached.presetId === (speech.activePreset?.id ?? null)) {
+    if (cached && cached.sourceKey === sourceKey) {
       return cached;
     }
-    return buildVoiceArchitectDraftFromPreset(speech.activePreset);
-  }, [speech.activePreset]);
+    return buildVoiceArchitectDraftFromPreset(speech.currentVoice);
+  }, [speech.currentVoice, sourceKey]);
   const initialUiDraft = useMemo(readVoiceArchitectUiDraft, []);
+  const [draftSourceKey, setDraftSourceKey] = useState(initialDraft.sourceKey);
   const [saveProfileNameDraft, setSaveProfileNameDraft] = useState(
     initialUiDraft.saveProfileNameDraft,
   );
@@ -84,7 +89,6 @@ export const VoiceArchitectSection: React.FC<{
   const [draftVoiceProfileId, setDraftVoiceProfileId] = useState(
     initialDraft.voiceProfileId,
   );
-  const [draftVoices, setDraftVoices] = useState<VoiceInfo[]>([]);
   const [draftTuning, setDraftTuning] = useState(initialDraft.tuning);
   const [draftPreviewRunning, setDraftPreviewRunning] = useState(false);
   const [modelWindowOpen, setModelWindowOpen] = useState(false);
@@ -102,9 +106,6 @@ export const VoiceArchitectSection: React.FC<{
     initialUiDraft.createVoiceTool === "tuning" ? "tuning" : "my-voices",
   );
   const lastDraftSelectionKeyRef = useRef<string | null>(null);
-  const draftVoiceSelectionRef = useRef("");
-  const draftVoiceAttemptRef = useRef(0);
-  const [draftVoiceAttempt, setDraftVoiceAttempt] = useState(0);
   const hasTunedVoiceChanges = useMemo(
     () => !voiceTuningMatchesDefault(draftTuning),
     [draftTuning],
@@ -123,14 +124,15 @@ export const VoiceArchitectSection: React.FC<{
   }, [createVoiceTool, modelSearchQuery, saveProfileNameDraft]);
 
   useEffect(() => {
-    if (!speech.activePreset) return;
+    if (!speech.currentVoice) return;
 
     const cached = getCachedVoiceArchitectDraft();
     const nextDraft =
-      cached?.presetId === speech.activePreset.id
+      cached?.sourceKey === sourceKey
         ? cached
-        : buildVoiceArchitectDraftFromPreset(speech.activePreset);
+        : buildVoiceArchitectDraftFromPreset(speech.currentVoice);
 
+    setDraftSourceKey(sourceKey);
     setDraftProviderId(nextDraft.providerId);
     setDraftModelId(nextDraft.modelId);
     setDraftVoiceId(nextDraft.voiceId);
@@ -138,7 +140,7 @@ export const VoiceArchitectSection: React.FC<{
     lastDraftSelectionKeyRef.current = null;
     setDraftTuning({ ...nextDraft.tuning });
     saveVoiceArchitectDraft(nextDraft);
-  }, [speech.activePreset?.id]);
+  }, [sourceKey]);
 
   useEffect(() => {
     if (!hasTunedVoiceChanges) {
@@ -158,10 +160,11 @@ export const VoiceArchitectSection: React.FC<{
   }, [speech.previewingPresetId]);
 
   useEffect(() => {
-    if (!speech.activePreset) return;
+    if (!speech.currentVoice) return;
 
+    if (draftSourceKey !== sourceKey) return;
     saveVoiceArchitectDraft({
-      presetId: speech.activePreset.id,
+      sourceKey,
       providerId: draftProviderId,
       modelId: draftModelId,
       voiceId: draftVoiceId,
@@ -174,11 +177,12 @@ export const VoiceArchitectSection: React.FC<{
     draftTuning,
     draftVoiceId,
     draftVoiceProfileId,
-    speech.activePreset?.id,
+    sourceKey,
+    draftSourceKey,
   ]);
 
   useEffect(() => {
-    if (!speech.settings || !speech.activePreset) return;
+    if (!speech.settings || !speech.currentVoice) return;
 
     const selectedModel = resolveVoiceModelSelection(
       availableDraftModels,
@@ -188,8 +192,8 @@ export const VoiceArchitectSection: React.FC<{
     const providerIdForControls = selectedModel?.provider_id ?? "";
     const modelIdForControls = selectedModel?.id ?? "";
     const matchesActiveModel =
-      providerIdForControls === speech.activePreset.provider_id &&
-      modelIdForControls === speech.activePreset.model_id;
+      providerIdForControls === speech.currentVoice.provider_id &&
+      modelIdForControls === speech.currentVoice.model_id;
     const selectionKey = `${providerIdForControls}::${modelIdForControls}`;
 
     if (lastDraftSelectionKeyRef.current === selectionKey) {
@@ -198,85 +202,16 @@ export const VoiceArchitectSection: React.FC<{
     lastDraftSelectionKeyRef.current = selectionKey;
 
     if (matchesActiveModel) {
-      setDraftVoiceId(speech.activePreset.voice_id ?? "__auto__");
+      setDraftVoiceId(speech.currentVoice.voice_id ?? "__auto__");
     } else {
       setDraftVoiceId("__auto__");
     }
   }, [
     draftModelId,
     draftProviderId,
-    speech.activePreset,
+    speech.currentVoice,
     speech.settings,
     availableDraftModels,
-  ]);
-
-  useEffect(() => {
-    if (!speech.settings || !speech.activePreset) return;
-
-    const selectedModel = resolveVoiceModelSelection(
-      availableDraftModels,
-      draftProviderId,
-      draftModelId,
-    );
-    const providerIdForControls = selectedModel?.provider_id ?? "";
-    const modelIdForControls = selectedModel?.id ?? "";
-    const matchesActiveModel =
-      providerIdForControls === speech.activePreset.provider_id &&
-      modelIdForControls === speech.activePreset.model_id;
-
-    const selectionKey = `${providerIdForControls}::${modelIdForControls}`;
-    if (draftVoiceSelectionRef.current !== selectionKey) {
-      draftVoiceSelectionRef.current = selectionKey;
-      draftVoiceAttemptRef.current = 0;
-    }
-
-    if (!providerIdForControls || !modelIdForControls) {
-      setDraftVoices([]);
-      return;
-    }
-
-    if (isVoiceFixedToModel(providerIdForControls)) {
-      setDraftVoices([]);
-      return;
-    }
-
-    if (matchesActiveModel) {
-      setDraftVoices(speech.voices);
-      return;
-    }
-
-    let cancelled = false;
-
-    // The voices only name the preview; without them it uses the model's
-    // default voice name.
-    void getTtsVoicesForSelection(providerIdForControls, modelIdForControls)
-      .then((voices) => {
-        if (!cancelled) setDraftVoices(voices);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (draftVoiceAttemptRef.current < 1) {
-          draftVoiceAttemptRef.current += 1;
-          setDraftVoiceAttempt((attempt) => attempt + 1);
-          return;
-        }
-        console.warn("Failed to load voices for the draft model:", error);
-        setDraftVoices([]);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    availableDraftModels,
-    draftModelId,
-    draftProviderId,
-    draftVoiceAttempt,
-    speech.activePreset,
-    speech.loadingVoices,
-    speech.settings,
-    speech.setStatusMessage,
-    speech.voices,
   ]);
 
   const saveProfileName = saveProfileNameDraft.trim();
@@ -319,7 +254,12 @@ export const VoiceArchitectSection: React.FC<{
   ];
   const selectedCloneProfileLabel =
     draftProfileOptions.find((option) => option.value === draftVoiceProfileId)
-      ?.label ?? noCloneProfileLabel;
+      ?.label ??
+    (draftVoiceProfileId === "__none__"
+      ? noCloneProfileLabel
+      : t("listen.voiceDesign.profileUnavailable", {
+          defaultValue: "Voice profile unavailable",
+        }));
   const cloneProfileButtonDisabled =
     !speech.ttsEnabled || !draftSupportsVoiceCloning;
   const cloneProfileUnavailableTitle = t(
@@ -334,11 +274,18 @@ export const VoiceArchitectSection: React.FC<{
     (selectedTuningModel?.delivery_support.expressiveness_mode ??
       "unsupported") !== "unsupported";
   const draftMatchesActiveModel =
-    draftProviderIdForControls === (speech.activePreset?.provider_id ?? "") &&
-    draftModelIdForControls === (speech.activePreset?.model_id ?? "");
-  const draftVoiceInventory = draftMatchesActiveModel
-    ? speech.voices
-    : draftVoices;
+    draftProviderIdForControls === (speech.currentVoice?.provider_id ?? "") &&
+    draftModelIdForControls === (speech.currentVoice?.model_id ?? "");
+  const draftInventoryModels = useMemo(
+    () =>
+      draftSelectedModel && !isVoiceFixedToModel(draftSelectedModel.provider_id)
+        ? [draftSelectedModel]
+        : [],
+    [draftSelectedModel],
+  );
+  const draftInventory = useVoiceInventory(draftInventoryModels);
+  const draftVoiceInventory =
+    [...draftInventory.voicesByModelKey.values()][0] ?? [];
   const draftSelectedProfile =
     draftCompatibleProfiles.find(
       (profile) => profile.id === draftVoiceProfileId,
@@ -358,7 +305,7 @@ export const VoiceArchitectSection: React.FC<{
     draftVoiceSelection?.label ??
     (!draftMatchesActiveModel || draftVoiceFixedToModel
       ? draftModelDefaultVoiceLabel
-      : (speech.activePreset?.voice_label_snapshot ?? null)) ??
+      : (speech.currentVoice?.voice_label_snapshot ?? null)) ??
     t("listen.createVoices.automaticVoice", {
       defaultValue: "Automatic voice",
     });
@@ -370,39 +317,23 @@ export const VoiceArchitectSection: React.FC<{
     ].join("::"),
   );
   useEffect(() => {
-    if (!draftSupportsVoiceCloning) {
-      setCloneProfileWindowOpen(false);
-      if (draftVoiceProfileId !== "__none__") {
-        setDraftVoiceProfileId("__none__");
-      }
-      return;
-    }
-
-    if (draftSelectedProfile) {
-      return;
-    }
-
+    // Missing or failed resource metadata cannot revoke an explicit profile.
+    // Only a known exact model capability can reject cloning for this draft.
     if (
-      draftMatchesActiveModel &&
-      speech.activePreset?.voice_profile_id &&
-      draftCompatibleProfiles.some(
-        (profile) => profile.id === speech.activePreset?.voice_profile_id,
-      )
+      draftSelectedModel?.provider_id === draftProviderId &&
+      draftSelectedModel.id === draftModelId &&
+      !draftSupportsVoiceCloning
     ) {
-      setDraftVoiceProfileId(speech.activePreset.voice_profile_id);
-      return;
-    }
-
-    if (draftVoiceProfileId !== "__none__") {
-      setDraftVoiceProfileId("__none__");
+      setCloneProfileWindowOpen(false);
+      if (draftVoiceProfileId !== "__none__")
+        setDraftVoiceProfileId("__none__");
     }
   }, [
-    draftCompatibleProfiles,
-    draftMatchesActiveModel,
-    draftSelectedProfile,
+    draftSelectedModel,
+    draftProviderId,
+    draftModelId,
     draftSupportsVoiceCloning,
     draftVoiceProfileId,
-    speech.activePreset?.voice_profile_id,
   ]);
 
   useEffect(() => {
@@ -568,26 +499,35 @@ export const VoiceArchitectSection: React.FC<{
 
   if (!speech.settings) return null;
 
-  if (!speech.activePreset || availableDraftModels.length === 0) {
-    const emptyStateTitle = speech.loadingPlatform
-      ? t("listen.voiceDesign.loadingSetupTitle", {
-          defaultValue: "Checking voice models",
-        })
-      : t("listen.voiceDesign.setupTitle", {
-          defaultValue: "Set up a voice model first",
-        });
-    const emptyStateDescription = speech.loadingPlatform
-      ? t("listen.voiceDesign.loadingSetupDetail", {
+  if (!speech.currentVoice || availableDraftModels.length === 0) {
+    const hasUnselectedVoices =
+      !speech.currentVoice && speech.presets.length > 0;
+    const emptyStateTitle = hasUnselectedVoices
+      ? t("listen.myVoices.title", { defaultValue: "My Voices" })
+      : speech.loadingPlatform
+        ? t("listen.voiceDesign.loadingSetupTitle", {
+            defaultValue: "Checking voice models",
+          })
+        : t("listen.voiceDesign.setupTitle", {
+            defaultValue: "Set up a voice model first",
+          });
+    const emptyStateDescription = hasUnselectedVoices
+      ? t("listen.voiceDesign.chooseDefaultVoice", {
           defaultValue:
-            "Vox Jot is loading the voice catalog and saved voices.",
+            "Choose a saved voice to use as the default. Reader and Story choices stay separate.",
         })
-      : t("listen.voiceDesign.setupDetail", {
-          defaultValue:
-            "Voice Design needs a runnable TTS model and a saved voice before tuning, cloning, or previewing voices.",
-        });
+      : speech.loadingPlatform
+        ? t("listen.voiceDesign.loadingSetupDetail", {
+            defaultValue:
+              "Vox Jot is loading the voice catalog and saved voices.",
+          })
+        : t("listen.voiceDesign.setupDetail", {
+            defaultValue:
+              "Voice Design needs a runnable TTS model and a saved voice before tuning, cloning, or previewing voices.",
+          });
     const emptyContent = (
       <div className={contentSpacingClassName}>
-        {speech.statusMessage ? (
+        {speech.statusMessage && !hasUnselectedVoices ? (
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--muted)]">
             {speech.statusMessage}
           </div>
@@ -626,14 +566,19 @@ export const VoiceArchitectSection: React.FC<{
             </div>
           </div>
         </div>
+        {hasUnselectedVoices ? (
+          <SavedVoiceProfilesSection speech={speech} showTitle={false} />
+        ) : null}
       </div>
     );
 
     return renderSection(emptyContent);
   }
 
+  const activePreset = speech.currentVoice;
+
   const buildDraftPresetInput = (): TtsVoicePresetInput => {
-    const source = buildPresetInput(speech.activePreset);
+    const source = buildPresetInput(activePreset);
     const providerOrModelChanged =
       source.provider_id !== draftProviderIdForControls ||
       source.model_id !== draftModelIdForControls;
@@ -741,8 +686,14 @@ export const VoiceArchitectSection: React.FC<{
     locale: string | null;
   }) => {
     const matchesActiveModel =
-      model.provider_id === (speech.activePreset?.provider_id ?? "") &&
-      model.id === (speech.activePreset?.model_id ?? "");
+      model.provider_id === (speech.currentVoice?.provider_id ?? "") &&
+      model.id === (speech.currentVoice?.model_id ?? "");
+    if (model.provider_id !== draftProviderId || model.id !== draftModelId)
+      setDraftVoiceProfileId(
+        matchesActiveModel
+          ? (speech.currentVoice?.voice_profile_id ?? "__none__")
+          : "__none__",
+      );
     lastDraftSelectionKeyRef.current = `${model.provider_id}::${model.id}`;
     setDraftProviderId(model.provider_id);
     setDraftModelId(model.id);
@@ -790,7 +741,7 @@ export const VoiceArchitectSection: React.FC<{
       voice_profile_id: value === "__none__" ? null : value,
       voice_label_snapshot:
         value === "__none__"
-          ? (speech.activePreset.voice_label_snapshot ?? null)
+          ? (activePreset.voice_label_snapshot ?? null)
           : (profile?.label ?? value),
     });
   };
@@ -802,6 +753,13 @@ export const VoiceArchitectSection: React.FC<{
 
   const tuningView = (
     <>
+      {!draftMatchesActiveModel ? (
+        <VoiceInventoryStatus
+          models={draftInventoryModels}
+          errors={draftInventory.errorsByModelKey}
+          onRetry={draftInventory.retryFailed}
+        />
+      ) : null}
       <div className={whiteWorkflowCardClassName}>
         <VoiceTuningCard
           preset={buildDraftPresetInput()}
@@ -997,6 +955,11 @@ export const VoiceArchitectSection: React.FC<{
                 })}
               </h3>
             </div>
+            <SpeechResourceStatus
+              issues={speech.resourceIssues.filter(
+                (issue) => issue.key === "profiles",
+              )}
+            />
             <div
               role="listbox"
               aria-label={t("listen.voiceDesign.cloneProfileDialogDetail", {
@@ -1047,7 +1010,8 @@ export const VoiceArchitectSection: React.FC<{
                     defaultValue: "Loading clone profiles…",
                   })}
                 </p>
-              ) : draftCompatibleProfiles.length === 0 ? (
+              ) : speech.profileResourceStatus ===
+                "failed" ? null : draftCompatibleProfiles.length === 0 ? (
                 <p className="px-3 py-4 text-sm text-[var(--muted)]">
                   {t("listen.voiceDesign.noCloneProfilesForModel", {
                     defaultValue:

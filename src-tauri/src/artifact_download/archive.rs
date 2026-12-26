@@ -62,6 +62,16 @@ pub(crate) async fn install(
     options: ArchiveInstall,
     validate: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
 ) -> Result<InstallReceipt, String> {
+    install_guarded(options, validate, || Ok(())).await
+}
+
+pub(crate) async fn install_guarded<
+    G: crate::artifact_install::ActivationGuard + Send + 'static,
+>(
+    options: ArchiveInstall,
+    validate: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+    before_commit: impl FnOnce() -> Result<G, String> + Send + 'static,
+) -> Result<InstallReceipt, String> {
     let mut scope = super::DownloadScope::new(options.cancel.clone());
     let flag = scope.flag();
     let result = async {
@@ -119,7 +129,7 @@ pub(crate) async fn install(
                 )?,
                 Contents::RelocatableRuntime => tx.extract_runtime_archive(&archive, &source)?,
             }
-            tx.activate(sources, validate)
+            tx.activate_guarded(sources, validate, before_commit)
         })
         .await
         .map_err(|e| format!("Archive activation worker failed: {e}"))??;

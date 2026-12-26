@@ -14,6 +14,34 @@ fn body() -> Vec<u8> {
     bytes
 }
 
+#[test]
+fn import_requires_all_regular_split_shards_and_the_first_entry() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = folder.path().join("model-00001-of-00002.gguf");
+    let second = folder.path().join("model-00002-of-00002.gguf");
+    fs::write(&first, body()).unwrap();
+    assert!(files_for_entry(&first).is_err());
+    fs::write(&second, body()).unwrap();
+    assert_eq!(
+        files_for_entry(&first).unwrap(),
+        vec![first.clone(), second.clone()]
+    );
+    assert!(files_for_entry(&second).is_err());
+    fs::write(&second, b"truncated").unwrap();
+    assert!(files_for_entry(&first).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn import_rejects_symlink_shards_instead_of_uploading_outside_bytes() {
+    let folder = tempfile::tempdir().unwrap();
+    let outside = folder.path().join("outside.gguf");
+    fs::write(&outside, body()).unwrap();
+    let entry = folder.path().join("linked.gguf");
+    std::os::unix::fs::symlink(&outside, &entry).unwrap();
+    assert!(files_for_entry(&entry).is_err());
+}
+
 fn file(name: &str) -> HfInstallFile {
     let bytes = body();
     HfInstallFile {

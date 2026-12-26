@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT veya Markdown",
       "viewerEmptyTitle": "Acik belge yok",
       "viewerEmptyHint": "Kitapligindan bir belge sec",
-      "exportAudio": "WAV disa aktar",
+      "exportAudio": "{{format}} disa aktar",
       "exportingAudio": "Disa aktariliyor",
       "libraryCardBadge": "{{kind}} · boyut {{size}}",
       "sort": {

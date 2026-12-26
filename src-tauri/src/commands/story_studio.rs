@@ -1,6 +1,6 @@
 use crate::background::run_background;
-use crate::commands::tts::preset_from_input;
 use crate::settings::{get_settings, AppSettings, TtsVoicePreset, TtsVoicePresetInput};
+use crate::tts::preset_from_input;
 use crate::tts::{SpeakRequest, TtsManager};
 use hound::{WavSpec, WavWriter};
 use log::warn;
@@ -492,12 +492,13 @@ static CREATIVE_AUDIO_INSTALL_LOCK: Lazy<tokio::sync::Mutex<()>> =
 
 pub(crate) fn active_story_render_references_tts_model(
     settings: &AppSettings,
+    provider_id: &str,
     model_id: &str,
 ) -> bool {
     let preset_ids_for_model = settings
         .tts_voice_presets
         .iter()
-        .filter(|preset| preset.model_id == model_id)
+        .filter(|preset| preset.provider_id == provider_id && preset.model_id == model_id)
         .map(|preset| preset.id.as_str())
         .collect::<HashSet<_>>();
     if preset_ids_for_model.is_empty() {
@@ -911,6 +912,7 @@ async fn generate_create_speech_audio_inner(
                 remember_last_output: false,
             },
             Arc::clone(&stop_flag),
+            None,
         )
         .await?;
 
@@ -3152,6 +3154,7 @@ async fn render_story_audio_inner(
                                 remember_last_output: false,
                             },
                             Arc::clone(&stop_flag),
+                            None,
                         )
                         .await?;
                     let clip_path = clips_dir.join(format!(

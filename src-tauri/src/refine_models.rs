@@ -1,4 +1,5 @@
 use crate::background::run_background;
+use crate::external_llm::ollama_model_matches;
 use crate::llm_client;
 use crate::ollama;
 use crate::settings::{
@@ -14,8 +15,6 @@ use std::sync::{
 };
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Command;
 pub(crate) mod gguf;
 
 struct RefineSelectionGate {
@@ -55,6 +54,34 @@ impl RefineSelectionGate {
         }
         Ok(Some(commit()))
     }
+
+    /// Only the explicit selection/preparation path polls this generation.
+    /// Dropping superseded work cancels its owned child; inference has no timer.
+    async fn prepare_current<T>(
+        &self,
+        request_generation: u64,
+        cancel: Option<&Arc<AtomicBool>>,
+        work: impl std::future::Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        let current = || -> Result<(), String> {
+            crate::artifact_download::ensure_download_not_cancelled(cancel)?;
+            if self.generation.load(Ordering::SeqCst) != request_generation
+                || crate::app_shutdown_started()
+            {
+                return Err("A newer Refine choice superseded or cancelled this preparation. Your saved choice was retained.".into());
+            }
+            Ok(())
+        };
+        current()?;
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                biased;
+                _ = tokio::time::sleep(Duration::from_millis(25)) => current()?,
+                result = &mut work => { current()?; return result; }
+            }
+        }
+    }
 }
 
 static REFINE_SELECTION_GATE: RefineSelectionGate = RefineSelectionGate::new();
@@ -80,6 +107,8 @@ pub struct RefineProviderStatus {
     pub local_only: bool,
     pub installed: bool,
     pub running: bool,
+    pub can_install: bool,
+    pub can_start: bool,
     pub detail: String,
 }
 
@@ -94,8 +123,11 @@ pub struct RefineModelDescriptor {
     pub runtime_model_id: String,
     pub runtime_label: String,
     pub installed: bool,
-    pub active: bool,
-    pub runnable: bool,
+    pub selected: bool,
+    pub can_select: bool,
+    pub can_prepare: bool,
+    pub readiness_status: Option<crate::model_platform::ModelReadinessState>,
+    pub readiness_issues: Vec<String>,
     pub downloadable: bool,
     pub requires_api_key: bool,
     pub source_repo_id: Option<String>,
@@ -108,6 +140,116 @@ pub struct RefineModelDescriptor {
 pub struct RefineModelCatalog {
     pub providers: Vec<RefineProviderStatus>,
     pub models: Vec<RefineModelDescriptor>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RefineInstallOutcome {
+    Succeeded,
+    Cancelled,
+}
+
+pub(crate) fn install_outcome(result: Result<(), String>) -> Result<RefineInstallOutcome, String> {
+    match result {
+        Ok(()) => Ok(RefineInstallOutcome::Succeeded),
+        Err(issue) if crate::artifact_download::is_cancelled_error(&issue) => {
+            Ok(RefineInstallOutcome::Cancelled)
+        }
+        Err(issue) => Err(issue),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct RefineReadinessQuery {
+    pub id: String,
+    pub provider_id: String,
+    pub model_id: String,
+    /// Last native catalog observation, advisory only; never authorizes execution.
+    pub listed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct RefineReadinessObservation {
+    pub readiness: crate::model_platform::ModelReadiness,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct RefineReadinessSnapshot {
+    pub selected_provider_id: String,
+    pub selected_model_id: String,
+    pub models: std::collections::HashMap<String, RefineReadinessObservation>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_refine_model_readiness(
+    queries: Vec<RefineReadinessQuery>,
+) -> Result<RefineReadinessSnapshot, String> {
+    run_background("refine-model-readiness", move || async move {
+        let _ = crate::local_llm::runtime_running();
+        // Release the short cache read before projecting rows. A catalog status
+        // request must not hold settings writers behind a whole model list.
+        let settings = settings::with_cached_llm_settings(Clone::clone)?;
+        project_refine_readiness(&settings, queries)
+    })
+    .await
+}
+
+fn project_refine_readiness(
+    settings: &settings::AppSettings,
+    queries: Vec<RefineReadinessQuery>,
+) -> Result<RefineReadinessSnapshot, String> {
+    let mut models = std::collections::HashMap::new();
+    for query in queries {
+        let readiness = if query.provider_id == VOX_JOT_LOCAL_PROVIDER_ID {
+            crate::local_llm::cached_catalog_readiness(&query.model_id).1
+        } else if crate::external_llm::supports(&query.provider_id) {
+            external_readiness(settings, &query.provider_id, &query.model_id, query.listed)
+        } else {
+            return Err("This provider has no preparation observer.".into());
+        };
+        if models
+            .insert(
+                query.id,
+                RefineReadinessObservation {
+                    selected: is_selected_model(settings, &query.provider_id, &query.model_id),
+                    readiness,
+                },
+            )
+            .is_some()
+        {
+            return Err("Duplicate model status identity.".into());
+        }
+    }
+    Ok(RefineReadinessSnapshot {
+        selected_provider_id: settings.post_process_provider_id.clone(),
+        selected_model_id: crate::llm_provider_policy::configured_model(
+            settings,
+            &settings.post_process_provider_id,
+        ),
+        models,
+    })
+}
+
+fn external_readiness(
+    settings: &settings::AppSettings,
+    provider_id: &str,
+    model_id: &str,
+    listed: bool,
+) -> crate::model_platform::ModelReadiness {
+    let Some(provider) = find_provider(settings, provider_id) else {
+        return crate::model_platform::ModelReadiness {
+            state: crate::model_platform::ModelReadinessState::Blocked,
+            active: false,
+            issues: vec!["Configure this model server before retrying.".into()],
+        };
+    };
+    let eligibility = crate::llm_provider_policy::evaluate(settings, provider, model_id, false);
+    if !eligibility.can_select() {
+        return eligibility.readiness;
+    }
+    crate::external_llm::PREPARATIONS.readiness(provider, model_id, listed)
 }
 
 #[derive(Debug, Clone)]
@@ -290,94 +432,63 @@ fn find_provider<'a>(
         .find(|provider| provider.id == provider_id)
 }
 
-fn configured_model_id(settings: &settings::AppSettings, provider_id: &str) -> String {
-    settings
-        .post_process_models
-        .get(provider_id)
-        .cloned()
-        .unwrap_or_else(|| settings::default_model_for_provider(provider_id))
-}
-
-fn provider_detail(provider: &settings::PostProcessProvider) -> String {
-    if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        if crate::apple_intelligence::check_apple_intelligence_availability() {
-            return "Built into macOS on supported Apple Silicon Macs.".to_string();
-        }
-        return "Requires an Apple Silicon Mac with Apple Intelligence enabled.".to_string();
+fn provider_detail(
+    provider: &settings::PostProcessProvider,
+    eligibility: &crate::llm_provider_policy::Eligibility,
+) -> String {
+    if !eligibility.readiness.issues.is_empty() {
+        return eligibility.readiness.issues.join(" ");
     }
-
+    if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
+        return "Built into macOS on supported Apple Silicon Macs.".to_string();
+    }
     if provider.id == VOX_JOT_LOCAL_PROVIDER_ID {
         return "Managed llama.cpp runtime; model weights stay in Vox Jot's local or external LLM folder."
             .to_string();
     }
-
-    if provider.base_url.trim().is_empty() {
-        return "Managed provider configured inside Vox Jot.".to_string();
-    }
-
-    if settings::post_process_provider_is_local(provider) {
-        return format!("Local endpoint: {}", provider.base_url);
-    }
-
-    format!("Provider endpoint: {}", provider.base_url)
-}
-
-fn managed_provider_requires_api_key(provider: &settings::PostProcessProvider) -> bool {
-    provider.id != APPLE_INTELLIGENCE_PROVIDER_ID
-        && provider.id != OLLAMA_PROVIDER_ID
-        && provider.id != "lmstudio"
-        && provider.id != "custom"
-        && !settings::post_process_provider_is_local(provider)
-}
-
-fn managed_provider_has_api_key(
-    settings: &settings::AppSettings,
-    provider: &settings::PostProcessProvider,
-) -> bool {
-    !managed_provider_requires_api_key(provider)
-        || settings
-            .post_process_api_key_status
-            .get(&provider.id)
-            .copied()
-            .unwrap_or(false)
+    format!(
+        "Configured endpoint: {}. Availability is checked when a request runs.",
+        provider.base_url
+    )
 }
 
 fn make_managed_provider_status(
     settings: &settings::AppSettings,
     provider: &settings::PostProcessProvider,
+    apple_available: bool,
 ) -> RefineProviderStatus {
-    let available = if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        crate::apple_intelligence::check_apple_intelligence_availability()
-    } else {
-        managed_provider_has_api_key(settings, provider)
-    };
-
+    let model = crate::llm_provider_policy::configured_model(settings, &provider.id);
+    let eligibility =
+        crate::llm_provider_policy::evaluate(settings, provider, &model, apple_available);
     RefineProviderStatus {
         id: provider.id.clone(),
         label: provider.label.clone(),
-        available,
-        local_only: settings::post_process_provider_is_local(provider),
-        installed: true,
-        running: available,
-        detail: provider_detail(provider),
+        available: eligibility.can_select(),
+        local_only: eligibility.local_only,
+        installed: eligibility.installed,
+        running: provider.id == APPLE_INTELLIGENCE_PROVIDER_ID
+            && eligibility.readiness.state == crate::model_platform::ModelReadinessState::Ready,
+        can_install: false,
+        can_start: false,
+        detail: provider_detail(provider, &eligibility),
     }
 }
 
 fn make_managed_provider_model(
     settings: &settings::AppSettings,
     provider: &settings::PostProcessProvider,
+    apple_available: bool,
 ) -> Option<RefineModelDescriptor> {
-    let runtime_model_id = configured_model_id(settings, &provider.id);
-    let needs_api_key = managed_provider_requires_api_key(provider)
-        && !managed_provider_has_api_key(settings, provider);
-    let is_active = is_active_model(settings, &provider.id, &runtime_model_id) && !needs_api_key;
-    let available = if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        crate::apple_intelligence::check_apple_intelligence_availability()
-    } else {
-        !needs_api_key
-    };
+    let runtime_model_id = crate::llm_provider_policy::configured_model(settings, &provider.id);
+    let eligibility = crate::llm_provider_policy::evaluate(
+        settings,
+        provider,
+        &runtime_model_id,
+        apple_available,
+    );
+    let is_selected = is_selected_model(settings, &provider.id, &runtime_model_id);
 
-    if runtime_model_id.trim().is_empty() && !is_active {
+    if runtime_model_id.trim().is_empty() && !is_selected {
         return None;
     }
 
@@ -392,7 +503,7 @@ fn make_managed_provider_model(
         "Built-in Apple Intelligence cleanup and refinement on supported Macs.".to_string()
     } else if runtime_model_id.trim().is_empty() {
         format!(
-            "Managed {} provider ready for Vox Jot cleanup once a model is selected.",
+            "Select a model for {} in Settings → Models & AI to configure cleanup.",
             provider.label
         )
     } else {
@@ -412,55 +523,37 @@ fn make_managed_provider_model(
         runtime_provider_id: provider.id.clone(),
         runtime_model_id,
         runtime_label: format!("{} runtime", provider.label),
-        installed: !needs_api_key,
-        active: is_active,
-        runnable: available,
+        installed: eligibility.installed,
+        selected: is_selected,
+        can_select: eligibility.can_select(),
+        can_prepare: false,
+        readiness_status: Some(eligibility.readiness.state),
+        readiness_issues: eligibility.readiness.issues,
         downloadable: false,
-        requires_api_key: needs_api_key,
+        requires_api_key: eligibility.missing_api_key,
         source_repo_id: None,
         source_file_name: None,
         source_url: None,
-        note: if needs_api_key {
-            Some(format!(
-                "Add an API key for {} before using this cloud model.",
-                provider.label
-            ))
-        } else if available {
-            None
-        } else {
-            Some("This provider is configured but unavailable on this machine.".to_string())
-        },
+        note: (eligibility.readiness.state
+            == crate::model_platform::ModelReadinessState::Installed)
+            .then(|| {
+                "Configured for requests. Provider availability has not been verified.".into()
+            }),
     })
 }
 
-fn is_active_model(
+fn is_selected_model(
     settings: &settings::AppSettings,
     provider_id: &str,
     runtime_model_id: &str,
 ) -> bool {
+    let selected = crate::llm_provider_policy::configured_model(settings, provider_id);
     settings.post_process_provider_id == provider_id
-        && settings
-            .post_process_models
-            .get(provider_id)
-            .map(|model| model == runtime_model_id)
-            .unwrap_or(false)
-}
-
-fn ollama_model_matches(installed: &[String], candidate: &str) -> bool {
-    let candidate = candidate.trim();
-    if candidate.is_empty() {
-        return false;
-    }
-
-    installed
-        .iter()
-        .map(|model| model.trim())
-        .filter(|model| !model.is_empty())
-        .any(|model| {
-            model == candidate
-                || model == format!("{candidate}:latest")
-                || candidate == format!("{model}:latest")
-        })
+        && if provider_id == OLLAMA_PROVIDER_ID {
+            ollama_model_matches(&[selected], runtime_model_id)
+        } else {
+            selected == runtime_model_id
+        }
 }
 
 fn ollama_model_ids_equivalent(left: &str, right: &str) -> bool {
@@ -481,16 +574,6 @@ fn ollama_model_page_url(model_id: &str) -> String {
     } else {
         format!("https://ollama.com/library/{untagged}")
     }
-}
-
-fn replacement_ollama_model_id(
-    installed_models: &[String],
-    removed_model_id: &str,
-) -> Option<String> {
-    installed_models
-        .iter()
-        .find(|candidate| !ollama_model_ids_equivalent(candidate, removed_model_id))
-        .cloned()
 }
 
 fn remove_local_ollama_rows_shadowed_by_installed_hf_imports(
@@ -522,9 +605,10 @@ fn remove_local_ollama_rows_shadowed_by_installed_hf_imports(
 
 #[cfg(test)]
 mod tests {
+    use super::{install_outcome, RefineInstallOutcome};
     use super::{
         ollama_model_ids_equivalent, ollama_model_matches, ollama_model_page_url,
-        remove_local_ollama_rows_shadowed_by_installed_hf_imports, replacement_ollama_model_id,
+        remove_local_ollama_rows_shadowed_by_installed_hf_imports,
         runtime_model_id_for_hf_file_name, RefineModelDescriptor, RefineModelSourceKind,
         RefineSelectionGate, OLLAMA_PROVIDER_ID,
     };
@@ -532,6 +616,43 @@ mod tests {
         atomic::{AtomicBool, Ordering},
         Arc,
     };
+
+    #[test]
+    fn install_rpc_outcomes_keep_cancellation_distinct_from_success_and_failure() {
+        assert_eq!(install_outcome(Ok(())), Ok(RefineInstallOutcome::Succeeded));
+        assert_eq!(
+            install_outcome(Err(
+                crate::artifact_download::DOWNLOAD_CANCELLED_MESSAGE.into()
+            )),
+            Ok(RefineInstallOutcome::Cancelled)
+        );
+        let issue = "Could not cancel the download request.".to_string();
+        assert_eq!(install_outcome(Err(issue.clone())), Err(issue));
+    }
+
+    #[test]
+    fn every_ollama_catalog_source_uses_the_configured_server_issue() {
+        let status = crate::ollama::OllamaStatus {
+            issue: Some("Configured custom server requires authentication.".into()),
+            ..Default::default()
+        };
+        let settings = crate::settings::get_default_settings();
+        let mut rows = super::build_hf_fallback_models(&settings, &status);
+        rows.extend(super::build_dynamic_hf_models(
+            &settings,
+            &status,
+            &["owner/model".into()],
+            super::HfDiscoverySource::Search,
+        ));
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|row| row.note == status.issue));
+        assert_eq!(super::ollama_management_note(&status), status.issue);
+        let running = crate::ollama::OllamaStatus {
+            running: true,
+            ..status
+        };
+        assert_eq!(super::ollama_management_note(&running), None);
+    }
 
     fn refine_model(
         source_kind: RefineModelSourceKind,
@@ -548,8 +669,11 @@ mod tests {
             runtime_model_id: runtime_model_id.to_string(),
             runtime_label: String::new(),
             installed,
-            active: false,
-            runnable: installed,
+            selected: false,
+            can_select: installed,
+            can_prepare: false,
+            readiness_status: None,
+            readiness_issues: vec![],
             downloadable: !installed,
             requires_api_key: false,
             source_repo_id: None,
@@ -557,6 +681,242 @@ mod tests {
             source_url: None,
             note: None,
         }
+    }
+
+    #[test]
+    fn confirmed_deletion_clears_only_the_deleted_alias_and_never_substitutes_a_model() {
+        let mut settings = crate::settings::get_default_settings();
+        settings
+            .post_process_models
+            .insert("ollama".into(), "deleted:latest".into());
+        settings
+            .post_process_models
+            .insert("lmstudio".into(), "retained".into());
+        super::clear_deleted_ollama_choice(&mut settings, "deleted");
+        assert_eq!(settings.post_process_models["ollama"], "");
+        assert_eq!(settings.post_process_models["lmstudio"], "retained");
+        settings
+            .post_process_models
+            .insert("ollama".into(), "newer-choice".into());
+        super::clear_deleted_ollama_choice(&mut settings, "deleted");
+        assert_eq!(settings.post_process_models["ollama"], "newer-choice");
+    }
+
+    #[test]
+    fn external_observer_separates_equal_names_and_matches_only_latest_alias() {
+        use super::{project_refine_readiness, RefineReadinessQuery};
+        let mut settings = crate::settings::get_default_settings();
+        settings.post_process_provider_id = "ollama".into();
+        settings
+            .post_process_models
+            .insert("ollama".into(), "readiness-fixture".into());
+        let queries = vec![
+            RefineReadinessQuery {
+                id: "ollama-row".into(),
+                provider_id: "ollama".into(),
+                model_id: "readiness-fixture:latest".into(),
+                listed: true,
+            },
+            RefineReadinessQuery {
+                id: "lmstudio-row".into(),
+                provider_id: "lmstudio".into(),
+                model_id: "readiness-fixture:latest".into(),
+                listed: true,
+            },
+        ];
+        let snapshot = project_refine_readiness(&settings, queries.clone()).unwrap();
+        assert!(snapshot.models["ollama-row"].selected);
+        assert!(!snapshot.models["lmstudio-row"].selected);
+        assert!(snapshot.models.values().all(|row| row.readiness.state
+            == crate::model_platform::ModelReadinessState::Installed
+            && !row.readiness.active));
+        let mut duplicate = queries.clone();
+        duplicate[1].id = duplicate[0].id.clone();
+        assert!(project_refine_readiness(&settings, duplicate)
+            .unwrap_err()
+            .contains("Duplicate"));
+    }
+
+    #[test]
+    fn empty_discovery_preserves_a_visible_retryable_saved_external_row() {
+        let mut settings = crate::settings::get_default_settings();
+        settings.post_process_provider_id = "ollama".into();
+        settings
+            .post_process_models
+            .insert("ollama".into(), "retained-fixture".into());
+        let before = serde_json::to_value(&settings).unwrap();
+        let mut rows = Vec::new();
+        super::retain_saved_external_choice(&settings, &mut rows);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].selected && rows[0].can_prepare && rows[0].can_select);
+        assert!(!rows[0].installed && !rows[0].downloadable);
+        super::retain_saved_external_choice(&settings, &mut rows);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(serde_json::to_value(&settings).unwrap(), before);
+    }
+
+    #[test]
+    fn selected_cloud_configuration_survives_a_missing_credential() {
+        let mut settings = crate::settings::get_default_settings();
+        let provider = settings
+            .post_process_providers
+            .iter()
+            .find(|provider| provider.id == "openai")
+            .unwrap()
+            .clone();
+        settings.post_process_provider_id = provider.id.clone();
+        settings
+            .post_process_models
+            .insert(provider.id.clone(), "configured-cloud-model".into());
+        settings
+            .post_process_api_key_status
+            .insert(provider.id.clone(), false);
+        let model = super::make_managed_provider_model(&settings, &provider, false).unwrap();
+        assert!(model.selected && model.requires_api_key);
+        assert!(model.installed && !model.can_select);
+        assert_eq!(
+            model.readiness_status,
+            Some(crate::model_platform::ModelReadinessState::Blocked)
+        );
+        assert!(model.readiness_issues.join(" ").contains("API key"));
+        assert_eq!(model.runtime_model_id, "configured-cloud-model");
+    }
+
+    #[test]
+    fn managed_configuration_is_not_running_and_selection_rechecks_current_policy() {
+        use crate::model_platform::ModelReadinessState as State;
+        let mut settings = crate::settings::get_default_settings();
+        let provider = super::find_provider(&settings, "openai").unwrap().clone();
+        settings.post_process_provider_id = provider.id.clone();
+        settings
+            .post_process_models
+            .insert(provider.id.clone(), "model".into());
+        settings
+            .post_process_api_key_status
+            .insert(provider.id.clone(), true);
+        let model = super::make_managed_provider_model(&settings, &provider, false).unwrap();
+        let status = super::make_managed_provider_status(&settings, &provider, false);
+        assert!(model.selected && model.installed && model.can_select);
+        assert_eq!(model.readiness_status, Some(State::Installed));
+        assert!(status.available && !status.running);
+        assert!(status.detail.contains("Configured"));
+        assert!(
+            super::validate_refine_selection_policy(&settings, "openai", "model", false).is_ok()
+        );
+
+        settings
+            .post_process_api_key_status
+            .insert(provider.id.clone(), false);
+        assert!(
+            super::validate_refine_selection_policy(&settings, "openai", "model", false)
+                .unwrap_err()
+                .contains("API key")
+        );
+        settings
+            .post_process_api_key_status
+            .insert(provider.id.clone(), true);
+        settings.local_privacy_mode = true;
+        assert!(
+            super::validate_refine_selection_policy(&settings, "openai", "model", false)
+                .unwrap_err()
+                .contains("privacy")
+        );
+        settings.local_privacy_mode = false;
+        settings
+            .post_process_providers
+            .iter_mut()
+            .find(|p| p.id == "openai")
+            .unwrap()
+            .base_url = "invalid".into();
+        assert!(
+            super::validate_refine_selection_policy(&settings, "openai", "model", false)
+                .unwrap_err()
+                .contains("endpoint")
+        );
+        assert!(
+            super::validate_refine_selection_policy(&settings, "unknown", "model", false).is_err()
+        );
+    }
+
+    #[test]
+    fn managed_apple_default_and_empty_selection_remain_visible_with_honest_status() {
+        use crate::model_platform::ModelReadinessState as State;
+        let mut settings = crate::settings::get_default_settings();
+        let apple = super::find_provider(&settings, super::APPLE_INTELLIGENCE_PROVIDER_ID)
+            .unwrap()
+            .clone();
+        settings.post_process_provider_id = apple.id.clone();
+        settings.post_process_models.remove(&apple.id);
+        for available in [false, true] {
+            let model = super::make_managed_provider_model(&settings, &apple, available).unwrap();
+            assert!(model.selected && model.installed);
+            assert_eq!(model.can_select, available);
+            assert_eq!(
+                model.readiness_status,
+                Some(if available {
+                    State::Ready
+                } else {
+                    State::Blocked
+                })
+            );
+            assert_eq!(
+                super::validate_refine_selection_policy(
+                    &settings,
+                    &apple.id,
+                    &model.runtime_model_id,
+                    available
+                )
+                .is_ok(),
+                available
+            );
+        }
+        settings
+            .post_process_models
+            .insert(apple.id.clone(), "".into());
+        let missing = super::make_managed_provider_model(&settings, &apple, true).unwrap();
+        assert!(missing.selected && !missing.can_select && !missing.installed);
+        assert_eq!(missing.readiness_status, Some(State::Missing));
+    }
+
+    #[test]
+    fn local_readiness_never_changes_selected_configuration_or_cold_admission() {
+        use crate::model_platform::{ModelReadiness, ModelReadinessState as State};
+        let mut local = refine_model(RefineModelSourceKind::VoxJotLocal, "a", true);
+        local.runtime_provider_id = super::VOX_JOT_LOCAL_PROVIDER_ID.into();
+        local.selected = true;
+        let other = refine_model(RefineModelSourceKind::Ollama, "b", true);
+        let mut models = vec![local, other];
+        for state in [
+            State::Installed,
+            State::Preparing,
+            State::Ready,
+            State::Failed,
+        ] {
+            super::apply_local_readiness(&mut models, |id, installed| {
+                assert_eq!(id, "a");
+                assert!(installed);
+                ModelReadiness {
+                    state,
+                    active: false,
+                    issues: if state == State::Failed {
+                        vec!["Owned runtime failed".into()]
+                    } else {
+                        vec![]
+                    },
+                }
+            });
+            assert!(models[0].selected && models[0].can_select);
+            assert_eq!(models[0].readiness_status, Some(state));
+            assert_eq!(
+                models[0].readiness_issues.is_empty(),
+                state != State::Failed
+            );
+            assert!(models[1].readiness_status.is_none());
+        }
+        let wire = serde_json::to_value(&models[0]).unwrap();
+        assert!(wire.get("active").is_none() && wire.get("runnable").is_none());
+        assert_eq!(wire["selected"], true);
+        assert_eq!(wire["can_select"], true);
     }
 
     #[test]
@@ -643,33 +1003,6 @@ mod tests {
     }
 
     #[test]
-    fn replacement_ollama_model_skips_removed_aliases() {
-        let installed = vec![
-            "smollm2:135m".to_string(),
-            "qwen2.5-0.5b-instruct-q4_k_m".to_string(),
-        ];
-
-        assert_eq!(
-            replacement_ollama_model_id(&installed, "smollm2:135m"),
-            Some("qwen2.5-0.5b-instruct-q4_k_m".to_string())
-        );
-        assert_eq!(
-            replacement_ollama_model_id(&installed, "smollm2:135m:latest"),
-            Some("qwen2.5-0.5b-instruct-q4_k_m".to_string())
-        );
-    }
-
-    #[test]
-    fn replacement_ollama_model_returns_none_when_last_model_removed() {
-        let installed = vec!["smollm2:135m".to_string()];
-
-        assert_eq!(
-            replacement_ollama_model_id(&installed, "smollm2:135m"),
-            None
-        );
-    }
-
-    #[test]
     fn known_external_gguf_names_resolve_to_canonical_catalog_ids() {
         assert_eq!(
             runtime_model_id_for_hf_file_name("qWeN3.5-0.8b-q4_k_m.GGUF"),
@@ -701,6 +1034,42 @@ mod tests {
 
         assert_eq!(older_result, None);
         assert_eq!(newer_result, Some("newer"));
+    }
+
+    #[tokio::test]
+    async fn superseded_local_selection_drops_queued_or_running_preparation() {
+        struct Dropped(Arc<AtomicBool>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let gate = Arc::new(RefineSelectionGate::new());
+        let generation = gate.begin().unwrap();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let flag = dropped.clone();
+        let preparing = gate.clone();
+        let (started, observed) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            preparing
+                .prepare_current(generation, None, async {
+                    let _drop = Dropped(flag);
+                    started.send(()).unwrap();
+                    std::future::pending::<Result<(), String>>().await
+                })
+                .await
+        });
+        observed.await.unwrap();
+        gate.begin().unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), task)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap_err()
+                .contains("superseded")
+        );
+        assert!(dropped.load(Ordering::Acquire));
     }
 
     #[tokio::test]
@@ -965,19 +1334,24 @@ async fn fetch_lmstudio_models(
                 local_only: true,
                 installed: true,
                 running: false,
+                can_install: false,
+                can_start: false,
                 detail: "LM Studio is not configured in this build.".to_string(),
             },
             Vec::new(),
         );
     };
 
-    match llm_client::fetch_models(
-        provider,
-        crate::http_transport::Access::LocalOnly,
-        String::new(),
-    )
-    .await
-    {
+    let discovered = async {
+        let key = crate::secret_store::get_post_process_api_key(&provider.id)
+            .map_err(|_| {
+                "Cannot read the LM Studio server credential from secure storage.".to_string()
+            })?
+            .unwrap_or_default();
+        llm_client::fetch_models(provider, crate::http_transport::Access::LocalOnly, key).await
+    }
+    .await;
+    match discovered {
         Ok(models) => {
             let descriptors = models
                 .into_iter()
@@ -992,8 +1366,11 @@ async fn fetch_lmstudio_models(
                     runtime_model_id: model_id.clone(),
                     runtime_label: "LM Studio runtime".to_string(),
                     installed: true,
-                    active: is_active_model(settings, "lmstudio", &model_id),
-                    runnable: true,
+                    selected: is_selected_model(settings, "lmstudio", &model_id),
+                    can_select: true,
+                    can_prepare: false,
+                    readiness_status: None,
+                    readiness_issues: vec![],
                     downloadable: false,
                     requires_api_key: false,
                     source_repo_id: None,
@@ -1011,7 +1388,9 @@ async fn fetch_lmstudio_models(
                     local_only: true,
                     installed: true,
                     running: true,
-                    detail: "Local server reachable. Any loaded LM Studio models can be used immediately."
+                    can_install: false,
+                    can_start: false,
+                    detail: "Configured server reachable. Listed models are not an owned prepared-runtime lease."
                         .to_string(),
                 },
                 descriptors,
@@ -1025,6 +1404,8 @@ async fn fetch_lmstudio_models(
                 local_only: true,
                 installed: true,
                 running: false,
+                can_install: false,
+                can_start: false,
                 detail: format!("Start LM Studio's local server to use its models. {err}"),
             },
             Vec::new(),
@@ -1033,28 +1414,43 @@ async fn fetch_lmstudio_models(
 }
 
 fn make_ollama_provider_status(status: &ollama::OllamaStatus) -> RefineProviderStatus {
-    let detail = if !status.installed {
-        "Install Ollama to download and run local refine models.".to_string()
-    } else if !status.running {
-        "Ollama is installed but not running. Start it to use downloaded models and imports."
-            .to_string()
-    } else {
-        format!(
-            "Ollama is ready. {} local model{} available now.",
-            status.models.len(),
-            if status.models.len() == 1 { "" } else { "s" }
-        )
-    };
-
     RefineProviderStatus {
         id: OLLAMA_PROVIDER_ID.to_string(),
         label: "Ollama".to_string(),
-        available: status.installed && status.running,
-        local_only: true,
+        available: status.running,
+        local_only: status.local_only,
         installed: status.installed,
         running: status.running,
-        detail,
+        can_install: status.can_install,
+        can_start: status.can_start,
+        detail: if status.can_install {
+            format!(
+                "{} App-managed runtime download: {}. Model download is separate.",
+                status
+                    .issue
+                    .as_deref()
+                    .unwrap_or("Set up the local Ollama runtime."),
+                format_file_size(status.setup_download_bytes)
+            )
+        } else {
+            status.issue.clone().unwrap_or_else(|| {
+                format!(
+                    "Configured Ollama server reachable. {} model{} listed.",
+                    status.models.len(),
+                    if status.models.len() == 1 { "" } else { "s" }
+                )
+            })
+        },
     }
+}
+
+fn ollama_management_note(status: &ollama::OllamaStatus) -> Option<String> {
+    (!status.running).then(|| {
+        status
+            .issue
+            .clone()
+            .unwrap_or_else(|| "Check the configured Ollama server and retry model status.".into())
+    })
 }
 
 fn build_local_ollama_models(
@@ -1074,18 +1470,17 @@ fn build_local_ollama_models(
             runtime_model_id: model_id.clone(),
             runtime_label: "Ollama runtime".to_string(),
             installed: true,
-            active: is_active_model(settings, OLLAMA_PROVIDER_ID, model_id),
-            runnable: status.running,
+            selected: is_selected_model(settings, OLLAMA_PROVIDER_ID, model_id),
+            can_select: status.running,
+            can_prepare: false,
+            readiness_status: None,
+            readiness_issues: vec![],
             downloadable: false,
             requires_api_key: false,
             source_repo_id: None,
             source_file_name: None,
             source_url: Some("https://ollama.com/library".to_string()),
-            note: if status.running {
-                None
-            } else {
-                Some("Start Ollama to use this local model.".to_string())
-            },
+            note: ollama_management_note(status),
         })
         .collect()
 }
@@ -1106,21 +1501,17 @@ fn build_hf_fallback_models(
             runtime_model_id: spec.runtime_model_id.to_string(),
             runtime_label: "Imported into Ollama".to_string(),
             installed: ollama_model_matches(&ollama_status.models, spec.runtime_model_id),
-            active: is_active_model(settings, OLLAMA_PROVIDER_ID, spec.runtime_model_id),
-            runnable: ollama_status.installed && ollama_status.running,
+            selected: is_selected_model(settings, OLLAMA_PROVIDER_ID, spec.runtime_model_id),
+            can_select: ollama_status.installed && ollama_status.running,
+            can_prepare: false,
+            readiness_status: None,
+            readiness_issues: vec![],
             downloadable: true,
             requires_api_key: false,
             source_repo_id: Some(spec.repo_id.to_string()),
             source_file_name: Some(spec.file_name.to_string()),
             source_url: Some(format!("https://huggingface.co/{}", spec.repo_id)),
-            note: if ollama_status.installed && ollama_status.running {
-                None
-            } else {
-                Some(
-                    "Install and start Ollama before importing Hugging Face GGUF models."
-                        .to_string(),
-                )
-            },
+            note: ollama_management_note(ollama_status),
         })
         .collect()
 }
@@ -1155,21 +1546,17 @@ fn build_dynamic_hf_models(
                 runtime_model_id: runtime_model_id.clone(),
                 runtime_label: "Imported into Ollama".to_string(),
                 installed: ollama_model_matches(&ollama_status.models, &runtime_model_id),
-                active: is_active_model(settings, OLLAMA_PROVIDER_ID, &runtime_model_id),
-                runnable: ollama_status.installed && ollama_status.running,
+                selected: is_selected_model(settings, OLLAMA_PROVIDER_ID, &runtime_model_id),
+                can_select: ollama_status.installed && ollama_status.running,
+                can_prepare: false,
+            readiness_status: None,
+                readiness_issues: vec![],
                 downloadable: true,
                 requires_api_key: false,
                 source_repo_id: Some(repo_id.clone()),
                 source_file_name: None,
                 source_url: Some(format!("https://huggingface.co/{repo_id}")),
-                note: if ollama_status.installed && ollama_status.running {
-                    None
-                } else {
-                    Some(
-                        "Install and start Ollama before importing Hugging Face GGUF models."
-                            .to_string(),
-                    )
-                },
+                note: ollama_management_note(ollama_status),
             }
         })
         .collect()
@@ -1217,9 +1604,59 @@ async fn build_hf_catalog_models(
     }
 }
 
+fn retain_saved_external_choice(
+    settings: &settings::AppSettings,
+    models: &mut Vec<RefineModelDescriptor>,
+) {
+    let provider_id = &settings.post_process_provider_id;
+    if !crate::external_llm::supports(provider_id) {
+        return;
+    }
+    let model_id = crate::llm_provider_policy::configured_model(settings, provider_id);
+    if model_id.trim().is_empty()
+        || models
+            .iter()
+            .any(|row| is_selected_model(settings, &row.runtime_provider_id, &row.runtime_model_id))
+    {
+        return;
+    }
+    let Some(provider) = find_provider(settings, provider_id) else {
+        return;
+    };
+    models.push(RefineModelDescriptor {
+        id: format!("saved:{provider_id}:{model_id}"), title: model_id.clone(),
+        description: "Your saved model choice is retained even when server discovery fails or returns an empty list.".into(),
+        source_kind: if provider_id == OLLAMA_PROVIDER_ID { RefineModelSourceKind::Ollama } else { RefineModelSourceKind::LmStudio },
+        source_label: provider.label.clone(), runtime_provider_id: provider_id.clone(), runtime_model_id: model_id.clone(), runtime_label: provider.label.clone(),
+        installed: false, selected: true,
+        can_select: crate::llm_provider_policy::evaluate(settings, provider, &model_id, false).can_select(),
+        can_prepare: true, readiness_status: None, readiness_issues: vec![], downloadable: false, requires_api_key: false,
+        source_repo_id: None, source_file_name: None, source_url: None, note: Some("Check the configured server, then retry this model or choose another one.".into()),
+    });
+}
+
+fn apply_local_readiness(
+    models: &mut [RefineModelDescriptor],
+    readiness_for: impl Fn(&str, bool) -> crate::model_platform::ModelReadiness,
+) {
+    for model in models
+        .iter_mut()
+        .filter(|model| model.runtime_provider_id == VOX_JOT_LOCAL_PROVIDER_ID)
+    {
+        let readiness = readiness_for(&model.runtime_model_id, model.installed);
+        model.readiness_status = Some(readiness.state);
+        model.readiness_issues = readiness.issues;
+    }
+}
+
 pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineModelCatalog, String> {
     let settings = settings::get_settings(app);
-    let ollama_status = ollama::get_ollama_status().await;
+    let apple_available = settings
+        .post_process_providers
+        .iter()
+        .any(|provider| provider.id == APPLE_INTELLIGENCE_PROVIDER_ID)
+        && crate::apple_intelligence::check_apple_intelligence_availability();
+    let ollama_status = ollama::get_ollama_status(app, &settings).await;
     let local_models = crate::local_llm::discover_models(app)?;
     let local_runtime_installed = crate::local_llm::runtime_installed(app);
     let local_runtime_running = crate::local_llm::runtime_running();
@@ -1234,12 +1671,12 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         model.runtime_provider_id = VOX_JOT_LOCAL_PROVIDER_ID.to_string();
         model.runtime_label = "Vox Jot Local · llama.cpp".to_string();
         model.installed = local.is_some();
-        model.active = is_active_model(
+        model.selected = is_selected_model(
             &settings,
             VOX_JOT_LOCAL_PROVIDER_ID,
             &model.runtime_model_id,
         );
-        model.runnable = model.installed && local_runtime_installed;
+        model.can_select = model.installed && local_runtime_installed;
         model.downloadable = !model.installed || !local_runtime_installed;
         model.note = match (local, local_runtime_installed) {
             (Some(local), true) => Some(format!(
@@ -1273,7 +1710,7 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         )
     } else {
         format!(
-            "Ready to run {local_model_count} GGUF model{} directly{}.",
+            "Found {local_model_count} GGUF model{}{}. Select a model to prepare it with the installed local runtime.",
             if local_model_count == 1 { "" } else { "s" },
             local_storage_status
                 .volume_name
@@ -1290,6 +1727,8 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         local_only: true,
         installed: local_runtime_installed,
         running: local_runtime_running,
+        can_install: false,
+        can_start: false,
         detail: local_provider_detail,
     }];
     providers.push(make_ollama_provider_status(&ollama_status));
@@ -1300,6 +1739,8 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         local_only: false,
         installed: true,
         running: true,
+        can_install: false,
+        can_start: false,
         detail: hf_provider_detail,
     });
 
@@ -1324,20 +1765,17 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
             runtime_model_id: model.id.clone(),
             runtime_label: "Ollama runtime".to_string(),
             installed,
-            active: is_active_model(&settings, OLLAMA_PROVIDER_ID, &model.id),
-            runnable: installed && ollama_status.running,
+            selected: is_selected_model(&settings, OLLAMA_PROVIDER_ID, &model.id),
+            can_select: installed && ollama_status.running,
+            can_prepare: false,
+            readiness_status: None,
+            readiness_issues: vec![],
             downloadable: !installed,
             requires_api_key: false,
             source_repo_id: None,
             source_file_name: None,
             source_url: Some(ollama_model_page_url(&model.id)),
-            note: if ollama_status.installed && ollama_status.running {
-                None
-            } else if !ollama_status.installed {
-                Some("Install Ollama to download this model.".to_string())
-            } else {
-                Some("Start Ollama to download or use this model.".to_string())
-            },
+            note: ollama_management_note(&ollama_status),
         });
     }
 
@@ -1381,12 +1819,15 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
                 runtime_model_id: local.runtime_model_id.clone(),
                 runtime_label: "Vox Jot Local · llama.cpp".to_string(),
                 installed: true,
-                active: is_active_model(
+                selected: is_selected_model(
                     &settings,
                     VOX_JOT_LOCAL_PROVIDER_ID,
                     &local.runtime_model_id,
                 ),
-                runnable: local_runtime_installed,
+                can_select: local_runtime_installed,
+                can_prepare: false,
+                readiness_status: None,
+                readiness_issues: vec![],
                 downloadable: !local_runtime_installed,
                 requires_api_key: false,
                 source_repo_id: None,
@@ -1409,7 +1850,11 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         .collect::<HashSet<_>>();
     for provider in &settings.post_process_providers {
         if seen_provider_ids.insert(provider.id.clone()) {
-            providers.push(make_managed_provider_status(&settings, provider));
+            providers.push(make_managed_provider_status(
+                &settings,
+                provider,
+                apple_available,
+            ));
         }
     }
 
@@ -1430,7 +1875,7 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         {
             continue;
         }
-        let Some(model) = make_managed_provider_model(&settings, provider) else {
+        let Some(model) = make_managed_provider_model(&settings, provider, apple_available) else {
             continue;
         };
         let key = (
@@ -1442,18 +1887,35 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
         }
     }
 
+    retain_saved_external_choice(&settings, &mut models);
+    for model in &mut models {
+        model.can_prepare = model.runtime_provider_id == VOX_JOT_LOCAL_PROVIDER_ID
+            || crate::external_llm::supports(&model.runtime_provider_id);
+        if crate::external_llm::supports(&model.runtime_provider_id) {
+            let status = external_readiness(
+                &settings,
+                &model.runtime_provider_id,
+                &model.runtime_model_id,
+                model.installed,
+            );
+            model.readiness_status = Some(status.state);
+            model.readiness_issues = status.issues;
+        }
+    }
+    apply_local_readiness(&mut models, crate::local_llm::catalog_readiness);
+
     models.sort_by(|a, b| {
         let a_rank = (
-            !a.active,
+            !a.selected,
             !a.installed,
-            !a.runnable,
+            !a.can_select,
             !matches!(a.source_kind, RefineModelSourceKind::HuggingFace),
             a.title.to_lowercase(),
         );
         let b_rank = (
-            !b.active,
+            !b.selected,
             !b.installed,
-            !b.runnable,
+            !b.can_select,
             !matches!(b.source_kind, RefineModelSourceKind::HuggingFace),
             b.title.to_lowercase(),
         );
@@ -1463,52 +1925,20 @@ pub async fn get_refine_model_catalog_impl(app: &AppHandle) -> Result<RefineMode
     Ok(RefineModelCatalog { providers, models })
 }
 
-fn validate_provider_exists(
-    settings: &settings::AppSettings,
-    provider_id: &str,
-) -> Result<(), String> {
-    if settings
-        .post_process_providers
-        .iter()
-        .any(|provider| provider.id == provider_id)
-    {
-        Ok(())
-    } else {
-        Err(format!(
-            "Provider '{}' is not configured in this build.",
-            provider_id
-        ))
-    }
-}
-
 fn validate_refine_selection_policy(
     settings: &settings::AppSettings,
     provider_id: &str,
+    model_id: &str,
+    apple_available: bool,
 ) -> Result<(), String> {
-    validate_provider_exists(settings, provider_id)?;
-
-    if settings.local_privacy_mode && !settings.is_post_process_provider_local(provider_id) {
-        return Err(
-            "Local privacy mode is enabled. Select a local post-processing provider.".to_string(),
-        );
-    }
-
     let provider = find_provider(settings, provider_id).ok_or_else(|| {
         format!(
             "Provider '{}' is not configured in this build.",
             provider_id
         )
     })?;
-    if managed_provider_requires_api_key(provider)
-        && !managed_provider_has_api_key(settings, provider)
-    {
-        return Err(format!(
-            "Add an API key for {} before selecting this cloud refine model.",
-            provider.label
-        ));
-    }
-
-    Ok(())
+    crate::llm_provider_policy::evaluate(settings, provider, model_id, apple_available)
+        .validate_selection()
 }
 
 pub async fn set_refine_model_selection_impl(
@@ -1517,7 +1947,7 @@ pub async fn set_refine_model_selection_impl(
     model_id: String,
 ) -> Result<(), String> {
     let request_generation = REFINE_SELECTION_GATE.begin()?;
-    select_refine_model(app, provider_id, model_id, request_generation, None).await
+    select_refine_model(app, provider_id, model_id, request_generation, None, None).await
 }
 
 async fn select_refine_model(
@@ -1526,25 +1956,46 @@ async fn select_refine_model(
     model_id: String,
     request_generation: u64,
     cancel: Option<&Arc<AtomicBool>>,
+    captured: Option<&settings::AppSettings>,
 ) -> Result<(), String> {
     crate::artifact_download::ensure_download_not_cancelled(cancel)?;
     // Native model preparation may be uninterruptible. Keep the job admitted
     // through its actual result, then apply cancellation before settings write.
+    let apple_available = provider_id == APPLE_INTELLIGENCE_PROVIDER_ID
+        && crate::apple_intelligence::check_apple_intelligence_availability();
+    let settings = captured
+        .cloned()
+        .unwrap_or_else(|| settings::get_settings(app));
+    let mut external_observation = None;
+    let mut local_observation = None;
     let validation = async {
-        let settings = settings::get_settings(app);
-        validate_refine_selection_policy(&settings, &provider_id)?;
+        validate_refine_selection_policy(&settings, &provider_id, &model_id, apple_available)?;
 
-        if provider_id == OLLAMA_PROVIDER_ID {
-            let status = ollama::get_ollama_status().await;
-            if !status.running {
-                return Err("Start Ollama before selecting an Ollama refine model.".to_string());
-            }
-            if !ollama_model_matches(&status.models, &model_id) {
-                return Err(format!(
-                    "Ollama model '{}' is not available locally yet.",
-                    model_id
-                ));
-            }
+        if crate::external_llm::supports(&provider_id) {
+            let provider = find_provider(&settings, &provider_id).unwrap();
+            let key = crate::secret_store::get_post_process_api_key(&provider_id).map_err(|_| {
+                let issue = "Cannot read the model server credential from secure storage. Retry after checking credentials.".to_string();
+                crate::external_llm::PREPARATIONS.failed(provider, &model_id, issue.clone());
+                let _ = app.emit("external-model-preparation-changed", ());
+                issue
+            })?.unwrap_or_default();
+            let interrupted = || crate::app_shutdown_started()
+                || REFINE_SELECTION_GATE.generation.load(Ordering::SeqCst) != request_generation
+                || cancel.is_some_and(|flag| flag.load(Ordering::Acquire))
+                || !settings::with_cached_llm_settings(|current| crate::external_llm::configuration_matches(current, &settings, provider, &model_id, false)).unwrap_or(false);
+            let work = crate::external_llm::PREPARATIONS.prepare(crate::external_llm::PreparationProvider::configured(app, provider)?,
+                crate::http_transport::Access::from_privacy(settings.local_privacy_mode), key, &model_id, crate::external_llm::PreparationIntent::SelectionCheck, interrupted);
+            tokio::pin!(work);
+            let result = tokio::select! {
+                result = &mut work => result,
+                _ = tokio::task::yield_now() => {
+                    emit_refine_preparing(app, &provider_id, &model_id);
+                    work.await
+                }
+            };
+            let _ = app.emit("external-model-preparation-changed", ());
+            emit_external_terminal(app, &model_id, &result);
+            external_observation = Some(result.map_err(|error| error.to_string())?);
         } else if provider_id == VOX_JOT_LOCAL_PROVIDER_ID {
             if !crate::local_llm::runtime_installed(app) {
                 return Err(
@@ -1552,25 +2003,8 @@ async fn select_refine_model(
                         .to_string(),
                 );
             }
-            crate::local_llm::resolve_model_path(app, &model_id)?;
-            crate::local_llm::ensure_server(app, &model_id).await?;
-        } else if provider_id == "lmstudio" {
-            let Some(provider) = find_provider(&settings, "lmstudio") else {
-                return Err("LM Studio is not configured in this build.".to_string());
-            };
-            let models = llm_client::fetch_models(
-                provider,
-                crate::http_transport::Access::LocalOnly,
-                String::new(),
-            )
-            .await
-            .map_err(|err| format!("LM Studio is not reachable: {err}"))?;
-            if !models.iter().any(|candidate| candidate == &model_id) {
-                return Err(format!(
-                    "LM Studio does not currently expose '{}'. Load it in LM Studio first.",
-                    model_id
-                ));
-            }
+            local_observation = Some(REFINE_SELECTION_GATE.prepare_current(request_generation, cancel,
+                crate::local_llm::prepare_selection(app, &model_id, cancel)).await?);
         }
         Ok::<(), String>(())
     }
@@ -1587,13 +2021,27 @@ async fn select_refine_model(
             // privacy/provider policy is checked again against the current settings.
             settings::try_update(app, |current_settings| {
                 crate::artifact_download::ensure_download_not_cancelled(cancel)?;
-                validate_refine_selection_policy(current_settings, &provider_id)?;
+                if external_observation.as_ref().is_some_and(|observation| !observation.is_current()) {
+                    return Err("The model changed or selection was cancelled. Your saved choice was retained; refresh the configured server and retry.".into());
+                }
+                if local_observation.as_ref().is_some_and(|observation| !observation.is_current()) {
+                    return Err("The prepared local model ended or was cancelled. Your saved choice was retained; select the model again to retry.".into());
+                }
+                validate_refine_selection_policy(
+                    current_settings,
+                    &provider_id,
+                    &model_id,
+                    apple_available,
+                )?;
+                if crate::external_llm::supports(&provider_id) && !crate::external_llm::configuration_matches(
+                    current_settings, &settings, find_provider(&settings, &provider_id).unwrap(), &model_id, false,
+                ) {
+                    return Err("The model server or saved selection changed during preparation. Retry your current choice.".into());
+                }
                 current_settings
                     .post_process_models
                     .insert(provider_id.clone(), model_id.clone());
                 current_settings.post_process_provider_id = provider_id.clone();
-                current_settings.selected_llm_provider_id = provider_id;
-                current_settings.selected_llm_model_id = model_id;
                 current_settings.enforce_local_privacy_mode();
                 Ok(())
             })
@@ -1633,17 +2081,13 @@ fn gguf_progress(app: &AppHandle, model_id: &str) -> crate::artifact_download::P
 
 async fn import_hf_gguf_to_ollama(
     app: &AppHandle,
+    server: &ollama::server::Server,
     model_id: &str,
     repo_id: &str,
     file_name: Option<String>,
     cancel_flag: Arc<AtomicBool>,
 ) -> Result<(), String> {
     ensure_refine_install_not_cancelled(&cancel_flag)?;
-    if !ollama::is_ollama_available().await {
-        return Err("Install and start Ollama before importing Hugging Face models.".into());
-    }
-    let binary = ollama::find_ollama_binary()
-        .ok_or("Ollama is not installed. Install it before importing models.")?;
     let import_dir = refine_import_dir(app, model_id)?;
     let gguf_path = gguf::install(
         &import_dir,
@@ -1656,43 +2100,18 @@ async fn import_hf_gguf_to_ollama(
     .await?;
     ensure_refine_install_not_cancelled(&cancel_flag)?;
 
-    // This control file is outside the immutable installed payload and lives
-    // exactly as long as the import process. Quoting preserves spaces/newlines
-    // and prevents a model-store path from supplying Modelfile directives.
-    let mut modelfile = tempfile::NamedTempFile::new_in(
-        import_dir
-            .parent()
-            .ok_or("Invalid GGUF import directory.")?,
-    )
-    .map_err(|e| format!("Cannot prepare Ollama import: {e}"))?;
-    use std::io::Write;
-    writeln!(
-        modelfile,
-        "FROM {}",
-        serde_json::to_string(&gguf_path.to_string_lossy()).map_err(|e| e.to_string())?
-    )
-    .map_err(|e| format!("Cannot write Ollama import: {e}"))?;
-    let mut command = Command::new(binary);
-    command
-        .arg("create")
-        .arg(model_id)
-        .arg("-f")
-        .arg(modelfile.path())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let output = run_refine_child_with_cancel(command, &cancel_flag, "ollama create").await?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let details = if stderr.trim().is_empty() {
-            stdout.trim()
-        } else {
-            stderr.trim()
-        };
-        return Err(format!("Ollama import failed: {details}"));
-    }
-    Ok(())
+    server
+        .while_current(
+            server.import(&gguf_path, model_id, &cancel_flag, |progress| {
+                let _ = app.emit(
+                    "refine-download-progress",
+                    serde_json::json!({
+                        "model_id":model_id,"stage":"importing","percentage":progress.percent,
+                    }),
+                );
+            }),
+        )
+        .await
 }
 
 async fn install_hf_gguf_for_vox_jot_local(
@@ -1724,85 +2143,21 @@ fn ensure_refine_install_not_cancelled(cancel_flag: &Arc<AtomicBool>) -> Result<
     }
 }
 
-fn spawn_async_pipe_reader<R>(
-    reader: Option<R>,
-    label: String,
-    stream_name: &'static str,
-) -> Option<tokio::task::JoinHandle<Result<Vec<u8>, String>>>
-where
-    R: AsyncRead + Unpin + Send + 'static,
-{
-    reader.map(|mut reader| {
-        tokio::spawn(async move {
-            let mut buffer = Vec::new();
-            reader
-                .read_to_end(&mut buffer)
-                .await
-                .map_err(|err| format!("Failed to read {label} {stream_name}: {err}"))?;
-            Ok(buffer)
-        })
-    })
-}
-
-async fn join_async_pipe_reader(
-    reader: Option<tokio::task::JoinHandle<Result<Vec<u8>, String>>>,
-    label: &str,
-    stream_name: &'static str,
-) -> Result<Vec<u8>, String> {
-    match reader {
-        Some(handle) => handle
-            .await
-            .map_err(|_| format!("{label} {stream_name} reader stopped"))?,
-        None => Ok(Vec::new()),
-    }
-}
-
-async fn run_refine_child_with_cancel(
-    mut command: Command,
-    cancel_flag: &Arc<AtomicBool>,
-    label: &str,
-) -> Result<std::process::Output, String> {
-    ensure_refine_install_not_cancelled(cancel_flag)?;
-    let mut child = command
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|err| format!("Failed to run {label}: {err}"))?;
-    let mut stdout_reader =
-        spawn_async_pipe_reader(child.stdout.take(), label.to_string(), "stdout");
-    let mut stderr_reader =
-        spawn_async_pipe_reader(child.stderr.take(), label.to_string(), "stderr");
-
-    loop {
-        if cancel_flag.load(Ordering::Relaxed) {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-            let _ = join_async_pipe_reader(stdout_reader.take(), label, "stdout").await;
-            let _ = join_async_pipe_reader(stderr_reader.take(), label, "stderr").await;
-            return Err(crate::artifact_download::DOWNLOAD_CANCELLED_MESSAGE.to_string());
-        }
-
-        match child
-            .try_wait()
-            .map_err(|err| format!("Failed to monitor {label}: {err}"))?
-        {
-            Some(status) => {
-                let stdout_buf =
-                    join_async_pipe_reader(stdout_reader.take(), label, "stdout").await?;
-                let stderr_buf =
-                    join_async_pipe_reader(stderr_reader.take(), label, "stderr").await?;
-                return Ok(std::process::Output {
-                    status,
-                    stdout: stdout_buf,
-                    stderr: stderr_buf,
-                });
-            }
-            None => tokio::time::sleep(Duration::from_millis(250)).await,
-        }
-    }
-}
-
 pub async fn get_active_refine_installs_impl() -> Vec<String> {
     crate::artifact_download::active_download_jobs("refine")
+}
+
+fn clear_deleted_ollama_choice(settings: &mut settings::AppSettings, model: &str) {
+    if settings
+        .post_process_models
+        .get(OLLAMA_PROVIDER_ID)
+        .is_some_and(|selected| ollama_model_matches(std::slice::from_ref(selected), model))
+    {
+        settings
+            .post_process_models
+            .insert(OLLAMA_PROVIDER_ID.into(), String::new());
+        settings.enforce_local_privacy_mode();
+    }
 }
 
 pub async fn delete_refine_model_impl(
@@ -1815,11 +2170,10 @@ pub async fn delete_refine_model_impl(
     }
 
     gguf::storage_key(&model_id)?;
+    let settings = settings::get_settings(app);
+    let server = ollama::server::Server::from_settings(&settings)?;
     let _job = crate::artifact_download::begin_download_job("refine", &model_id)?;
     let result = async {
-        // Clear optional verified import bytes before deleting the provider's
-        // actual model. A cache failure leaves the model/selection usable and
-        // retryable; failed provider deletion leaves only a disposable cache gone.
         let import_dir = refine_import_dir(app, &model_id)?;
         if import_dir.exists() {
             tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&import_dir))
@@ -1827,34 +2181,15 @@ pub async fn delete_refine_model_impl(
                 .map_err(|e| e.to_string())?
                 .map_err(|e| format!("Failed to remove refine import cache: {e}"))?;
         }
-
-        ollama::delete_ollama_model_impl(model_id.clone()).await?;
-
-        let replacement_model_id = {
-            let status = ollama::get_ollama_status().await;
-            replacement_ollama_model_id(&status.models, &model_id)
-        };
-
-        settings::update(app, |settings| {
-            if settings
-                .post_process_models
-                .get(&provider_id)
-                .map(|s| s.as_str())
-                == Some(model_id.as_str())
-            {
-                settings.post_process_models.insert(
-                    provider_id.clone(),
-                    replacement_model_id.clone().unwrap_or_default(),
-                );
+        server.invalidate_preparation(&model_id);
+        server.while_current(server.delete(&model_id)).await?;
+        server.invalidate_preparation(&model_id);
+        settings::update(app, |current| {
+            // A changed endpoint belongs to a different user intent. Never clear
+            // its selection because deletion completed at the captured server.
+            if server.matches(current) {
+                clear_deleted_ollama_choice(current, &model_id);
             }
-
-            if settings.selected_llm_provider_id == provider_id
-                && settings.selected_llm_model_id == model_id
-            {
-                settings.selected_llm_model_id = replacement_model_id.unwrap_or_default();
-            }
-
-            settings.enforce_local_privacy_mode();
         });
         Ok(())
     }
@@ -1878,6 +2213,12 @@ pub async fn install_refine_model_impl(
     }
 
     gguf::storage_key(&model_id)?;
+    let captured = settings::get_settings(app);
+    let server = if provider_id == OLLAMA_PROVIDER_ID {
+        Some(ollama::server::Server::from_settings(&captured)?)
+    } else {
+        None
+    };
     let job = crate::artifact_download::begin_download_job("refine", &model_id)?;
     let cancel_flag = job.flag();
     // Installation and its eventual selection are one user intent. A model
@@ -1890,7 +2231,29 @@ pub async fn install_refine_model_impl(
         }),
     );
 
-    let result = async {
+    let work = async {
+        if let Some(server) = server.as_ref().filter(|server| server.is_default_local()) {
+            if server.needs_local_setup().await? {
+                let paths = ollama::runtime::Paths::for_app(app)?;
+                let progress_app = app.clone();
+                let progress_id = model_id.clone();
+                let progress = Arc::new(move |p: crate::artifact_download::ArtifactProgress| {
+                    crate::artifact_download::emit_artifact_progress(&progress_app, p.clone());
+                    let _ = progress_app.emit("refine-download-progress", serde_json::json!({ "model_id":progress_id, "stage":if p.phase=="downloading" {"downloading_runtime"} else {"installing_runtime"}, "downloaded":p.downloaded_bytes, "total":p.total_bytes, "percentage":p.percentage }));
+                });
+                ollama::runtime::ensure_installed(&paths, cancel_flag.clone(), Some(progress))
+                    .await?;
+                let _ = app.emit(
+                    "refine-download-progress",
+                    serde_json::json!({"model_id":model_id,"stage":"starting_runtime"}),
+                );
+                ollama::runtime::start(&paths, cancel_flag.clone()).await?;
+                server
+                    .inventory()
+                    .await
+                    .map_err(|issue| issue.to_string())?;
+            }
+        }
         let selected_model_id = if provider_id == VOX_JOT_LOCAL_PROVIDER_ID {
             crate::local_llm::ensure_runtime_installed(app, &model_id, Arc::clone(&cancel_flag))
                 .await?;
@@ -1912,6 +2275,7 @@ pub async fn install_refine_model_impl(
             if let Some(repo_id) = source_repo_id {
                 import_hf_gguf_to_ollama(
                     app,
+                    server.as_ref().unwrap(),
                     &model_id,
                     &repo_id,
                     source_file_name,
@@ -1921,6 +2285,7 @@ pub async fn install_refine_model_impl(
             } else {
                 ollama::pull_ollama_model_with_cancel_impl(
                     app,
+                    server.as_ref().unwrap(),
                     model_id.clone(),
                     Some(Arc::clone(&cancel_flag)),
                     ollama::PullCompletion::RefineSelection,
@@ -1930,19 +2295,47 @@ pub async fn install_refine_model_impl(
             model_id.clone()
         };
         ensure_refine_install_not_cancelled(&cancel_flag)?;
+        let provider_id_for_context = provider_id.clone();
         select_refine_model(
             app,
             provider_id,
             selected_model_id,
             request_generation,
             Some(&cancel_flag),
+            (provider_id_for_context == OLLAMA_PROVIDER_ID).then_some(&captured),
         )
         .await
-    }
-    .await;
+    };
+    let result = if let Some(server) = &server {
+        server.while_current(work).await
+    } else {
+        work.await
+    };
 
     emit_refine_terminal(app, &model_id, &result);
     result
+}
+
+pub(crate) fn emit_external_terminal<T>(
+    app: &AppHandle,
+    model_id: &str,
+    result: &Result<T, crate::external_llm::PreparationError>,
+) {
+    let stage = match result {
+        Ok(_) => "complete",
+        Err(crate::external_llm::PreparationError::Cancelled) => "cancelled",
+        Err(crate::external_llm::PreparationError::Failed(_)) => "failed",
+    };
+    let _ = app.emit("refine-download-progress", serde_json::json!({
+        "model_id":model_id, "stage":stage, "error":result.as_ref().err().map(ToString::to_string),
+    }));
+}
+
+pub(crate) fn emit_refine_preparing(app: &AppHandle, provider_id: &str, model_id: &str) {
+    let _ = app.emit("external-model-preparation-changed", ());
+    let _ = app.emit("refine-download-progress", serde_json::json!({
+        "provider_id":provider_id, "model_id":model_id, "stage":"preparing", "admitted":true, "preparation":true,
+    }));
 }
 
 pub(crate) fn emit_refine_terminal(app: &AppHandle, id: &str, result: &Result<(), String>) {
@@ -1989,8 +2382,14 @@ pub async fn get_active_refine_installs() -> Vec<String> {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn cancel_refine_model_install(app: AppHandle, model_id: String) -> Result<(), String> {
-    if !crate::artifact_download::cancel_download_job("refine", &model_id) {
+pub async fn cancel_refine_model_install(
+    app: AppHandle,
+    provider_id: String,
+    model_id: String,
+) -> Result<(), String> {
+    let preparation_cancelled = crate::external_llm::PREPARATIONS.cancel(&provider_id, &model_id);
+    if !crate::artifact_download::cancel_download_job("refine", &model_id) && !preparation_cancelled
+    {
         return Ok(());
     }
     let _ = app.emit(
@@ -2008,8 +2407,8 @@ pub async fn install_refine_model(
     model_id: String,
     source_repo_id: Option<String>,
     source_file_name: Option<String>,
-) -> Result<(), String> {
-    run_background("install-refine-model", move || async move {
+) -> Result<RefineInstallOutcome, String> {
+    let result = run_background("install-refine-model", move || async move {
         install_refine_model_impl(
             &app,
             provider_id,
@@ -2019,7 +2418,8 @@ pub async fn install_refine_model(
         )
         .await
     })
-    .await
+    .await;
+    install_outcome(result)
 }
 
 #[tauri::command]

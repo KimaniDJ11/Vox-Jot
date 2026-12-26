@@ -13,6 +13,7 @@ use crate::managers::model::{model_is_available, EngineType, ModelInfo, ModelMan
 use crate::managers::TranscriptionTextPolicy;
 use crate::mlx_runtime::MlxSttEngine as MlxAudioSttEngine;
 use crate::model_preparation::{EngineSlot, ModelPreloads, TakenEngine};
+use crate::model_readiness::{EngineReadiness, Preparation};
 use crate::settings::{get_settings, AppSettings, ModelUnloadTimeout};
 use crate::transcription_resources::{ExecutionOwner, Lane, ResourceKey, TranscriptionResources};
 use anyhow::Result;
@@ -639,6 +640,17 @@ impl TranscriptionManager {
     pub(crate) fn model_snapshot(&self) -> (bool, Option<String>) {
         self.current().model_snapshot()
     }
+    pub(crate) fn catalog_readiness(
+        &self,
+        model: &str,
+        installed: bool,
+    ) -> crate::model_platform::ModelReadiness {
+        let owner = self.resources.for_model(model, self.lane);
+        let mut readiness = owner.readiness.for_model(model, installed);
+        readiness.active = readiness.state == crate::model_platform::ModelReadinessState::Ready
+            && Arc::ptr_eq(owner, self.current());
+        readiness
+    }
     pub fn last_activity_ms(&self) -> u64 {
         self.current().last_activity_ms()
     }
@@ -882,6 +894,7 @@ impl ExecutionOwner for TranscriptionResource {
 
 struct TranscriptionResource {
     engine: Arc<Mutex<EngineSlot<LoadedEngine>>>,
+    readiness: Arc<EngineReadiness>,
     admission: Arc<InferenceAdmission>,
     /// Immediate/idle unload moves expensive engine destruction to a worker.
     /// A subsequent cold load waits for these workers so large allocations do
@@ -915,6 +928,7 @@ impl Clone for TranscriptionResource {
     fn clone(&self) -> Self {
         Self {
             engine: Arc::clone(&self.engine),
+            readiness: self.readiness.clone(),
             admission: Arc::clone(&self.admission),
             pending_engine_teardowns: Arc::clone(&self.pending_engine_teardowns),
             model_manager: Arc::clone(&self.model_manager),
@@ -940,14 +954,16 @@ impl TranscriptionResource {
         partials: Arc<LivePartials>,
         admission: Arc<InferenceAdmission>,
     ) -> Result<Self> {
+        let readiness = Arc::new(EngineReadiness::default());
         Ok(Self {
-            engine: Arc::new(Mutex::new(EngineSlot::default())),
+            engine: Arc::new(Mutex::new(EngineSlot::with_readiness(readiness.clone()))),
             admission,
             pending_engine_teardowns: Arc::new((Mutex::new(0), Condvar::new())),
             model_manager,
             app_handle: app_handle.clone(),
             last_activity: Arc::new(AtomicU64::new(current_unix_millis())),
-            preloads: Arc::new(ModelPreloads::default()),
+            preloads: Arc::new(ModelPreloads::with_readiness(readiness.clone())),
+            readiness,
             partials,
             key,
             foreground,
@@ -1714,7 +1730,7 @@ impl TranscriptionResource {
             let mut realtime_session = if let Some(session) = cached_session {
                 session
             } else {
-                self.load_model_under_lease(&model_id, &cancel, Priority::Dictation)?;
+                self.load_model_under_lease(&model_id, &cancel, Priority::Dictation, None)?;
                 let slot = self.lock_engine();
                 match slot.prepared(&model_id) {
                     Some(LoadedEngine::MlxAudioStt(engine)) if engine.is_ready() => {
@@ -2228,18 +2244,35 @@ impl TranscriptionResource {
         model_id: &str,
         cancellation: &Cancellation,
         priority: Priority,
+        preparation_ticket: Option<&Preparation>,
     ) -> Result<()> {
         self.admission.check(cancellation)?;
         if self.model_is_ready(model_id) {
+            if let Some(ticket) = preparation_ticket {
+                ticket.succeeded();
+            }
             return Ok(());
         }
+        let owned_ticket = preparation_ticket
+            .is_none()
+            .then(|| self.readiness.begin(model_id));
+        let ticket = preparation_ticket.or(owned_ticket.as_ref()).unwrap();
         let preparation = if priority == Priority::Background {
             Some(
                 crate::model_preparation::BackgroundPreparation::start(
                     self.admission.clone(),
                     cancellation,
                 )
-                .map_err(anyhow::Error::msg)?,
+                .map_err(|error| {
+                    ticket.failed(error.clone());
+                    self.emit_model_state(ModelStateEvent {
+                        event_type: "loading_failed".into(),
+                        model_id: Some(model_id.to_string()),
+                        model_name: None,
+                        error: Some(error.clone()),
+                    });
+                    anyhow::Error::msg(error)
+                })?,
             )
         } else {
             None
@@ -2268,6 +2301,7 @@ impl TranscriptionResource {
         });
         if let Err(error) = result.as_ref() {
             if cancellation.is_cancelled() || self.admission.is_closed() {
+                ticket.cancelled();
                 let (loaded, current) = self.model_snapshot();
                 self.emit_model_state(ModelStateEvent {
                     event_type: if loaded {
@@ -2281,6 +2315,7 @@ impl TranscriptionResource {
                     error: None,
                 });
             } else {
+                ticket.failed(error.to_string());
                 self.emit_model_state(ModelStateEvent {
                     event_type: "loading_failed".into(),
                     model_id: Some(model_id.to_string()),
@@ -2288,6 +2323,8 @@ impl TranscriptionResource {
                     error: Some(error.to_string()),
                 });
             }
+        } else {
+            ticket.succeeded();
         }
         result
     }
@@ -2355,8 +2392,14 @@ impl TranscriptionResource {
         // activate its engine after cancellation/shutdown.
         self.admission.check(cancellation)?;
 
+        let alive = match &loaded_engine {
+            LoadedEngine::MlxAudioStt(engine) => Some(engine.readiness_signal()),
+            LoadedEngine::GemmaAudioStt(engine) => Some(engine.readiness_signal()),
+            LoadedEngine::HiggsAudioStt(engine) => Some(engine.readiness_signal()),
+            _ => None,
+        };
         self.lock_engine()
-            .activate(model_id.to_string(), loaded_engine);
+            .activate_observed(model_id.to_string(), loaded_engine, alive);
 
         // Emit loading completed event
         self.emit_model_state(ModelStateEvent {
@@ -2381,7 +2424,18 @@ impl TranscriptionResource {
             return Ok(());
         }
         let _execution = self.admission.acquire(Priority::Background, cancellation)?;
-        self.load_model_under_lease(model_id, cancellation, Priority::Background)
+        self.load_model_under_lease(model_id, cancellation, Priority::Background, None)
+    }
+
+    fn finish_cancelled_preparation(&self, model_id: &str, ticket: &Preparation) {
+        if ticket.cancelled() {
+            self.emit_model_state(ModelStateEvent {
+                event_type: "preparation_cancelled".into(),
+                model_id: Some(model_id.to_string()),
+                model_name: None,
+                error: None,
+            });
+        }
     }
 
     /// Prepare the live engine outside recording. A session owns its request;
@@ -2400,6 +2454,7 @@ impl TranscriptionResource {
             return;
         };
         let manager = self.clone();
+        let failure = worker.failure_reporter();
         let spawn = thread::Builder::new()
             .name("stt-preparation".into())
             .spawn(move || {
@@ -2424,16 +2479,38 @@ impl TranscriptionResource {
                             &request.model_id,
                             &cancellation,
                             Priority::Preparation,
+                            Some(&request.preparation),
                         )
                     }));
                     match result {
-                        Ok(Ok(())) => {}
+                        Ok(Ok(())) => {
+                            // A startup preparation superseded by dictation did
+                            // not enter the factory. Finish its projection before
+                            // notifying catalog readers.
+                            manager.finish_cancelled_preparation(
+                                &request.model_id,
+                                &request.preparation,
+                            );
+                        }
                         Ok(Err(error))
                             if cancellation.is_cancelled() || manager.admission.is_closed() =>
                         {
+                            manager.finish_cancelled_preparation(
+                                &request.model_id,
+                                &request.preparation,
+                            );
                             debug!("Preparation of '{}' cancelled: {error}", request.model_id);
                         }
                         Ok(Err(error)) => {
+                            if request.preparation.is_preparing() {
+                                request.preparation.failed(error.to_string());
+                                manager.emit_model_state(ModelStateEvent {
+                                    event_type: "loading_failed".into(),
+                                    model_id: Some(request.model_id.clone()),
+                                    model_name: None,
+                                    error: Some(error.to_string()),
+                                });
+                            }
                             error!("Failed to prepare model '{}': {error}", request.model_id)
                         }
                         Err(panic) => {
@@ -2442,6 +2519,9 @@ impl TranscriptionResource {
                                 .map(|s| (*s).to_string())
                                 .or_else(|| panic.downcast_ref::<String>().cloned())
                                 .unwrap_or_else(|| "unknown panic".into());
+                            request
+                                .preparation
+                                .failed(format!("Model preparation panicked: {message}"));
                             manager.emit_model_state(ModelStateEvent {
                                 event_type: "loading_failed".into(),
                                 model_id: Some(request.model_id.clone()),
@@ -2453,6 +2533,7 @@ impl TranscriptionResource {
                 }
             });
         if let Err(error) = spawn {
+            failure.failed(format!("Failed to start model preparation: {error}"));
             self.emit_model_state(ModelStateEvent {
                 event_type: "loading_failed".into(),
                 model_id: Some(model_id.to_string()),
@@ -2509,7 +2590,7 @@ impl TranscriptionResource {
             return Err(anyhow::anyhow!("No transcription model is selected."));
         }
         let result = {
-            self.load_model_under_lease(selected_model, cancellation, Priority::Background)?;
+            self.load_model_under_lease(selected_model, cancellation, Priority::Background, None)?;
             self.admission.check(cancellation)?;
             let mut engine_guard = self.lock_engine();
             let mut engine = match engine_guard.take(selected_model) {
@@ -2646,7 +2727,7 @@ impl TranscriptionResource {
         let inference_started;
         // The requested model remains leased from preparation through inference.
         let result = {
-            self.load_model_under_lease(&selected_model, cancellation, Priority::Dictation)?;
+            self.load_model_under_lease(&selected_model, cancellation, Priority::Dictation, None)?;
             self.admission.check(cancellation)?;
             model_ready_wait_ms = st.elapsed().as_millis() as u64;
             inference_started = std::time::Instant::now();

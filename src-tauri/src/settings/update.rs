@@ -17,10 +17,8 @@ use super::{
     OverlayPosition, PasteMethod, RecordingOverlayStyle, RecordingRetentionPeriod,
     ScreenContextOcrEngine, SelectionTranslationDestinationMode, SoundTheme,
     TranslationBilingualLayout, TranslationDestinationMode, TranslationOutputMode,
-    TranslationRoutePreference, TtsAutoReadbackMode, TtsAutoReadbackScope, TtsEnginePreference,
-    TtsReadbackTextMode, TypingTool, TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID,
-    TTS_MODEL_SYSTEM_DEFAULT_ID, TTS_PROVIDER_LOCAL_SIDECAR_API_ID, TTS_PROVIDER_SHERPA_PACK_ID,
-    TTS_PROVIDER_SYSTEM_BUILTIN_ID,
+    TranslationRoutePreference, TtsAutoReadbackMode, TtsAutoReadbackScope, TtsReadbackTextMode,
+    TtsVoiceSelection, TypingTool,
 };
 use crate::post_processing::{
     DictionaryEntry, PostProcessCleanupLevel, PostProcessMode, ToneDefinition,
@@ -100,12 +98,10 @@ setting_updates! {
     TranslationDestinationMode(TranslationDestinationMode) = "translation_destination_mode",
     SelectionTranslationDestinationMode(SelectionTranslationDestinationMode) = "selection_translation_destination_mode",
     TtsEnabled(bool) = "tts_enabled",
-    TtsEnginePreference(TtsEnginePreference) = "tts_engine_preference",
     TtsAutoReadbackMode(TtsAutoReadbackMode) = "tts_auto_readback_mode",
     TtsAutoReadbackScope(TtsAutoReadbackScope) = "tts_auto_readback_scope",
     TtsReadbackTextMode(TtsReadbackTextMode) = "tts_readback_text_mode",
-    TtsDefaultVoiceId(Option<String>) = "tts_default_voice_id",
-    TtsRate(f32) = "tts_rate",
+    TtsVoiceSelection(TtsVoiceSelection) = "tts_voice_selection",
     TtsVolume(f32) = "tts_volume",
     TtsStopOnRecord(bool) = "tts_stop_on_record",
     SpeechRuntimePath(Option<String>) = "speech_runtime_path",
@@ -181,7 +177,6 @@ setting_updates! {
     Snippets(Vec<Snippet>) = "snippets",
     ModelUnloadTimeout(ModelUnloadTimeout) = "model_unload_timeout",
     OnboardingCompleted(bool) = "onboarding_completed",
-    TtsActivePresetId(Option<String>) = "tts_active_preset_id",
     TtsVoicePresets(Vec<super::TtsVoicePreset>) = "tts_voice_presets",
     PostProcessPrompts(Vec<super::LLMPrompt>) = "post_process_prompts",
     PostProcessPromptPolicyVersion(u32) = "post_process_prompt_policy_version",
@@ -272,18 +267,10 @@ impl SettingUpdate {
                 s.selection_translation_destination_mode = value
             }
             Self::TtsEnabled(value) => s.tts_enabled = value,
-            Self::TtsEnginePreference(preference) => apply_tts_engine_preference(s, preference),
             Self::TtsAutoReadbackMode(value) => s.tts_auto_readback_mode = value,
             Self::TtsAutoReadbackScope(value) => s.tts_auto_readback_scope = value,
             Self::TtsReadbackTextMode(value) => s.tts_readback_text_mode = value,
-            Self::TtsDefaultVoiceId(voice_id) => {
-                s.tts_default_voice_id = normalize_optional_string(voice_id);
-                s.selected_tts_voice_id = s.tts_default_voice_id.clone();
-                if s.selected_tts_provider_id == TTS_PROVIDER_SHERPA_PACK_ID {
-                    s.selected_tts_model_id = s.selected_tts_voice_id.clone();
-                }
-            }
-            Self::TtsRate(value) => s.tts_rate = value.clamp(0.5, 2.0),
+            Self::TtsVoiceSelection(selection) => s.select_tts_voice(selection)?,
             Self::TtsVolume(value) => s.tts_volume = value.clamp(0.0, 1.0),
             Self::TtsStopOnRecord(value) => s.tts_stop_on_record = value,
             Self::SpeechRuntimePath(value) => {
@@ -364,12 +351,6 @@ impl SettingUpdate {
             Self::PostProcessEnabled(value) => s.post_process_enabled = value,
             Self::PostProcessProviderId(provider_id) => {
                 require_permitted_provider(s, &provider_id, "post-processing")?;
-                s.selected_llm_model_id = s
-                    .post_process_models
-                    .get(&provider_id)
-                    .cloned()
-                    .unwrap_or_default();
-                s.selected_llm_provider_id = provider_id.clone();
                 s.post_process_provider_id = provider_id;
             }
             Self::PostProcessMode(value) => s.post_process_mode = value,
@@ -468,8 +449,7 @@ impl SettingUpdate {
             }
             Self::ModelUnloadTimeout(value) => s.model_unload_timeout = value,
             Self::OnboardingCompleted(value) => s.onboarding_completed = value,
-            Self::TtsActivePresetId(value) => s.tts_active_preset_id = value,
-            Self::TtsVoicePresets(value) => s.tts_voice_presets = value,
+            Self::TtsVoicePresets(value) => s.replace_tts_presets(value)?,
             Self::PostProcessPrompts(value) => s.post_process_prompts = value,
             Self::PostProcessPromptPolicyVersion(value) => {
                 s.post_process_prompt_policy_version = value
@@ -520,30 +500,6 @@ fn require_permitted_provider(
         ));
     }
     Ok(())
-}
-
-fn apply_tts_engine_preference(settings: &mut AppSettings, preference: TtsEnginePreference) {
-    settings.tts_engine_preference = preference;
-    settings.selected_tts_provider_id = match preference {
-        TtsEnginePreference::System => TTS_PROVIDER_SYSTEM_BUILTIN_ID,
-        TtsEnginePreference::SherpaOnnx => TTS_PROVIDER_SHERPA_PACK_ID,
-        TtsEnginePreference::Sidecar => TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
-        TtsEnginePreference::Auto if cfg!(any(target_os = "macos", target_os = "windows")) => {
-            TTS_PROVIDER_SYSTEM_BUILTIN_ID
-        }
-        TtsEnginePreference::Auto if cfg!(target_os = "linux") => TTS_PROVIDER_SHERPA_PACK_ID,
-        TtsEnginePreference::Auto => TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
-    }
-    .to_string();
-    if settings.selected_tts_model_id.is_none() {
-        settings.selected_tts_model_id = match settings.selected_tts_provider_id.as_str() {
-            TTS_PROVIDER_SYSTEM_BUILTIN_ID => Some(TTS_MODEL_SYSTEM_DEFAULT_ID.to_string()),
-            TTS_PROVIDER_LOCAL_SIDECAR_API_ID => {
-                Some(TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID.to_string())
-            }
-            _ => settings.tts_default_voice_id.clone(),
-        };
-    }
 }
 
 fn unique_bundle_ids(bundle_ids: Vec<String>) -> Vec<String> {

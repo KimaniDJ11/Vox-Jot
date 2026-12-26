@@ -29,6 +29,7 @@
 //! An already-running native request drains before that owner is reused.
 
 use crate::background::run_background;
+use crate::tts::preset_from_input;
 
 mod settings_contract;
 use settings_contract::{apply_settings_command, parse_setting_updates, protected_settings_route};
@@ -43,8 +44,7 @@ use crate::commands::transcription::{
     CleanAudioFileResult, EnhanceAudioFileResult, EnhanceAudioOptions, TranscriptionFileResult,
 };
 use crate::commands::tts::{
-    preset_from_input, ReaderAudioCacheUnit, ReaderAudioUnitRender, ReaderAudiobookChapter,
-    VoiceChangerResult,
+    ReaderAudioCacheUnit, ReaderAudioUnitRender, ReaderAudiobookChapter, VoiceChangerResult,
 };
 use crate::commands::{self, audio::AudioDevice};
 use crate::correction_tracker::store::{CorrectionStore, StoredCorrection};
@@ -55,7 +55,7 @@ use crate::managers::model::ModelManager;
 use crate::managers::transcription::TranscriptionManager;
 use crate::post_processing::WriteRule;
 use crate::settings::{
-    build_tts_preset_from_legacy, TtsVoicePreset, TtsVoicePresetInput, TtsVoiceTuningSettings,
+    default_tts_preset, TtsVoicePreset, TtsVoicePresetInput, TtsVoiceTuningSettings,
 };
 use crate::settings::{get_settings, get_settings_without_secrets, SettingUpdate};
 use crate::sidecar::SidecarManager;
@@ -213,9 +213,10 @@ struct TtsSelectApiRequest {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct TtsDownloadApiRequest {
-    model_id: Option<String>,
-    repo_id: Option<String>,
+    provider_id: String,
+    model_id: String,
 }
 
 #[derive(Deserialize)]
@@ -405,7 +406,7 @@ struct ReaderExportAudioApiResponse {
 
 #[derive(Deserialize)]
 struct ReaderSynthesizeUnitApiRequest {
-    document_id: String,
+    document: commands::reader::ReaderDocumentHandle,
     unit: ReaderAudioCacheUnit,
     playback_rate: Option<f32>,
     language: Option<String>,
@@ -540,6 +541,7 @@ struct AudioDevicesResponse {
 
 #[derive(Serialize)]
 struct DownloadResponse {
+    artifact_id: String,
     status: &'static str,
     path: Option<String>,
 }
@@ -1725,7 +1727,7 @@ async fn handle_tts_select(
     )
     .await
     {
-        Ok(()) => ok_response(),
+        Ok(_) => ok_response(),
         Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
     }
 }
@@ -1739,33 +1741,11 @@ async fn handle_tts_download(
         return *response;
     }
 
-    if let Some(repo_id) = request
-        .repo_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|repo_id| !repo_id.is_empty())
-    {
-        return match commands::models::download_hf_tts_repo_impl(&state.app, repo_id).await {
-            Ok(path) => Json(DownloadResponse {
-                status: "ok",
-                path: Some(path.display().to_string()),
-            })
-            .into_response(),
-            Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
+    let installation =
+        match crate::tts::Installation::begin(&request.provider_id, &request.model_id) {
+            Ok(installation) => installation,
+            Err(error) => return api_error(StatusCode::BAD_REQUEST, error),
         };
-    }
-
-    let Some(model_id) = request
-        .model_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|model_id| !model_id.is_empty())
-    else {
-        return api_error(
-            StatusCode::BAD_REQUEST,
-            "Either model_id or repo_id is required.",
-        );
-    };
 
     let Some(manager) = state.app.try_state::<Arc<TtsManager>>() else {
         return api_error(
@@ -1773,8 +1753,10 @@ async fn handle_tts_download(
             "TTS manager is unavailable.",
         );
     };
-    match manager.inner().download_pack(model_id, None).await {
+    let artifact_id = installation.artifact_id();
+    match manager.inner().install_model(installation).await {
         Ok(()) => Json(DownloadResponse {
+            artifact_id,
             status: "ok",
             path: None,
         })
@@ -2695,7 +2677,7 @@ async fn handle_reader_document(
         return api_error(StatusCode::BAD_REQUEST, "Reader source_path is required.");
     }
 
-    match commands::reader::read_reader_document(state.app, source_path.to_string()).await {
+    match commands::reader::open_reader_document(state.app, source_path.to_string()).await {
         Ok(document) => Json(document).into_response(),
         Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
     }
@@ -2728,13 +2710,13 @@ async fn handle_reader_export_audio(
     };
 
     let document =
-        match commands::reader::read_reader_document(state.app.clone(), source_path.to_string())
+        match commands::reader::open_reader_document(state.app.clone(), source_path.to_string())
             .await
         {
             Ok(document) => document,
             Err(error) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
         };
-    let chapters = match build_reader_api_chapters(&document, &request) {
+    let chapters = match build_reader_api_chapters(&document.document, &request) {
         Ok(chapters) => chapters,
         Err(error) => return api_error(StatusCode::BAD_REQUEST, error),
     };
@@ -2743,11 +2725,11 @@ async fn handle_reader_export_audio(
         .title
         .clone()
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| Some(strip_file_extension(&document.name)));
+        .or_else(|| Some(strip_file_extension(&document.document.name)));
 
-    match commands::tts::export_reader_audiobook(
+    match commands::tts::export_reader_audiobook_for_document(
         state.app,
-        document.id.clone(),
+        document.handle,
         chapters,
         output_path,
         format.clone(),
@@ -2761,9 +2743,9 @@ async fn handle_reader_export_audio(
     {
         Ok(result) => {
             let response = ReaderExportAudioApiResponse {
-                document_id: document.id,
-                document_name: document.name,
-                section_count: document.sections.len(),
+                document_id: document.document.id,
+                document_name: document.document.name,
+                section_count: document.document.sections.len(),
                 unit_count,
                 output_path: result.output_path,
                 duration_ms: result.duration_ms,
@@ -2787,7 +2769,7 @@ async fn handle_reader_synthesize_unit(
     let render_scope = crate::tts::TtsRenderCancellation::for_app(&state.app);
     match commands::tts::render_reader_audio_unit(
         state.app,
-        request.document_id,
+        request.document,
         request.unit,
         request.playback_rate,
         request.language,
@@ -2809,7 +2791,7 @@ async fn handle_reader_transform(
         return *response;
     }
 
-    match commands::reader::reader_transform_text(state.app, request.text, request.task).await {
+    match commands::reader::transform_reader_request(state.app, request.text, request.task).await {
         Ok(result) => Json(serde_json::json!({ "text": result })).into_response(),
         Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
     }
@@ -2966,18 +2948,11 @@ async fn handle_voices(
             .into_response();
     };
     let manager = manager.inner().clone();
-    match tokio::task::spawn_blocking(move || manager.get_available_voices()).await {
-        Ok(Ok(voices)) => Json::<Vec<VoiceInfo>>(voices).into_response(),
-        Ok(Err(error)) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse { error }),
-        )
-            .into_response(),
+    match manager.get_available_voices().await {
+        Ok(voices) => Json::<Vec<VoiceInfo>>(voices).into_response(),
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse {
-                error: format!("task join: {error}"),
-            }),
+            Json(ErrorResponse { error }),
         )
             .into_response(),
     }
@@ -3139,13 +3114,13 @@ async fn handle_voice_clone_synthesize(
                 .clone()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| {
-                    non_empty_or_default(&settings.selected_tts_provider_id, "mlx_kitten_tts")
+                    non_empty_or_default(settings.tts_provider_id(), "mlx_kitten_tts")
                 }),
             model_id: request
                 .model_id
                 .clone()
                 .filter(|value| !value.trim().is_empty())
-                .or_else(|| settings.selected_tts_model_id.clone())
+                .or_else(|| settings.tts_model_id().map(str::to_owned))
                 .unwrap_or_else(|| "kitten-tts-nano-0.8".to_string()),
             voice_id: request
                 .voice_id
@@ -3163,7 +3138,7 @@ async fn handle_voice_clone_synthesize(
         let mut preset = settings
             .active_tts_preset()
             .cloned()
-            .unwrap_or_else(|| build_tts_preset_from_legacy(&settings, None));
+            .unwrap_or_else(|| default_tts_preset(&settings, None));
         preset.id = format!("local-api-clone-{}", Uuid::new_v4());
         preset.label = request
             .label
@@ -3207,7 +3182,7 @@ async fn handle_voice_clone_synthesize(
     let render_cancel = render_scope.flag.clone();
     match run_background("http-api-voice-clone-synthesize", move || async move {
         manager
-            .synthesize_to_temp_files(render_request, render_cancel)
+            .synthesize_to_temp_files(render_request, render_cancel, None)
             .await
     })
     .await
@@ -3373,7 +3348,7 @@ async fn handle_tts_synthesize(
     let manager = Arc::clone(&*manager);
     match run_background("http-api-tts-synthesize", move || async move {
         manager
-            .synthesize_to_temp_files(render_request, stop_flag)
+            .synthesize_to_temp_files(render_request, stop_flag, None)
             .await
     })
     .await
@@ -4080,6 +4055,23 @@ mod tests {
     use super::*;
     use axum::http::HeaderValue;
 
+    #[test]
+    fn reader_synthesis_requires_the_opened_generation_string_and_rejects_legacy_ids() {
+        let handle = uuid::Uuid::new_v4().to_string();
+        let unit = serde_json::json!({"id":"unit", "text":"Hello", "preset_id":null});
+        let request: ReaderSynthesizeUnitApiRequest =
+            serde_json::from_value(serde_json::json!({"document":handle,"unit":unit})).unwrap();
+        assert_eq!(request.document, handle);
+        assert!(serde_json::from_value::<ReaderSynthesizeUnitApiRequest>(
+            serde_json::json!({"document_id":"abc","unit":unit})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ReaderSynthesizeUnitApiRequest>(
+            serde_json::json!({"document":{"id":"abc","generation":handle},"unit":unit})
+        )
+        .is_err());
+    }
+
     fn headers(values: &[(&'static str, &str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();
         for (name, value) in values {
@@ -4231,6 +4223,24 @@ mod tests {
         let audio: AudioDeviceSelectionApiRequest =
             serde_json::from_value(serde_json::json!({ "device_name": "default" })).unwrap();
         assert_eq!(audio.device_name, "default");
+    }
+
+    #[test]
+    fn tts_download_accepts_only_a_canonical_model_request() {
+        let request: TtsDownloadApiRequest = serde_json::from_value(
+            serde_json::json!({"provider_id":"supertonic","model_id":"supertonic-3"}),
+        )
+        .unwrap();
+        assert_eq!(request.model_id, "supertonic-3");
+        for value in [
+            serde_json::json!({"repo_id":"Supertone/supertonic-3"}),
+            serde_json::json!({"provider_id":"supertonic","model_id":"supertonic-3", "repo_id":"other/model"}),
+            serde_json::json!({"model_id":"supertonic-3"}),
+            serde_json::json!({}),
+            serde_json::json!({"model_id":null}),
+        ] {
+            assert!(serde_json::from_value::<TtsDownloadApiRequest>(value).is_err());
+        }
     }
 
     #[test]

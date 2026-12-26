@@ -1,3 +1,4 @@
+import { voiceInventoryStore } from "@/stores/voiceInventoryStore";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,8 +11,9 @@ import CreateVoiceModelHubPicker from "./CreateVoiceModelHubPicker";
 
 const getTtsVoicesForSelection = vi.fn();
 
-vi.mock("../utils", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../utils")>();
+vi.mock("@/lib/ttsVoiceInventory", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/ttsVoiceInventory")>();
   return {
     ...actual,
     getTtsVoicesForSelection: (providerId: string, modelId: string | null) =>
@@ -203,6 +205,7 @@ describe("CreateVoiceModelHubPicker", () => {
 
   beforeEach(() => {
     getTtsVoicesForSelection.mockReset();
+    voiceInventoryStore.invalidateAll();
     getTtsVoicesForSelection.mockResolvedValue([voice()]);
   });
 

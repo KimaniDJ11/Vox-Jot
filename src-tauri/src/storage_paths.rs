@@ -1,4 +1,3 @@
-use log::{info, warn};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
@@ -13,10 +12,6 @@ const TTS_PACKS_DIR: &str = "packs";
 const TTS_RUNTIME_DIR: &str = "runtime";
 const TTS_DOWNLOADS_DIR: &str = "downloads";
 const LLM_MODELS_DIR: &str = "llm";
-const QWEN3_CACHE_DIR: &str = "qwen3-cache";
-const LFM_AUDIO_GGUF_DIR: &str = "lfm-audio-gguf";
-const VIBEVOICE_DIR: &str = "vibevoice";
-const LFM2_TOOL_DIR: &str = "lfm2-tool";
 const OCR_MODELS_DIR: &str = "ocr";
 const OCR_RUNTIME_DIR: &str = "ocr-runtime";
 const READER_DIR: &str = "reader";
@@ -37,88 +32,8 @@ const YUE_MODEL_DIR: &str = "yue-full-song";
 const FIGARO_RUNTIME_DIR: &str = "figaro-runtime";
 const FIGARO_MODEL_DIR: &str = "figaro-symbolic";
 
-// LFM2.5-Audio GGUF assets (Q4_0 quant by default — smaller and ~5x faster than F16
-// while remaining production-quality for dictation readback).
-const LFM_AUDIO_QUANT: &str = "Q4_0";
-const LFM_AUDIO_RUNNER_ZIP: &str = "llama-liquid-audio-macos-arm64.zip";
-
-// LFM2-Tool default quant — Q4_K_M is the standard balance between quality and size.
-const LFM2_TOOL_QUANT_FILE: &str = "LFM2-1.2B-Tool-Q4_K_M.gguf";
-
-// VibeVoice files needed at runtime (figures/, README.md and .cache/ are skipped).
-const VIBEVOICE_FILES: &[&str] = &[
-    "config.json",
-    "model.safetensors",
-    "preprocessor_config.json",
-];
-
-fn is_reserved_top_level_model_dir(name: &str) -> bool {
-    matches!(
-        name,
-        STT_MODELS_DIR
-            | TTS_MODELS_DIR
-            | TTS_STORE_DIR
-            | TTS_PACKS_DIR
-            | TTS_RUNTIME_DIR
-            | LLM_MODELS_DIR
-            | QWEN3_CACHE_DIR
-            | "personaplex" // Preserve existing orphan assets; never import or launch them.
-            | LFM2_TOOL_DIR
-            | OCR_MODELS_DIR
-            | OCR_RUNTIME_DIR
-            | READER_RUNTIME_DIR
-            | DENOISE_RUNTIME_DIR
-            | SPEECH_ANALYSIS_MODELS_DIR
-            | CREATIVE_AUDIO_MODELS_DIR
-            | AUDIO_CLEANUP_MODELS_DIR
-    )
-}
-
 fn ensure_dir(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|err| format!("Failed to create '{}': {err}", path.display()))
-}
-
-fn copy_dir_if_missing(source: &Path, destination: &Path, label: &str) -> Result<(), String> {
-    if !source.exists() || destination.exists() {
-        return Ok(());
-    }
-
-    if source.is_file() {
-        if let Some(parent) = destination.parent() {
-            ensure_dir(parent)?;
-        }
-        fs::copy(source, destination).map_err(|err| {
-            format!(
-                "Failed to migrate {label} from '{}' to '{}': {err}",
-                source.display(),
-                destination.display()
-            )
-        })?;
-        info!(
-            "Migrated {label} from '{}' to '{}'",
-            source.display(),
-            destination.display()
-        );
-        return Ok(());
-    }
-
-    ensure_dir(destination)?;
-
-    for entry in fs::read_dir(source)
-        .map_err(|err| format!("Failed to read '{}': {err}", source.display()))?
-    {
-        let entry = entry.map_err(|err| format!("Failed to read directory entry: {err}"))?;
-        let child_source = entry.path();
-        let child_destination = destination.join(entry.file_name());
-        copy_dir_if_missing(&child_source, &child_destination, label)?;
-    }
-
-    info!(
-        "Migrated {label} from '{}' to '{}'",
-        source.display(),
-        destination.display()
-    );
-    Ok(())
 }
 
 pub fn model_root_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
@@ -151,14 +66,6 @@ pub fn tts_downloads_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
 
 pub fn llm_models_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
     Ok(model_root_dir(app)?.join(LLM_MODELS_DIR))
-}
-
-pub fn qwen3_cache_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(llm_models_dir(app)?.join(QWEN3_CACHE_DIR))
-}
-
-pub fn lfm_audio_gguf_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(tts_model_store_dir(app)?.join(LFM_AUDIO_GGUF_DIR))
 }
 
 /// Root for OCR-model assets managed by the app. Each registry entry installs
@@ -256,71 +163,29 @@ pub fn figaro_model_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
     Ok(creative_audio_models_dir(app)?.join(FIGARO_MODEL_DIR))
 }
 
-/// Per-repo install root for TTS models pulled in from the verified HF
-/// collection. Each repo lives at `<this>/<sanitized-repo>/`.
-pub fn tts_hf_models_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(tts_model_store_dir(app)?.join("hf"))
+/// Initialization only creates the declared layout. Existing payloads are
+/// inputs to the domain installers; they must never be copied, moved or adopted
+/// by startup outside a verified installation transaction.
+pub fn ensure_model_storage_layout(app: &AppHandle) -> Result<(), String> {
+    let root = model_root_dir(app).map_err(|err| format!("Failed to resolve model root: {err}"))?;
+    create_model_directories(&root)
 }
 
-pub fn vibevoice_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(tts_model_store_dir(app)?.join(VIBEVOICE_DIR))
-}
-
-pub fn lfm2_tool_staging_dir(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    Ok(llm_models_dir(app)?.join(LFM2_TOOL_DIR))
-}
-
-fn migrate_legacy_stt_layout(app: &AppHandle) -> Result<(), String> {
-    let legacy_dir = portable::app_data_dir(app)
-        .map_err(|err| format!("Failed to resolve app data dir: {err}"))?
-        .join(MODEL_ROOT_DIR);
-    let stt_dir =
-        stt_models_dir(app).map_err(|err| format!("Failed to resolve STT model dir: {err}"))?;
-
-    ensure_dir(&stt_dir)?;
-
-    if !legacy_dir.exists() {
-        return Ok(());
+fn create_model_directories(root: &Path) -> Result<(), String> {
+    for relative in [
+        PathBuf::from(STT_MODELS_DIR),
+        PathBuf::from(TTS_MODELS_DIR).join(TTS_STORE_DIR),
+        PathBuf::from(TTS_MODELS_DIR).join(TTS_PACKS_DIR),
+        PathBuf::from(TTS_MODELS_DIR).join(TTS_RUNTIME_DIR),
+        PathBuf::from(TTS_MODELS_DIR).join(TTS_DOWNLOADS_DIR),
+        PathBuf::from(LLM_MODELS_DIR),
+        PathBuf::from(OCR_MODELS_DIR),
+        PathBuf::from(SPEECH_ANALYSIS_MODELS_DIR),
+        PathBuf::from(CREATIVE_AUDIO_MODELS_DIR).join(CREATIVE_AUDIO_RUNTIME_DIR),
+        PathBuf::from(CREATIVE_AUDIO_MODELS_DIR).join(CREATIVE_AUDIO_DOWNLOADS_DIR),
+    ] {
+        ensure_dir(&root.join(relative))?;
     }
-
-    for entry in fs::read_dir(&legacy_dir).map_err(|err| {
-        format!(
-            "Failed to read legacy model dir '{}': {err}",
-            legacy_dir.display()
-        )
-    })? {
-        let entry = entry.map_err(|err| format!("Failed to read directory entry: {err}"))?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-
-        if is_reserved_top_level_model_dir(name_str.as_ref()) {
-            continue;
-        }
-
-        if name_str.starts_with('.') {
-            continue;
-        }
-
-        let destination = stt_dir.join(&name);
-        if destination.exists() {
-            continue;
-        }
-
-        fs::rename(&path, &destination).map_err(|err| {
-            format!(
-                "Failed to move legacy STT asset '{}' to '{}': {err}",
-                path.display(),
-                destination.display()
-            )
-        })?;
-        info!(
-            "Moved legacy STT asset '{}' to '{}'",
-            path.display(),
-            destination.display()
-        );
-    }
-
     Ok(())
 }
 
@@ -328,179 +193,87 @@ fn migrate_legacy_stt_layout(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn legacy_stt_migration_skips_managed_model_roots() {
-        for name in [
-            STT_MODELS_DIR,
-            TTS_MODELS_DIR,
-            LLM_MODELS_DIR,
-            OCR_MODELS_DIR,
-            OCR_RUNTIME_DIR,
-            READER_RUNTIME_DIR,
-            DENOISE_RUNTIME_DIR,
-            SPEECH_ANALYSIS_MODELS_DIR,
-            CREATIVE_AUDIO_MODELS_DIR,
-            AUDIO_CLEANUP_MODELS_DIR,
-        ] {
-            assert!(
-                is_reserved_top_level_model_dir(name),
-                "{name} should never be moved into the STT directory"
-            );
-        }
-
-        assert!(!is_reserved_top_level_model_dir("legacy-whisper-model"));
-    }
-}
-
-fn migrate_legacy_llm_layout(app: &AppHandle) -> Result<(), String> {
-    let llm_dir =
-        llm_models_dir(app).map_err(|err| format!("Failed to resolve LLM model dir: {err}"))?;
-    let qwen_cache_dir =
-        qwen3_cache_dir(app).map_err(|err| format!("Failed to resolve Qwen cache dir: {err}"))?;
-    ensure_dir(&llm_dir)?;
-    ensure_dir(&qwen_cache_dir)?;
-
-    if let Some(home) = dirs::home_dir() {
-        let legacy_qwen_cache = home.join("Apps").join("Models").join(QWEN3_CACHE_DIR);
-        if legacy_qwen_cache.exists() {
-            for entry in fs::read_dir(&legacy_qwen_cache).map_err(|err| {
-                format!(
-                    "Failed to read legacy Qwen cache '{}': {err}",
-                    legacy_qwen_cache.display()
-                )
-            })? {
-                let entry = entry
-                    .map_err(|err| format!("Failed to read legacy Qwen cache entry: {err}"))?;
-                copy_dir_if_missing(
-                    &entry.path(),
-                    &qwen_cache_dir.join(entry.file_name()),
-                    "legacy Qwen cache",
-                )?;
+    fn files(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut result = std::collections::BTreeMap::new();
+        if root.is_dir() {
+            for entry in fs::read_dir(root).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    result.extend(files(&path));
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    result.insert(path, bytes);
+                }
             }
         }
+        result
     }
 
-    Ok(())
-}
-
-fn migrate_local_model_snapshots(app: &AppHandle) -> Result<(), String> {
-    let Some(home) = dirs::home_dir() else {
-        return Ok(());
-    };
-    let snapshots = home.join("Apps").join("Models");
-    if !snapshots.exists() {
-        return Ok(());
-    }
-
-    // LFM2.5-Audio GGUF (Q4_0 quant + macOS runner zip) → models/tts/store/lfm-audio-gguf/
-    let lfm_audio_src = snapshots.join("LiquidAI_LFM2.5-Audio-1.5B-GGUF");
-    let lfm_audio_dst = lfm_audio_gguf_dir(app)
-        .map_err(|err| format!("Failed to resolve LFM Audio GGUF dir: {err}"))?;
-    if lfm_audio_src.exists() {
-        ensure_dir(&lfm_audio_dst)?;
-        let q = LFM_AUDIO_QUANT;
-        let needed_files = [
-            format!("LFM2.5-Audio-1.5B-{q}.gguf"),
-            format!("mmproj-LFM2.5-Audio-1.5B-{q}.gguf"),
-            format!("vocoder-LFM2.5-Audio-1.5B-{q}.gguf"),
-            format!("tokenizer-LFM2.5-Audio-1.5B-{q}.gguf"),
-        ];
-        for file in needed_files.iter() {
-            let src = lfm_audio_src.join(file);
-            let dst = lfm_audio_dst.join(file);
-            copy_dir_if_missing(&src, &dst, "LFM2.5-Audio GGUF")?;
+    #[test]
+    fn startup_preserves_legacy_and_managed_payloads_without_adopting_them() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("app/models");
+        // Includes all former startup copy/move families, an unknown file and
+        // a deliberately incomplete prior install. Startup cannot repair or
+        // adopt any of them by creating a partially populated destination.
+        for relative in [
+            "app/models/whisper.gguf",
+            "app/models/custom-model/config.json",
+            "app/models/tts/store/chatterbox/config.json",
+            "app/models/llm/qwen3-cache/prior.bin",
+            "app/models/creative-audio/stable-audio-3-mlx/prior.bin",
+            "Apps/Models/TTS/OpenVoice/model.pth",
+            "Apps/Models/MLX/Kokoro-82M-bf16/model.safetensors",
+            "Apps/Models/qwen3-cache/prior.bin",
+            "Apps/Models/LiquidAI_LFM2.5-Audio-1.5B-GGUF/model.gguf",
+            "Apps/Models/microsoft_VibeVoice-Realtime-0.5B/model.safetensors",
+            "Apps/Models/LiquidAI_LFM2-1.2B-Tool-GGUF/model.gguf",
+        ] {
+            let path = fixture.path().join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, relative).unwrap();
         }
-        let runner_src = lfm_audio_src.join("runners").join(LFM_AUDIO_RUNNER_ZIP);
-        let runner_dst = lfm_audio_dst.join(LFM_AUDIO_RUNNER_ZIP);
-        copy_dir_if_missing(&runner_src, &runner_dst, "LFM2.5-Audio runner zip")?;
+        let before = files(fixture.path());
+        create_model_directories(&root).unwrap();
+        create_model_directories(&root).unwrap();
+        assert_eq!(files(fixture.path()), before);
+        assert!(root.join("stt").is_dir());
+        assert!(root.join("tts/store").is_dir());
+        assert!(root.join("tts/packs").is_dir());
+        assert!(root.join("tts/runtime").is_dir());
+        assert!(root.join("tts/downloads").is_dir());
+        assert!(root.join("llm").is_dir());
+        assert!(root.join("ocr").is_dir());
+        assert!(root.join("speech-analysis").is_dir());
+        assert!(root.join("creative-audio/runtime").is_dir());
+        assert!(root.join("creative-audio/downloads").is_dir());
+        assert!(!root.join("tts/store/OpenVoice").exists());
+        assert!(!root.join("tts/store/MLX").exists());
+        assert!(!root.join("tts/store/lfm-audio-gguf").exists());
+        assert!(!root.join("tts/store/vibevoice").exists());
+        assert!(!root.join("llm/lfm2-tool").exists());
     }
 
-    // VibeVoice → models/tts/store/vibevoice/
-    let vv_src = snapshots.join("microsoft_VibeVoice-Realtime-0.5B");
-    let vv_dst =
-        vibevoice_dir(app).map_err(|err| format!("Failed to resolve VibeVoice dir: {err}"))?;
-    if vv_src.exists() {
-        ensure_dir(&vv_dst)?;
-        for file in VIBEVOICE_FILES {
-            let src = vv_src.join(file);
-            let dst = vv_dst.join(file);
-            copy_dir_if_missing(&src, &dst, "VibeVoice asset")?;
+    #[test]
+    fn startup_reports_blocked_layout_and_retry_preserves_the_blocking_file() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("models");
+        fs::create_dir(&root).unwrap();
+        let blocked = root.join("tts");
+        fs::write(&blocked, "retain this file").unwrap();
+        for _ in 0..2 {
+            assert!(create_model_directories(&root).is_err());
+            assert_eq!(fs::read_to_string(&blocked).unwrap(), "retain this file");
         }
+        // The owner of the conflicting file resolves it explicitly. Startup
+        // must retry normally without requiring a migration marker/reset.
+        fs::rename(&blocked, root.join("retained-file")).unwrap();
+        create_model_directories(&root).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("retained-file")).unwrap(),
+            "retain this file"
+        );
+        assert!(root.join("tts/store").is_dir());
+        assert!(!root.join("llm/qwen3-cache").exists());
     }
-
-    // LFM2-Tool GGUF (Q4_K_M) → models/llm/lfm2-tool/ (staging for Ollama import)
-    let lfm2_src = snapshots.join("LiquidAI_LFM2-1.2B-Tool-GGUF");
-    let lfm2_dst = lfm2_tool_staging_dir(app)
-        .map_err(|err| format!("Failed to resolve LFM2-Tool staging dir: {err}"))?;
-    if lfm2_src.exists() {
-        ensure_dir(&lfm2_dst)?;
-        let src = lfm2_src.join(LFM2_TOOL_QUANT_FILE);
-        let dst = lfm2_dst.join(LFM2_TOOL_QUANT_FILE);
-        copy_dir_if_missing(&src, &dst, "LFM2-Tool GGUF")?;
-    }
-
-    Ok(())
-}
-
-fn migrate_legacy_creative_audio_layout(app: &AppHandle) -> Result<(), String> {
-    let creative_root = creative_audio_models_dir(app)
-        .map_err(|err| format!("Failed to resolve creative audio dir: {err}"))?;
-    let legacy_stable_audio3 = creative_root.join(STABLE_AUDIO3_MLX_DIR);
-    let managed_stable_audio3 = stable_audio3_mlx_dir(app)
-        .map_err(|err| format!("Failed to resolve Stable Audio 3 runtime dir: {err}"))?;
-
-    if legacy_stable_audio3.exists() && !managed_stable_audio3.exists() {
-        copy_dir_if_missing(
-            &legacy_stable_audio3,
-            &managed_stable_audio3,
-            "Stable Audio 3 creative-audio runtime",
-        )?;
-    }
-
-    Ok(())
-}
-
-pub fn ensure_model_storage_layout(app: &AppHandle) -> Result<(), String> {
-    for dir in [
-        model_root_dir(app).map_err(|err| format!("Failed to resolve model root: {err}"))?,
-        stt_models_dir(app).map_err(|err| format!("Failed to resolve STT dir: {err}"))?,
-        tts_models_dir(app).map_err(|err| format!("Failed to resolve TTS dir: {err}"))?,
-        tts_model_store_dir(app).map_err(|err| format!("Failed to resolve TTS store: {err}"))?,
-        tts_packs_dir(app).map_err(|err| format!("Failed to resolve TTS packs: {err}"))?,
-        tts_runtime_dir(app).map_err(|err| format!("Failed to resolve TTS runtime: {err}"))?,
-        tts_downloads_dir(app)
-            .map_err(|err| format!("Failed to resolve TTS download dir: {err}"))?,
-        llm_models_dir(app).map_err(|err| format!("Failed to resolve LLM dir: {err}"))?,
-        qwen3_cache_dir(app).map_err(|err| format!("Failed to resolve Qwen cache: {err}"))?,
-    ] {
-        if let Err(err) = ensure_dir(&dir) {
-            warn!("{err}");
-            return Err(err);
-        }
-    }
-
-    ensure_dir(&ocr_models_dir(app).map_err(|err| format!("Failed to resolve OCR dir: {err}"))?)?;
-    ensure_dir(
-        &speech_analysis_models_dir(app)
-            .map_err(|err| format!("Failed to resolve speech analysis dir: {err}"))?,
-    )?;
-    ensure_dir(
-        &creative_audio_models_dir(app)
-            .map_err(|err| format!("Failed to resolve creative audio dir: {err}"))?,
-    )?;
-    ensure_dir(
-        &creative_audio_runtime_dir(app)
-            .map_err(|err| format!("Failed to resolve creative audio runtime dir: {err}"))?,
-    )?;
-    ensure_dir(
-        &creative_audio_downloads_dir(app)
-            .map_err(|err| format!("Failed to resolve creative audio downloads dir: {err}"))?,
-    )?;
-
-    migrate_legacy_stt_layout(app)?;
-    migrate_legacy_llm_layout(app)?;
-    migrate_local_model_snapshots(app)?;
-    migrate_legacy_creative_audio_layout(app)?;
-
-    Ok(())
 }

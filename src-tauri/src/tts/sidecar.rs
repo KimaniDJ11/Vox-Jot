@@ -22,7 +22,11 @@ const SIDECAR_CANCEL_POLL_MS: u64 = 100;
 /// external endpoint. External servers are never adopted as app-owned workers.
 #[derive(Clone)]
 pub enum SidecarTransport {
-    Managed(Arc<SpeechRuntimeSession>),
+    Managed {
+        session: Arc<SpeechRuntimeSession>,
+        model: super::managed::ModelLease,
+        job: Arc<super::managed::jobs::Job>,
+    },
     Configured(crate::http_transport::Endpoint),
 }
 
@@ -36,7 +40,7 @@ impl SidecarTransport {
 
     fn synthesis_request(&self, timeout: Duration) -> Result<reqwest::RequestBuilder, String> {
         match self {
-            Self::Managed(session) => session.request(SpeechOperation::Synthesize, timeout),
+            Self::Managed { session, .. } => session.request(SpeechOperation::Synthesize, timeout),
             Self::Configured(endpoint) => Ok(endpoint.post()?.timeout(timeout)),
         }
     }
@@ -53,6 +57,7 @@ pub fn synthesize_sidecar_chunk(
     voice: Option<&VoiceInfo>,
     tuning: &TtsVoiceTuningSettings,
     stop_flag: &AtomicBool,
+    final_chunk: bool,
 ) -> Result<PathBuf, String> {
     if stop_flag.load(Ordering::Relaxed) {
         return Err("Speech output was cancelled.".to_string());
@@ -60,7 +65,7 @@ pub fn synthesize_sidecar_chunk(
 
     let runtime_target = sidecar_runtime_target(provider_id, model_id);
 
-    let payload = build_sidecar_request_payload(
+    let mut payload = build_sidecar_request_payload(
         text,
         provider_id,
         model_id,
@@ -70,6 +75,12 @@ pub fn synthesize_sidecar_chunk(
         voice,
         tuning,
     );
+
+    if let SidecarTransport::Managed { model, job, .. } = transport {
+        payload["job_final"] = final_chunk.into();
+        payload["job_revision"] = job.revision().into();
+        payload["model_binding"] = serde_json::to_value(model.binding()).expect("managed binding");
+    }
 
     let http_timeout_secs = RUNTIME_TTS_REQUEST_TIMEOUT_SECS;
 
@@ -152,6 +163,10 @@ async fn fetch_sidecar_audio(
             format!("{runtime_target} failed: {detail}")
         });
     }
+    let proof = match transport {
+        SidecarTransport::Managed { job, .. } => job.drain_proof(response.headers()),
+        SidecarTransport::Configured(_) => None,
+    };
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -168,6 +183,9 @@ async fn fetch_sidecar_audio(
         stop_flag,
     )
     .await?;
+    if let SidecarTransport::Managed { job, .. } = transport {
+        job.confirm_drained(proof);
+    }
     Ok((bytes, content_type))
 }
 

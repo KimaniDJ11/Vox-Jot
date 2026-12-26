@@ -4,6 +4,8 @@
 use crate::cancellation::{Cancellation, CancellationScope};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::model_readiness::{EngineReadiness, Preparation, PreparationFailure};
+
 /// Only cold background preparation watches recording demand. Dropping this
 /// scope ends its watcher without joining or adding waits to recording/inference.
 #[cfg(any(test, not(feature = "ci-mock-transcription")))]
@@ -54,16 +56,7 @@ pub(crate) struct EngineSlot<E> {
     engine: Option<E>,
     model_id: Option<String>,
     generation: u64,
-}
-
-impl<E> Default for EngineSlot<E> {
-    fn default() -> Self {
-        Self {
-            engine: None,
-            model_id: None,
-            generation: 0,
-        }
-    }
+    readiness: Arc<EngineReadiness>,
 }
 
 pub(crate) struct TakenEngine<E> {
@@ -72,6 +65,14 @@ pub(crate) struct TakenEngine<E> {
 }
 
 impl<E> EngineSlot<E> {
+    pub(crate) fn with_readiness(readiness: Arc<EngineReadiness>) -> Self {
+        Self {
+            readiness,
+            engine: None,
+            model_id: None,
+            generation: 0,
+        }
+    }
     pub(crate) fn model_id(&self) -> Option<String> {
         self.model_id.clone()
     }
@@ -85,18 +86,25 @@ impl<E> EngineSlot<E> {
             .then_some(self.engine.as_ref())
             .flatten()
     }
-    pub(crate) fn activate(&mut self, model_id: String, engine: E) {
+    pub(crate) fn activate_observed(
+        &mut self,
+        model_id: String,
+        engine: E,
+        alive: Option<Weak<std::sync::atomic::AtomicBool>>,
+    ) {
         assert!(
             self.engine.is_none(),
             "release the previous engine before activation"
         );
         self.generation += 1;
+        self.readiness.activate(&model_id, alive);
         self.model_id = Some(model_id);
         self.engine = Some(engine);
     }
     pub(crate) fn remove(&mut self) -> Option<E> {
         self.generation += 1;
         self.model_id = None;
+        self.readiness.remove();
         self.engine.take()
     }
     pub(crate) fn take(&mut self, model_id: &str) -> Option<TakenEngine<E>> {
@@ -120,6 +128,7 @@ impl<E> EngineSlot<E> {
 #[derive(Default)]
 pub(crate) struct ModelPreloads {
     state: Mutex<State>,
+    readiness: Arc<EngineReadiness>,
 }
 
 #[derive(Default)]
@@ -134,6 +143,7 @@ pub(crate) struct Preload {
     pub(crate) model_id: String,
     pub(crate) startup: bool,
     scope: CancellationScope,
+    pub(crate) preparation: Preparation,
 }
 
 impl Preload {
@@ -143,6 +153,12 @@ impl Preload {
 }
 
 impl ModelPreloads {
+    pub(crate) fn with_readiness(readiness: Arc<EngineReadiness>) -> Self {
+        Self {
+            readiness,
+            state: Mutex::default(),
+        }
+    }
     /// Latest queued request wins. A native load already executing drains;
     /// replacing a queued request cancels only that request's children.
     pub(crate) fn submit(
@@ -156,6 +172,7 @@ impl ModelPreloads {
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let superseded = state.pending.replace(Preload {
+            preparation: self.readiness.begin(&model_id),
             model_id,
             scope,
             startup: parent.is_none(),
@@ -165,6 +182,12 @@ impl ModelPreloads {
             let generation = state.generation;
             state.worker = Some(generation);
             Some(PreloadWorker {
+                failure: state
+                    .pending
+                    .as_ref()
+                    .unwrap()
+                    .preparation
+                    .failure_reporter(),
                 queue: self.clone(),
                 generation,
             })
@@ -190,11 +213,15 @@ impl ModelPreloads {
 }
 
 pub(crate) struct PreloadWorker {
+    failure: PreparationFailure,
     queue: Arc<ModelPreloads>,
     generation: u64,
 }
 
 impl PreloadWorker {
+    pub(crate) fn failure_reporter(&self) -> PreparationFailure {
+        self.failure.clone()
+    }
     pub(crate) fn next(&self) -> Option<Preload> {
         let mut state = self.queue.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.worker != Some(self.generation) {
@@ -268,24 +295,80 @@ mod tests {
 
     #[test]
     fn engine_identity_is_atomic_and_stale_restore_cannot_replace_new_engine() {
-        let mut slot = EngineSlot::default();
-        slot.activate("a".into(), "engine a");
+        use crate::model_platform::ModelReadinessState as Status;
+        let readiness = Arc::new(EngineReadiness::default());
+        let mut slot = EngineSlot::with_readiness(readiness.clone());
+        slot.activate_observed("a".into(), "engine a", None);
+        assert_eq!(readiness.for_model("a", true).state, Status::Ready);
         assert_eq!(slot.prepared("a"), Some(&"engine a"));
         assert!(slot.prepared("b").is_none());
         assert!(slot.take("b").is_none());
         let a = slot.take("a").unwrap();
+        assert_eq!(readiness.for_model("a", true).state, Status::Ready);
         assert!(slot.is_loaded());
         assert!(slot.prepared("a").is_none());
         assert_eq!(slot.model_id().as_deref(), Some("a"));
         slot.restore(a).unwrap();
         let a = slot.take("a").unwrap();
         assert!(slot.remove().is_none());
-        slot.activate("b".into(), "engine b");
+        slot.activate_observed("b".into(), "engine b", None);
+        assert_eq!(readiness.for_model("a", true).state, Status::Installed);
+        assert_eq!(readiness.for_model("b", true).state, Status::Ready);
         assert_eq!(slot.restore(a), Err("engine a"));
         assert_eq!(slot.prepared("b"), Some(&"engine b"));
         assert_eq!(slot.remove(), Some("engine b"));
+        assert_eq!(readiness.for_model("b", true).state, Status::Installed);
         assert!(slot.model_id().is_none());
         assert!(!slot.is_loaded());
+    }
+
+    #[test]
+    fn queue_cancellation_and_supersession_update_only_their_preparation() {
+        use crate::model_platform::ModelReadinessState as Status;
+        let readiness = Arc::new(EngineReadiness::default());
+        let queue = Arc::new(ModelPreloads::with_readiness(readiness.clone()));
+        let worker = queue.submit("a".into(), None).unwrap();
+        let late_failure = worker.failure_reporter();
+        let running = worker.next().unwrap();
+        queue.submit("b".into(), None);
+        queue.submit("c".into(), None);
+        assert_eq!(readiness.for_model("a", true).state, Status::Preparing);
+        assert_eq!(readiness.for_model("b", true).state, Status::Installed);
+        assert_eq!(readiness.for_model("c", true).state, Status::Preparing);
+        queue.cancel_all();
+        // Running native work is still draining and owns its ticket.
+        assert!(running.cancellation().is_cancelled());
+        assert_eq!(readiness.for_model("a", true).state, Status::Preparing);
+        assert_eq!(readiness.for_model("c", true).state, Status::Installed);
+        drop(running);
+        assert_eq!(readiness.for_model("a", true).state, Status::Installed);
+        queue.submit("a".into(), None);
+        late_failure.failed("old worker failure".into());
+        assert_eq!(readiness.for_model("a", true).state, Status::Preparing);
+        drop(worker);
+        assert_eq!(readiness.for_model("a", true).state, Status::Installed);
+    }
+
+    #[test]
+    fn readiness_reads_do_not_wait_for_the_engine_or_queue_mutex() {
+        let readiness = Arc::new(EngineReadiness::default());
+        let mut slot = EngineSlot::with_readiness(readiness.clone());
+        slot.activate_observed("a".into(), (), None);
+        let slot = Mutex::new(slot);
+        let queue = ModelPreloads::with_readiness(readiness.clone());
+        let _engine_guard = slot.lock().unwrap();
+        let _queue_guard = queue.state.lock().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            sender.send(readiness.for_model("a", true).state).unwrap();
+        });
+        assert_eq!(
+            receiver
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .unwrap(),
+            crate::model_platform::ModelReadinessState::Ready
+        );
+        reader.join().unwrap();
     }
 
     #[test]

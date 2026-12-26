@@ -15,6 +15,7 @@ use crate::settings::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ControlProfile {
+    VibeVoice,
     None,
     Kokoro,
     Tempo,
@@ -211,6 +212,17 @@ impl Controls {
 
     fn profile_controls(profile: ControlProfile) -> Vec<TtsAdvancedControlDescriptor> {
         match profile {
+            ControlProfile::VibeVoice => vec![Self::slider_advanced_control(
+                "cfg_weight",
+                TtsControlGroup::Guidance,
+                "Guidance",
+                "Controls VibeVoice classifier-free guidance strength.",
+                0.0,
+                5.0,
+                0.1,
+                1.3,
+                None,
+            )],
             ControlProfile::Kokoro => vec![Self::tempo_advanced_control(
                 "Adjusts Kokoro delivery speed for this preset.",
             )],
@@ -465,17 +477,7 @@ impl Controls {
                     default_value: None,
                 },
             ],
-            TTS_PROVIDER_VIBEVOICE_ID => vec![Self::slider_advanced_control(
-                "cfg_weight",
-                TtsControlGroup::Guidance,
-                "Guidance",
-                "Controls VibeVoice classifier-free guidance strength.",
-                0.0,
-                5.0,
-                0.1,
-                1.3,
-                None,
-            )],
+            TTS_PROVIDER_VIBEVOICE_ID => Self::profile_controls(ControlProfile::VibeVoice),
             TTS_PROVIDER_LFM_AUDIO_GGUF_ID => Vec::new(),
             _ => Vec::new(),
         };
@@ -596,7 +598,7 @@ pub(crate) fn contract_fixture() -> serde_json::Value {
     };
     use crate::settings::*;
     let mut models = Vec::new();
-    for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS {
+    for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS.iter() {
         models.push(
             serde_json::json!({"provider_id":definition.provider_id,"id":definition.model_id,
             "delivery_support":Controls::managed_runtime_definition_delivery_support(definition)}),
@@ -612,7 +614,6 @@ pub(crate) fn contract_fixture() -> serde_json::Value {
             TTS_PROVIDER_LOCAL_SIDECAR_API_ID,
             TTS_MODEL_LOCAL_SIDECAR_DEFAULT_ID,
         ),
-        (TTS_PROVIDER_VIBEVOICE_ID, TTS_MODEL_VIBEVOICE_DEFAULT_ID),
         (
             TTS_PROVIDER_LFM_AUDIO_GGUF_ID,
             TTS_MODEL_LFM_AUDIO_GGUF_DEFAULT_ID,

@@ -1,3 +1,4 @@
+import type { ArtifactProgress } from "@/bindings";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -62,10 +63,10 @@ import {
   whiteWorkflowCardClassName,
 } from "../styles";
 import {
+  ttsModelKey,
   basename,
   cloneModelSelectionValue,
   getModelLanguageItems,
-  huggingFaceRepoIdFromSourceUrl,
   isDraftVoiceModelAvailable,
   profileSupportsModel,
   ttsModelSupportsLanguage,
@@ -73,17 +74,6 @@ import {
 import { voiceAvatarGradient } from "../createVoiceVoiceHub";
 import { readVoiceCloningDraft, writeVoiceCloningDraft } from "../draftStorage";
 import { DraftVoiceModelLibraryCard, WorkflowField } from "../sharedComponents";
-
-interface TtsHfDownloadProgress {
-  repo_id: string;
-  stage: string;
-  file?: string | null;
-  file_index?: number | null;
-  file_count?: number | null;
-  downloaded_bytes?: number | null;
-  total_bytes?: number | null;
-  error?: string | null;
-}
 
 function errorToMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
@@ -172,7 +162,7 @@ export const VoiceCloningSection: React.FC<{
     initialDraft.profileDescriptionDraft,
   );
   const [ttsDownloadProgress, setTtsDownloadProgress] = useState<
-    Record<string, TtsHfDownloadProgress>
+    Record<string, ArtifactProgress>
   >({});
   const [locallyDownloadingModelIds, setLocallyDownloadingModelIds] = useState<
     Record<string, true>
@@ -229,31 +219,28 @@ export const VoiceCloningSection: React.FC<{
     });
   }, [availableCloneModels, speech.activeModel]);
 
-  useTauriEvent<TtsHfDownloadProgress>("tts-hf-download-progress", (event) => {
+  useTauriEvent<ArtifactProgress>("artifact-download-progress", (event) => {
     const progress = event.payload;
-    if (!progress.repo_id) return;
+    if (progress.domain !== "tts") return;
     const matchingModel = speech.cloneCapableModels.find(
-      (model) =>
-        model.id === progress.repo_id ||
-        huggingFaceRepoIdFromSourceUrl(model.source_url) === progress.repo_id,
+      (model) => ttsModelKey(model) === progress.artifact_id,
     );
     if (!matchingModel) return;
 
-    if (progress.stage === "complete") {
+    if (progress.phase === "complete") {
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[progress.repo_id];
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       setLocallyDownloadingModelIds((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       setLocalDownloadErrors((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       void speech.refreshAll?.();
@@ -262,25 +249,25 @@ export const VoiceCloningSection: React.FC<{
 
     setTtsDownloadProgress((current) => ({
       ...current,
-      [progress.repo_id]: progress,
-      [matchingModel.id]: progress,
+      [ttsModelKey(matchingModel)]: progress,
     }));
-    if (progress.stage === "failed") {
+    if (progress.phase === "failed") {
       setLocallyDownloadingModelIds((current) => {
         const next = { ...current };
-        delete next[matchingModel.id];
+        delete next[ttsModelKey(matchingModel)];
         return next;
       });
       if (progress.error) {
         setLocalDownloadErrors((current) => ({
           ...current,
-          [matchingModel.id]: progress.error ?? "",
+          [ttsModelKey(matchingModel)]: progress.error ?? "",
         }));
       }
     }
   });
 
   useEffect(() => {
+    if (speech.profileResourceStatus !== "ready") return;
     setSelectedProfileId((current) => {
       if (current === "__none__") {
         return "__none__";
@@ -291,9 +278,9 @@ export const VoiceCloningSection: React.FC<{
       ) {
         return current;
       }
-      return visibleProfiles[0]?.id ?? "__none__";
+      return "__none__";
     });
-  }, [visibleProfiles]);
+  }, [visibleProfiles, speech.profileResourceStatus]);
 
   const acceptReferenceAudioPath = useCallback(
     (path: string) => {
@@ -522,17 +509,14 @@ export const VoiceCloningSection: React.FC<{
   );
   const clearTtsDownloadProgress = useCallback(
     (model: CatalogModelDescriptor) => {
-      const repoId =
-        huggingFaceRepoIdFromSourceUrl(model.source_url) ?? model.id;
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[model.id];
-        delete next[repoId];
+        delete next[ttsModelKey(model)];
         return next;
       });
       setLocalDownloadErrors((current) => {
         const next = { ...current };
-        delete next[model.id];
+        delete next[ttsModelKey(model)];
         return next;
       });
     },
@@ -548,15 +532,20 @@ export const VoiceCloningSection: React.FC<{
         return;
       }
       if (!model.downloadable || model.installed) return;
-      const progress = ttsDownloadProgress[model.id];
-      if (isDownloadActive(progress, locallyDownloadingModelIds[model.id])) {
+      const progress = ttsDownloadProgress[ttsModelKey(model)];
+      if (
+        isDownloadActive(
+          progress,
+          locallyDownloadingModelIds[ttsModelKey(model)],
+        )
+      ) {
         return;
       }
 
       clearTtsDownloadProgress(model);
       setLocallyDownloadingModelIds((current) => ({
         ...current,
-        [model.id]: true,
+        [ttsModelKey(model)]: true,
       }));
       speech.setStatusMessage(
         t("listen.voiceCloning.modelDownloadStarting", {
@@ -567,7 +556,10 @@ export const VoiceCloningSection: React.FC<{
 
       let downloadStarted = false;
       try {
-        const result = await commands.downloadTtsPack(model.id);
+        const result = await commands.installTtsModel(
+          model.provider_id,
+          model.id,
+        );
         if (result.status === "error") {
           throw new Error(result.error);
         }
@@ -581,14 +573,14 @@ export const VoiceCloningSection: React.FC<{
         );
         setLocalDownloadErrors((current) => ({
           ...current,
-          [model.id]: message,
+          [ttsModelKey(model)]: message,
         }));
         speech.setStatusMessage(message);
       } finally {
         if (!downloadStarted) {
           setLocallyDownloadingModelIds((current) => {
             const next = { ...current };
-            delete next[model.id];
+            delete next[ttsModelKey(model)];
             return next;
           });
         }
@@ -607,17 +599,20 @@ export const VoiceCloningSection: React.FC<{
     async (model: CatalogModelDescriptor) => {
       setCancellingDownloadModelIds((current) => ({
         ...current,
-        [model.id]: true,
+        [ttsModelKey(model)]: true,
       }));
       try {
-        const result = await commands.cancelArtifactDownload("tts", model.id);
+        const result = await commands.cancelArtifactDownload(
+          "tts",
+          ttsModelKey(model),
+        );
         if (result.status === "error") {
           speech.setStatusMessage(result.error);
         }
       } finally {
         setCancellingDownloadModelIds((current) => {
           const next = { ...current };
-          delete next[model.id];
+          delete next[ttsModelKey(model)];
           return next;
         });
       }
@@ -669,8 +664,8 @@ export const VoiceCloningSection: React.FC<{
       runnable: (model: CatalogModelDescriptor) => model.runnable,
       inProgress: (model: CatalogModelDescriptor) =>
         isDownloadActive(
-          ttsDownloadProgress[model.id],
-          locallyDownloadingModelIds[model.id],
+          ttsDownloadProgress[ttsModelKey(model)],
+          locallyDownloadingModelIds[ttsModelKey(model)],
         ),
       recommended: (model: CatalogModelDescriptor) =>
         model.capabilities.supports_voice_cloning,
@@ -695,8 +690,8 @@ export const VoiceCloningSection: React.FC<{
       runnable: (model: CatalogModelDescriptor) => model.runnable,
       inProgress: (model: CatalogModelDescriptor) =>
         isDownloadActive(
-          ttsDownloadProgress[model.id],
-          locallyDownloadingModelIds[model.id],
+          ttsDownloadProgress[ttsModelKey(model)],
+          locallyDownloadingModelIds[ttsModelKey(model)],
         ),
       recommended: (model: CatalogModelDescriptor) =>
         model.capabilities.supports_voice_cloning,
@@ -721,9 +716,11 @@ export const VoiceCloningSection: React.FC<{
   };
   const renderModelCard = (model: CatalogModelDescriptor) => {
     const modelReady = isDraftVoiceModelAvailable(model);
-    const downloadProgress = ttsDownloadProgress[model.id];
-    const localDownloadError = localDownloadErrors[model.id] ?? null;
-    const locallyDownloading = Boolean(locallyDownloadingModelIds[model.id]);
+    const downloadProgress = ttsDownloadProgress[ttsModelKey(model)];
+    const localDownloadError = localDownloadErrors[ttsModelKey(model)] ?? null;
+    const locallyDownloading = Boolean(
+      locallyDownloadingModelIds[ttsModelKey(model)],
+    );
     const downloadActive = isDownloadActive(
       downloadProgress,
       locallyDownloading,
@@ -771,7 +768,7 @@ export const VoiceCloningSection: React.FC<{
       progressPct: byteProgress ?? fileProgress,
       indeterminate:
         !localDownloadError && byteProgress === null && fileProgress === null,
-      cancelling: Boolean(cancellingDownloadModelIds[model.id]),
+      cancelling: Boolean(cancellingDownloadModelIds[ttsModelKey(model)]),
       onCancel: downloadActive
         ? () => void cancelTtsModelDownload(model)
         : undefined,

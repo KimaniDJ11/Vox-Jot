@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AlertCircle, Loader2, RotateCcw } from "lucide-react";
 
 export type ReaderRenderedWord = {
@@ -37,7 +37,7 @@ function normalizeToken(value: string): string {
  */
 function matchUnitOnPages(
   unitWords: string[],
-  pages: Map<number, ReaderRenderedPage>,
+  pages: ReadonlyMap<number, ReaderRenderedPage>,
   hintPage: number,
   pageCount: number,
 ): ReaderPageMatch | null {
@@ -171,9 +171,9 @@ export function ReaderPageView({
   renderLabel,
 }: {
   pageCount: number;
-  pages: Map<number, ReaderRenderedPage>;
-  renderingPages: Set<number>;
-  pageErrors: Map<number, string>;
+  pages: ReadonlyMap<number, ReaderRenderedPage>;
+  renderingPages: ReadonlySet<number>;
+  pageErrors: ReadonlyMap<number, string>;
   onRequestPage: (pageIndex: number) => void;
   activeUnitWords: string[] | null;
   activeWordIndex: number;
@@ -184,6 +184,13 @@ export function ReaderPageView({
   retryLabel: string;
   renderLabel: string;
 }) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const registerRef = (index: number, el: HTMLDivElement | null) => {
     if (el) pageElsRef.current.set(index, el);
@@ -205,6 +212,7 @@ export function ReaderPageView({
   // Ensure the active page (and its neighbours) are rendered so a match can be
   // found even before the reader scrolls there.
   useEffect(() => {
+    if (!mounted.current) return;
     for (const candidate of [hintPage, hintPage + 1, hintPage - 1]) {
       if (
         candidate >= 0 &&
@@ -220,8 +228,10 @@ export function ReaderPageView({
 
   // Lazy-render pages as their placeholders approach the viewport.
   useEffect(() => {
+    let current = true;
     const observer = new IntersectionObserver(
       (entries) => {
+        if (!current || !mounted.current) return;
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           const index = Number(
@@ -240,7 +250,10 @@ export function ReaderPageView({
       { rootMargin: "800px 0px" },
     );
     for (const el of pageElsRef.current.values()) observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      current = false;
+      observer.disconnect();
+    };
   }, [pageCount, pages, renderingPages, pageErrors, onRequestPage]);
 
   // Follow the narration: scroll the matched word into view.
@@ -284,7 +297,10 @@ export function ReaderPageView({
                     />
                     {errorLabel}
                   </span>
-                  <p className="max-w-md text-xs leading-5 text-[var(--muted)]">
+                  <p
+                    role="alert"
+                    className="max-w-md text-xs leading-5 text-[var(--muted)]"
+                  >
                     {pageError}
                   </p>
                   <button
@@ -297,7 +313,10 @@ export function ReaderPageView({
                   </button>
                 </>
               ) : isRendering ? (
-                <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--muted)]">
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[var(--muted)]"
+                >
                   <Loader2
                     size={14}
                     className="animate-spin"

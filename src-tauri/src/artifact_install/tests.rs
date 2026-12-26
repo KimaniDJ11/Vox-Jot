@@ -323,3 +323,24 @@ fn verified_precommit_admission_cancels_or_fails_without_committing_and_deletion
     assert!(!target.exists());
     assert_eq!(commits.load(Ordering::SeqCst), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn retired_install_reservation_is_not_extended_by_an_unrelated_descriptor_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("pack");
+    let writer = DirectoryInstall::begin(&target, "fixture", None).unwrap();
+    // An unrelated process fork can briefly duplicate this description before
+    // close-on-exec runs. It must not become an owner of our completed mutation.
+    let inherited = writer._lock.file.try_clone().unwrap();
+    assert!(DirectoryInstall::begin(&target, "fixture", None).is_err());
+    drop(writer);
+    assert!(DirectoryInstall::begin(&target, "fixture", None).is_ok());
+    drop(inherited);
+    let writer = reserve_existing_destination(&target).unwrap();
+    let inherited = writer.file.try_clone().unwrap();
+    assert!(DirectoryInstall::begin(&target, "fixture", None).is_err());
+    drop(writer);
+    assert!(DirectoryInstall::begin(&target, "fixture", None).is_ok());
+    drop(inherited);
+}

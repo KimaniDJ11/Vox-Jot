@@ -1,4 +1,4 @@
-import type { ReaderDocumentKind } from "@/lib/readerLibraryStorage";
+import type { ReaderDocumentKind } from "@/bindings";
 import type { TtsVoicePreset } from "@/lib/ttsVoicePresets";
 
 export const READER_LANGUAGE_OPTIONS = [

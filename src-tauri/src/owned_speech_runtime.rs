@@ -105,7 +105,6 @@ pub enum SpeechOperation {
     Catalog,
     Voices,
     Prepare,
-    Selection,
     Synthesize,
     VoiceConversion,
 }
@@ -117,7 +116,6 @@ impl SpeechOperation {
             Self::Catalog => "listen/catalog",
             Self::Voices => "listen/voices",
             Self::Prepare => "listen/prepare",
-            Self::Selection => "listen/selection",
             Self::Synthesize => "v1/audio/speech",
             Self::VoiceConversion => "v1/audio/voice-conversion",
         }
@@ -136,15 +134,39 @@ pub struct SpeechRuntimeSession {
     headers: reqwest::header::HeaderMap,
     active: Arc<AtomicBool>,
     execution_device: Option<SpeechExecutionDevice>,
+    next_preparation: AtomicU64,
+    next_job: AtomicU64,
 }
 
 impl SpeechRuntimeSession {
+    #[cfg(test)]
+    pub(crate) fn controlled_test_session(port: u16) -> Arc<Self> {
+        Arc::new(
+            Self::new(
+                port,
+                "controlled-test",
+                "controlled-test",
+                Arc::new(AtomicBool::new(true)),
+            )
+            .unwrap(),
+        )
+    }
+    pub(crate) fn next_job_revision(&self) -> u64 {
+        self.next_job.fetch_add(1, Ordering::Relaxed) + 1
+    }
+    pub(crate) fn next_preparation_revision(&self) -> u64 {
+        self.next_preparation.fetch_add(1, Ordering::Relaxed) + 1
+    }
     #[cfg(not(feature = "ci-mock-transcription"))]
     pub(crate) fn execution_device(&self) -> Option<SpeechExecutionDevice> {
         self.execution_device
     }
     pub(crate) fn is_active(&self) -> bool {
         self.active.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn readiness_signal(&self) -> std::sync::Weak<AtomicBool> {
+        Arc::downgrade(&self.active)
     }
 
     fn new(
@@ -172,6 +194,8 @@ impl SpeechRuntimeSession {
             headers,
             active,
             execution_device: None,
+            next_preparation: AtomicU64::new(0),
+            next_job: AtomicU64::new(0),
         })
     }
 
@@ -253,32 +277,6 @@ impl SpeechRuntimeSession {
             .operation(operation.path())
             .expect("owned runtime operation paths are constant")
     }
-
-    pub fn voices<T: serde::de::DeserializeOwned>(
-        &self,
-        provider_id: &str,
-        model_id: Option<&str>,
-    ) -> Result<T, String> {
-        if !self.is_active() {
-            return Err("The managed Speech session ended. Prepare the model again.".into());
-        }
-        let url = self.url(SpeechOperation::Voices);
-        let mut request = self.endpoint.blocking_get(url, Duration::from_secs(10))?;
-        for (name, value) in &self.headers {
-            request = request.header(name.clone(), value.clone());
-        }
-        let mut response = request
-            .query("provider_id", provider_id)
-            .query("model_id", model_id.unwrap_or(""))
-            .call()
-            .map_err(|err| format!("Failed to fetch managed Speech voices: {err}"))?;
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|err| format!("Failed to read managed Speech voices: {err}"))?;
-        serde_json::from_str(&text)
-            .map_err(|err| format!("Invalid managed Speech voice inventory: {err}"))
-    }
 }
 
 /// Blocking model/output workers share a live IO executor. Recreating a Tokio
@@ -299,12 +297,69 @@ pub fn speech_block_on<F: Future>(future: F) -> Result<F::Output, String> {
         .map(|io| io.block_on(future))
 }
 
+#[derive(Default)]
+struct OwnedTrees(std::sync::Mutex<std::collections::HashSet<u32>>);
+impl OwnedTrees {
+    fn observe(&self, line: &str) {
+        let Some(payload) = line.strip_prefix("vox-jot-owned-tree:") else {
+            return;
+        };
+        let Ok(payload) = serde_json::from_str::<serde_json::Value>(payload) else {
+            return;
+        };
+        let Some(pid) = payload["pid"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid > 1 && *pid <= i32::MAX as u32)
+        else {
+            return;
+        };
+        let mut groups = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match payload["event"].as_str() {
+            Some("started") => {
+                groups.insert(pid);
+            }
+            Some("drained") => {
+                groups.remove(&pid);
+            }
+            _ => {}
+        }
+    }
+    fn drain(&self) {
+        #[cfg(unix)]
+        {
+            let began = Instant::now();
+            let mut warned = false;
+            loop {
+                let mut groups = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                groups.retain(|pid| {
+                    // Probe only. A reused PID/group must never be killed.
+                    let result = unsafe { libc::kill(-(*pid as i32), 0) };
+                    result == 0
+                        || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+                });
+                if groups.is_empty() {
+                    break;
+                }
+                drop(groups);
+                if !warned && began.elapsed() > Duration::from_secs(5) {
+                    log::error!("Owned Speech descendants have not drained; model and execution resources remain reserved.");
+                    warned = true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
 struct RunningRuntime {
     child: Child,
     session: Arc<SpeechRuntimeSession>,
     protocol: &'static SpeechProtocol,
     stdout_reader: Option<std::thread::JoinHandle<()>>,
+    stderr_reader: Option<std::thread::JoinHandle<()>>,
     shutdown_grace: Duration,
+    trees: Arc<OwnedTrees>,
 }
 
 impl Drop for RunningRuntime {
@@ -324,7 +379,12 @@ impl Drop for RunningRuntime {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        stop_owned_child(&mut self.child, self.stdout_reader.take());
+        stop_owned_child(
+            &mut self.child,
+            self.stdout_reader.take(),
+            self.stderr_reader.take(),
+        );
+        self.trees.drain();
     }
 }
 
@@ -346,10 +406,19 @@ fn kill_owned_group(process_id: u32) {
     }
 }
 
-fn stop_owned_child(child: &mut Child, reader: Option<std::thread::JoinHandle<()>>) {
+fn stop_owned_child(
+    child: &mut Child,
+    reader: Option<std::thread::JoinHandle<()>>,
+    stderr_reader: Option<std::thread::JoinHandle<()>>,
+) {
     kill_owned_group(child.id());
     let _ = child.kill();
     if let Some(reader) = reader {
+        let _ = reader.join();
+    }
+    if let Some(reader) = stderr_reader {
+        // Detached dependency watchdogs keep a private stderr lease. Do not
+        // release model/install ownership merely because the adapter exited.
         let _ = reader.join();
     }
     let _ = child.wait();
@@ -372,6 +441,34 @@ impl OwnedSpeechRuntime {
         self.ready_generation.load(Ordering::Acquire) != 0
     }
 
+    /// Catalog observation never waits for preparation or starts a process.
+    pub(crate) fn running_session(&self) -> Option<Arc<SpeechRuntimeSession>> {
+        let running = self.running.try_lock().ok()?;
+        let runtime = running.as_ref()?;
+        runtime
+            .session
+            .active
+            .load(Ordering::Acquire)
+            .then(|| Arc::clone(&runtime.session))
+    }
+
+    /// Background installation/removal must distinguish a contended supervisor
+    /// from an absent runtime. Wait for startup/reaping; catalog never waits.
+    pub(crate) fn model_mutation_session(&self) -> Option<Arc<SpeechRuntimeSession>> {
+        let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(runtime) = running
+            .as_ref()
+            .filter(|runtime| runtime.session.is_active())
+        {
+            return Some(runtime.session.clone());
+        }
+        // Drop/reap an inactive owned generation before permitting filesystem
+        // mutation. A cached false readiness flag alone is insufficient.
+        running.take();
+        None
+    }
+
+    #[cfg(test)]
     pub fn ensure_started(
         &self,
         build_command: impl FnOnce() -> Result<Command, String>,
@@ -379,6 +476,7 @@ impl OwnedSpeechRuntime {
         self.ensure_started_with_protocol(speech_protocol(), build_command)
     }
 
+    #[cfg(any(test, not(feature = "ci-mock-transcription")))]
     pub(crate) fn ensure_started_with_protocol(
         &self,
         protocol: &'static SpeechProtocol,
@@ -387,6 +485,7 @@ impl OwnedSpeechRuntime {
         self.ensure_started_cancellable(protocol, None, build_command)
     }
 
+    #[cfg(any(test, not(feature = "ci-mock-transcription")))]
     pub(crate) fn ensure_started_cancellable(
         &self,
         protocol: &'static SpeechProtocol,
@@ -463,11 +562,24 @@ impl OwnedSpeechRuntime {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|err| format!("Failed to start managed Speech runtime: {err}"))?;
-        let stderr_tail = child
-            .stderr
-            .take()
-            .map(|stderr| crate::utils::drain_child_stderr("managed-speech", stderr))
-            .unwrap_or_default();
+        let trees = Arc::new(OwnedTrees::default());
+        let observed_trees = trees.clone();
+        let (stderr_tail, mut stderr_reader) = match child.stderr.take() {
+            Some(stderr) => match crate::utils::supervise_child_stderr_observed(
+                "managed-speech",
+                stderr,
+                move |line| observed_trees.observe(line),
+            ) {
+                Ok((tail, reader)) => (tail, Some(reader)),
+                Err(error) => {
+                    stop_owned_child(&mut child, None, None);
+                    return Err(format!(
+                        "Cannot supervise the owned Speech error pipe: {error}"
+                    ));
+                }
+            },
+            None => (Default::default(), None),
+        };
         let session_id = uuid::Uuid::new_v4().to_string();
         let token = format!(
             "{}{}",
@@ -485,7 +597,8 @@ impl OwnedSpeechRuntime {
             .expect("piped stdin")
             .write_all(format!("{bootstrap}\n").as_bytes());
         if sent.is_err() {
-            stop_owned_child(&mut child, None);
+            stop_owned_child(&mut child, None, stderr_reader.take());
+            trees.drain();
             return Err("Failed to send private managed Speech bootstrap.".into());
         }
 
@@ -530,7 +643,8 @@ impl OwnedSpeechRuntime {
             Ok(reader) => reader,
             Err(err) => {
                 active.store(false, Ordering::Release);
-                stop_owned_child(&mut child, None);
+                stop_owned_child(&mut child, None, stderr_reader.take());
+                trees.drain();
                 return Err(format!("Failed to supervise managed Speech startup: {err}"));
             }
         };
@@ -611,7 +725,8 @@ impl OwnedSpeechRuntime {
                     || self.stop_revision.load(Ordering::Acquire) != stop_revision
                 {
                     self.ready_generation.store(0, Ordering::Release);
-                    stop_owned_child(&mut child, Some(stdout_reader));
+                    stop_owned_child(&mut child, Some(stdout_reader), stderr_reader.take());
+                    trees.drain();
                     return Err("Managed Speech exited during startup.".into());
                 }
                 *running = Some(RunningRuntime {
@@ -619,13 +734,16 @@ impl OwnedSpeechRuntime {
                     session: Arc::clone(&session),
                     protocol,
                     stdout_reader: Some(stdout_reader),
+                    stderr_reader,
                     shutdown_grace: Duration::from_secs(2),
+                    trees,
                 });
                 Ok(session)
             }
             result => {
                 active.store(false, Ordering::Release);
-                stop_owned_child(&mut child, Some(stdout_reader));
+                stop_owned_child(&mut child, Some(stdout_reader), stderr_reader.take());
+                trees.drain();
                 let detail = crate::utils::child_stderr_tail_snapshot(&stderr_tail, 500);
                 Err(format!(
                     "{}{}",
@@ -685,6 +803,156 @@ impl Drop for OwnedSpeechRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn native_teardown_waits_for_detached_setup_stderr_keepalive_after_adapter_death() {
+        use std::os::unix::process::CommandExt;
+        let root = tempfile::tempdir().unwrap();
+        let marker = root.path().join("helper-ready");
+        let finished = root.path().join("helper-drained");
+        let helper = r#"
+import os, sys, time
+from pathlib import Path
+# Keep stderr independently of package code replacing its own logging stream.
+lease = os.fdopen(os.dup(sys.stderr.fileno()), 'wb')
+# Invalid UTF-8 and a line larger than the pipe cannot masquerade as EOF.
+sys.stderr.buffer.write(b'\xff' + b'x' * (128 * 1024))
+sys.stderr.flush()
+Path(sys.argv[1]).touch()
+sys.stdin.buffer.read(1)
+time.sleep(0.15) # controlled drain, not a product delay
+Path(sys.argv[2]).touch()
+"#;
+        let adapter = r#"
+import subprocess, sys, time
+p = subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
+time.sleep(60)
+"#;
+        let mut child = Command::new("python3")
+            .args(["-c", adapter, helper])
+            .arg(&marker)
+            .arg(&finished)
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (_tail, reader) = crate::utils::supervise_child_stderr(
+            "controlled-detached-setup",
+            child.stderr.take().unwrap(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !marker.exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let started = Instant::now();
+        stop_owned_child(&mut child, None, Some(reader));
+        assert!(
+            finished.exists(),
+            "adapter exit released ownership before detached setup drained"
+        );
+        assert!(started.elapsed() >= Duration::from_millis(100));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        println!(
+            "controlled_native_setup_tree_reap_ms={:.3}",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_parent_death_waits_for_announced_detached_engine_and_helper_groups() {
+        use std::os::unix::process::CommandExt;
+        let root = tempfile::tempdir().unwrap();
+        let marker = root.path().join("worker-pid");
+        let log = root.path().join("worker.log");
+        let engine = r#"
+import os, select, subprocess, sys, time
+from pathlib import Path
+from vox_jot_speech.worker_tree import supervise
+def work():
+    sys.stdin.readline()
+    subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    marker = Path(sys.argv[1])
+    pending = marker.with_suffix(".pending")
+    pending.write_text(str(os.getpid()))
+    pending.replace(marker)  # publish only a complete PID to the test observer
+    time.sleep(60)
+# Force a readable pipe before watcher registration; Darwin poll previously
+# missed EOF after the engine consumed that already-buffered request.
+assert select.select([sys.stdin], [], [], 3)[0]
+supervise(work, sys.argv[2])
+"#;
+        let coordinator = r#"
+import subprocess, sys, time
+worker = subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
+worker.stdin.write(b'{}\n'); worker.stdin.flush()
+time.sleep(60)
+"#;
+        let child = Command::new("python3")
+            .args(["-c", coordinator, engine])
+            .arg(&marker)
+            .arg(&log)
+            .env(
+                "PYTHONPATH",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/python"),
+            )
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let trees = Arc::new(OwnedTrees::default());
+        let observed = trees.clone();
+        let mut child = child;
+        let (_, reader) = crate::utils::supervise_child_stderr_observed(
+            "controlled-worker-tree",
+            child.stderr.take().unwrap(),
+            move |line| observed.observe(line),
+        )
+        .unwrap();
+        let runtime = RunningRuntime {
+            child,
+            session: SpeechRuntimeSession::controlled_test_session(1),
+            protocol: speech_protocol(),
+            stdout_reader: None,
+            stderr_reader: Some(reader),
+            shutdown_grace: Duration::ZERO,
+            trees: trees.clone(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !marker.exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let pid = std::fs::read_to_string(&marker)
+            .unwrap()
+            .parse::<u32>()
+            .unwrap();
+        while !trees.0.lock().unwrap().contains(&pid) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let started = Instant::now();
+        drop(runtime);
+        assert!(trees.0.lock().unwrap().is_empty());
+        assert_eq!(unsafe { libc::kill(-(pid as i32), 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        println!(
+            "controlled_detached_engine_tree_reap_ms={:.3}",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
 
     fn ready() -> ReadyAnnouncement {
         ReadyAnnouncement {
@@ -1024,7 +1292,9 @@ exec sleep 60"#,
         assert!(session
             .request(SpeechOperation::Synthesize, Duration::from_secs(1))
             .is_err());
-        assert!(session.voices::<serde_json::Value>("kokoro", None).is_err());
+        assert!(session
+            .request(SpeechOperation::Voices, Duration::from_secs(1))
+            .is_err());
     }
 
     #[test]
@@ -1087,25 +1357,28 @@ exec sleep 60"#,
         let root = std::path::PathBuf::from(
             std::env::var("VOX_JOT_OWNED_SPEECH_RUNTIME_DIR").expect("runtime directory"),
         );
-        let python = crate::sidecar::SidecarManager::runtime_python_path(&root)
-            .expect("self-contained interpreter");
         let state = tempfile::tempdir().unwrap();
         let command = || {
-            let mut command = Command::new(&python);
+            let adapter = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("resources/python/vox_jot_speech");
+            let mut command = crate::managed_speech_runtime::command(
+                &root,
+                &adapter,
+                &state.path().join("models"),
+                &state.path().join("state"),
+                &state.path().join("profiles"),
+            )?;
             command
-                .args(["-m", "runtime.app"])
-                .current_dir(&root)
-                .env("SPEECH_MODEL_STORE", state.path().join("models"))
-                .env("SPEECH_RUNTIME_STATE_DIR", state.path().join("state"))
                 .env("PYTHONHOME", "/vox-jot-invalid-developer-python-home")
-                .env("PYTHONPATH", "/vox-jot-invalid-developer-modules")
-                .env("PYTHONUNBUFFERED", "1");
+                .env("PYTHONPATH", "/vox-jot-invalid-developer-modules");
             Ok(command)
         };
         assert!(runtime_protocol_is_current(&root));
         let owner = OwnedSpeechRuntime::default();
         let cold_start = Instant::now();
-        let session = owner.ensure_started(command).unwrap();
+        let session = owner
+            .ensure_started_with_protocol(crate::managed_speech_runtime::protocol(), command)
+            .unwrap();
         println!(
             "owned_runtime_cold_prepare_ms={}",
             cold_start.elapsed().as_millis()
@@ -1113,7 +1386,9 @@ exec sleep 60"#,
         let first_pid = owner.process_id().unwrap();
         assert!(owner.is_running());
         let same = owner
-            .ensure_started(|| panic!("warm session must not spawn or prepare again"))
+            .ensure_started_with_protocol(crate::managed_speech_runtime::protocol(), || {
+                panic!("warm session must not spawn or prepare again")
+            })
             .unwrap();
         assert!(Arc::ptr_eq(&session, &same));
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1231,7 +1506,9 @@ exec sleep 60"#,
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(!session.active.load(Ordering::Acquire));
-        let restarted = owner.ensure_started(command).unwrap();
+        let restarted = owner
+            .ensure_started_with_protocol(crate::managed_speech_runtime::protocol(), command)
+            .unwrap();
         assert_ne!(first_pid, owner.process_id().unwrap());
         assert!(!Arc::ptr_eq(&session, &restarted));
         assert!(session

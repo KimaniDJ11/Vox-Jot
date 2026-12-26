@@ -31,6 +31,11 @@ def add_file(archive, name, contents=b"test fixture"):
 
 
 class RuntimeArtifactTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(verifier, "PUBLISHED", {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_declared_payload_excludes_developer_secrets_caches_and_environments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -48,7 +53,7 @@ class RuntimeArtifactTest(unittest.TestCase):
             with mock.patch.object(builder, "SOURCE", source):
                 builder.copy_runtime_sources(staging)
             self.assertEqual({p.relative_to(staging).as_posix() for p in staging.rglob("*") if p.is_file()},
-                             {*builder.SOURCE_FILES, "runtime/app.py"})
+                             set(builder.SOURCE_FILES))
 
     def test_interpreter_aliases_are_copied_and_terminal_database_is_excluded(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -101,20 +106,18 @@ class RuntimeArtifactTest(unittest.TestCase):
             (source / name).write_bytes(b"current source fixture")
         filename = f"speech-runtime-{verifier.PROTOCOL['adapter_version']}-linux-x64.tar.gz"
         artifact = root / filename
-        manifest = {**verifier.PROTOCOL, "platform_id": "linux-x64", "python_unix": ".python/bin/python3"}
+        manifest = {**verifier.PROTOCOL, "platform_id": "linux-x64", "python_unix": ".python/bin/python3", "role": "python_environment_core"}
         with tarfile.open(artifact, "w:gz") as archive:
             add_file(archive, "voxjot-speech-runtime.json", json.dumps(manifest).encode())
             add_file(archive, "protocol.json", json.dumps(verifier.PROTOCOL).encode())
             add_file(archive, ".python/bin/python3")
             add_file(archive, "THIRD_PARTY_NOTICES.txt")
-            for path in source.iterdir():
-                add_file(archive, "runtime/" + path.name, path.read_bytes())
             if extra is not None:
                 add_file(archive, extra)
         return artifact, source.parent
 
-    def test_verifier_rejects_source_drift_duplicate_metadata_and_developer_venvs(self):
-        for extra in ("runtime/app.py", "._metadata", ".venv/bin/python", "..\\outside"):
+    def test_core_verifier_rejects_embedded_adapters_duplicate_metadata_and_developer_venvs(self):
+        for extra in ("protocol.json", "runtime/app.py", "vox_jot_speech/app.py", "._metadata", ".venv/bin/python", "..\\outside"):
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory:
                 artifact, source = self.artifact(Path(directory), extra)
                 with mock.patch.object(verifier, "SOURCE", source), self.assertRaises(ValueError):
@@ -122,10 +125,24 @@ class RuntimeArtifactTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             artifact, source = self.artifact(Path(directory))
             with mock.patch.object(verifier, "SOURCE", source):
-                self.assertEqual(verifier.validate(artifact, False)["files"], 7)
+                self.assertEqual(verifier.validate(artifact, False)["files"], 4)
                 (source / "runtime/app.py").write_text("changed source")
-                with self.assertRaisesRegex(ValueError, "source is stale"):
+                self.assertEqual(verifier.validate(artifact, False)["files"], 4)
+
+    def test_published_core_is_reused_by_exact_bytes_and_cannot_be_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact, _source = self.artifact(root)
+            record = verifier.validate(artifact, False)
+            with mock.patch.object(verifier, "PUBLISHED", {"linux-x64": record}), mock.patch.object(builder, "PUBLISHED", {"linux-x64": record}), mock.patch.object(builder, "standalone_python") as fetch:
+                self.assertEqual(builder.build("linux-x64", root, root), record)
+                fetch.assert_not_called()
+                verifier.validate(artifact, False)
+                artifact.write_bytes(artifact.read_bytes() + b"changed")
+                with self.assertRaisesRegex(ValueError, "immutable"):
                     verifier.validate(artifact, False)
+                with self.assertRaisesRegex(RuntimeError, "immutable"):
+                    builder.build("linux-x64", root, root)
 
     def test_publisher_verification_rejects_bad_checksums_and_incomplete_platforms(self):
         with tempfile.TemporaryDirectory() as directory:

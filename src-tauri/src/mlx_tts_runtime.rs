@@ -10,6 +10,50 @@ use std::sync::{
 };
 use std::time::Duration;
 
+/// Starts before app-managed environment setup, and travels with that exact
+/// preparation. Early errors and dropped callers cannot leave Preparing live.
+pub(crate) struct TtsPreparation {
+    owner: Arc<crate::model_readiness::EngineReadiness>,
+    model_id: String,
+    identity: String,
+    attempt: crate::model_readiness::Preparation,
+}
+
+impl TtsPreparation {
+    pub(crate) fn new(
+        owner: Arc<crate::model_readiness::EngineReadiness>,
+        model_id: &str,
+        binding: &crate::tts::assets::Binding,
+    ) -> Self {
+        let identity = binding.readiness_identity();
+        let attempt = owner.begin_with_identity(model_id, Some(&identity));
+        Self {
+            owner,
+            model_id: model_id.into(),
+            identity,
+            attempt,
+        }
+    }
+
+    pub(crate) fn failed(&self, cancelled: &AtomicBool, error: &str) {
+        if cancelled.load(Ordering::Acquire) {
+            self.attempt.cancelled();
+        } else {
+            self.attempt.failed(error.into());
+        }
+    }
+
+    fn confirmed(&self, session: &SpeechRuntimeSession) -> crate::model_readiness::ModelClaim {
+        let claim = self.owner.claim_with_identity(
+            &self.model_id,
+            session.readiness_signal(),
+            Some(&self.identity),
+        );
+        self.attempt.succeeded();
+        claim
+    }
+}
+
 pub(crate) fn protocol() -> &'static SpeechProtocol {
     static PROTOCOL: std::sync::LazyLock<SpeechProtocol> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
@@ -19,15 +63,31 @@ pub(crate) fn protocol() -> &'static SpeechProtocol {
     });
     &PROTOCOL
 }
+// The unchanged dependency profile is independent of bundled adapter control
+// revisions. Do not rebuild packages just because the private protocol changed.
+fn environment_version() -> &'static str {
+    static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        #[derive(serde::Deserialize)]
+        struct Profile {
+            version: String,
+        }
+        serde_json::from_str::<Profile>(include_str!(
+            "../resources/python/vox_jot_mlx_tts/environment.json"
+        ))
+        .expect("bundled MLX dependency profile")
+        .version
+    });
+    &VERSION
+}
 pub(crate) fn environment_dir(app_data: &Path) -> PathBuf {
     app_data
         .join("mlx-tts-runtime")
-        .join(&protocol().adapter_version)
+        .join(environment_version())
         .join("environment")
 }
 fn spec() -> PythonEnvironmentSpec {
     PythonEnvironmentSpec {
-        adapter_version: &protocol().adapter_version,
+        adapter_version: environment_version(),
         requirements: include_str!("../resources/python/vox_jot_mlx_tts/requirements.txt"),
         imports: "import mlx.core, mlx_audio, numpy, transformers, fastapi, uvicorn, torch, phonemizer, espeakng_loader; from phonemizer.backend.espeak.wrapper import EspeakWrapper; EspeakWrapper.set_library(espeakng_loader.get_library_path()); EspeakWrapper.set_data_path(espeakng_loader.get_data_path()); assert EspeakWrapper().version; assert fastapi.__version__ == '0.143.0'",
     }
@@ -111,36 +171,155 @@ fn validate_audio(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Cold model filesystem mutation. The native writer stays held until this
+/// exact owned worker acknowledges retirement and finish, or is fully reaped.
+pub(crate) struct ModelMutation {
+    owner: Option<Arc<OwnedSpeechRuntime>>,
+    session: Option<Arc<SpeechRuntimeSession>>,
+    artifact: String,
+    revision: u64,
+    committed: bool,
+    retired: bool,
+    files: crate::tts::assets::Mutation,
+}
+impl ModelMutation {
+    pub(crate) fn begin(
+        files: crate::tts::assets::Mutation,
+        owner: Option<Arc<OwnedSpeechRuntime>>,
+        artifact: String,
+    ) -> Result<Self, String> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let session = owner
+            .as_ref()
+            .and_then(|owner| owner.model_mutation_session());
+        let mut guard = Self {
+            owner,
+            session,
+            artifact,
+            revision: NEXT.fetch_add(1, Ordering::AcqRel) + 1,
+            committed: false,
+            retired: false,
+            files,
+        };
+        guard.retired = true;
+        guard.control("retire")?;
+        Ok(guard)
+    }
+    fn control(&self, action: &str) -> Result<(), String> {
+        let Some(session) = &self.session else {
+            return Ok(());
+        };
+        if !session.is_active() {
+            if let Some(owner) = &self.owner {
+                owner.stop_session(session);
+            }
+            return if action == "retire" {
+                Err("The MLX speech runtime is still stopping. Retry after it drains; prior files were preserved.".into())
+            } else {
+                Ok(())
+            };
+        }
+        let mut response = session.blocking_post("runtime/model-access", Duration::from_secs(10))?
+            .header("content-type", "application/json")
+            .send(serde_json::to_vec(&serde_json::json!({"action":action,"artifact_id":self.artifact,"model_root":self.files.root(),"revision":self.revision})).expect("model mutation"))
+            .map_err(|e| format!("MLX model {action} acknowledgment failed: {e}"))?;
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| e.to_string())?;
+        let state: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|_| "Invalid MLX model mutation acknowledgment.")?;
+        if state["action"] != action
+            || state["artifact_id"] != self.artifact
+            || state["model_root"] != self.files.root().to_string_lossy().as_ref()
+            || state["revision"] != self.revision
+        {
+            return Err("The MLX worker did not confirm the requested model mutation.".into());
+        }
+        Ok(())
+    }
+}
+impl crate::artifact_install::ActivationGuard for ModelMutation {
+    fn committed(&mut self) {
+        self.committed = true;
+        crate::artifact_install::ActivationGuard::committed(&mut self.files);
+    }
+}
+impl Drop for ModelMutation {
+    fn drop(&mut self) {
+        if self.retired {
+            if let Err(error) = self.control(if self.committed { "commit" } else { "restore" }) {
+                log::warn!(
+                    "MLX model mutation finish failed; ending the exact owned worker: {error}"
+                );
+                if let (Some(owner), Some(session)) = (&self.owner, &self.session) {
+                    owner.stop_session(session);
+                }
+            }
+        }
+        // files drops last, after acknowledgment or actual child drain.
+    }
+}
+
 pub(crate) struct MlxTtsLease {
     owner: Arc<OwnedSpeechRuntime>,
     session: Arc<SpeechRuntimeSession>,
     source: String,
+    model: crate::tts::assets::Lease,
     lease_id: String,
     gate: Arc<InferenceAdmission>,
     registered: bool,
+    observation: Option<crate::model_readiness::ModelClaim>,
 }
 impl MlxTtsLease {
     pub(crate) fn prepare(
         owner: Arc<OwnedSpeechRuntime>,
         session: Arc<SpeechRuntimeSession>,
-        source: String,
+        model: crate::tts::assets::Lease,
         dependencies_root: String,
         gate: Arc<InferenceAdmission>,
         cancelled: &AtomicBool,
+        preparation: TtsPreparation,
+    ) -> Result<Self, String> {
+        let result = Self::acquire(
+            owner,
+            session,
+            model,
+            dependencies_root,
+            gate,
+            cancelled,
+            &preparation,
+        );
+        if let Err(error) = &result {
+            preparation.failed(cancelled, error);
+        }
+        result
+    }
+
+    fn acquire(
+        owner: Arc<OwnedSpeechRuntime>,
+        session: Arc<SpeechRuntimeSession>,
+        model: crate::tts::assets::Lease,
+        dependencies_root: String,
+        gate: Arc<InferenceAdmission>,
+        cancelled: &AtomicBool,
+        preparation: &TtsPreparation,
     ) -> Result<Self, String> {
         let _resource = admit(&gate, cancelled)?;
         let mut lease = Self {
             owner,
             session,
-            source,
+            source: model.path().to_string_lossy().into_owned(),
+            model,
             lease_id: uuid::Uuid::new_v4().to_string(),
             gate,
             registered: false,
+            observation: None,
         };
         let result = lease.request(
             "runtime/models",
             serde_json::json!({"action":"acquire","model":lease.source,
-            "lease_id":lease.lease_id,"dependencies_root":dependencies_root}),
+            "lease_id":lease.lease_id,"dependencies_root":dependencies_root,"binding":lease.model.binding()}),
             cancelled,
             Duration::from_secs(300),
         );
@@ -153,11 +332,20 @@ impl MlxTtsLease {
                 if state["ready"] != true
                     || state["leases"].as_u64().unwrap_or(0) == 0
                     || state["lease_id"] != lease.lease_id
+                    || state["binding"]
+                        != serde_json::to_value(lease.model.binding()).expect("model identity")
                 {
                     lease.owner.stop_session(&lease.session);
                     return Err("The MLX TTS model was not confirmed ready.".into());
                 }
                 lease.registered = true;
+                if cancelled.load(Ordering::Acquire) {
+                    return Err("Speech output was cancelled.".into());
+                }
+                if !lease.session.is_active() {
+                    return Err("The prepared MLX speech session ended.".into());
+                }
+                lease.observation = Some(preparation.confirmed(&lease.session));
                 Ok(lease)
             }
             Err(error) => {
@@ -293,6 +481,7 @@ impl MlxTtsLease {
         cancelled: &AtomicBool,
     ) -> Result<PathBuf, String> {
         let _resource = admit(&self.gate, cancelled)?;
+        let _activity = self.observation.as_ref().map(|claim| claim.executing());
         let bytes = self.request(
             "tts/synthesize",
             serde_json::json!({"model":self.source,"lease_id":self.lease_id,"options":options}),
@@ -337,6 +526,70 @@ impl Drop for MlxTtsLease {
 #[cfg(test)]
 mod tests {
     use super::validate_audio;
+
+    #[test]
+    fn unchanged_dependencies_keep_their_profile_when_control_protocol_changes() {
+        assert_eq!(super::environment_version(), "2026.10.13.1");
+        assert_ne!(
+            super::environment_version(),
+            super::protocol().adapter_version
+        );
+        assert_eq!(
+            super::environment_dir(std::path::Path::new("app")),
+            std::path::Path::new("app").join("mlx-tts-runtime/2026.10.13.1/environment")
+        );
+    }
+
+    #[test]
+    fn environment_failures_and_cancelled_or_abandoned_preparations_are_observable() {
+        use crate::model_platform::ModelReadinessState as State;
+        let owner = std::sync::Arc::new(crate::model_readiness::EngineReadiness::default());
+        let binding = crate::tts::assets::Binding {
+            artifact_id: "mlx_fixture:voice".into(),
+            model_root: "/managed/model".into(),
+            model_path: "/managed/model".into(),
+            model_generation: "observed:fixture".into(),
+        };
+        let identity = binding.readiness_identity();
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let attempt = super::TtsPreparation::new(owner.clone(), "voice", &binding);
+        assert_eq!(
+            owner
+                .for_model_with_identity("voice", true, Some(&identity))
+                .state,
+            State::Preparing
+        );
+        attempt.failed(&cancelled, "Managed environment setup failed");
+        drop(attempt);
+        assert_eq!(
+            owner
+                .for_model_with_identity("voice", true, Some(&identity))
+                .state,
+            State::Failed
+        );
+        assert_eq!(
+            owner
+                .for_model_with_identity("voice", true, Some(&identity))
+                .issues,
+            ["Managed environment setup failed"]
+        );
+        let attempt = super::TtsPreparation::new(owner.clone(), "voice", &binding);
+        cancelled.store(true, std::sync::atomic::Ordering::Release);
+        attempt.failed(&cancelled, "cancelled");
+        assert_eq!(
+            owner
+                .for_model_with_identity("voice", true, Some(&identity))
+                .state,
+            State::Installed
+        );
+        drop(super::TtsPreparation::new(owner.clone(), "voice", &binding));
+        assert_eq!(
+            owner
+                .for_model_with_identity("voice", true, Some(&identity))
+                .state,
+            State::Installed
+        );
+    }
 
     #[test]
     fn prepared_audio_requires_complete_frames_in_its_declared_container() {

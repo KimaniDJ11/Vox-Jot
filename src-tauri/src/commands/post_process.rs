@@ -3,12 +3,33 @@
 use log::warn;
 use tauri::AppHandle;
 
+/// Background projection of cached UI metadata. No settings lock, credential
+/// read, provider probe or runtime preparation; execution admission stays native.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_post_process_configuration(
+    input: crate::llm_provider_policy::PostProcessConfigurationInput,
+) -> Result<Vec<crate::llm_provider_policy::PostProcessProviderConfiguration>, String> {
+    crate::background::run_background("provider-configuration", move || async move {
+        let apple_available = input
+            .providers
+            .iter()
+            .any(|provider| provider.id == crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID)
+            && crate::apple_intelligence::check_apple_intelligence_availability();
+        Ok(crate::llm_provider_policy::project_configuration(
+            &input,
+            apple_available,
+        ))
+    })
+    .await
+}
+
 use crate::secret_store;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use crate::settings::APPLE_INTELLIGENCE_DEFAULT_MODEL_ID;
 use crate::settings::{
     self, is_local_base_url, AppSettings, LLMPrompt, APPLE_INTELLIGENCE_PROVIDER_ID,
-    OLLAMA_PROVIDER_ID, VOX_JOT_LOCAL_PROVIDER_ID,
+    VOX_JOT_LOCAL_PROVIDER_ID,
 };
 
 fn require_provider(settings: &AppSettings, provider_id: &str) -> Result<(), String> {
@@ -60,9 +81,6 @@ pub(crate) fn configure_provider_endpoint(
             settings
                 .post_process_models
                 .insert(provider_id.clone(), String::new());
-            if settings.post_process_provider_id == provider_id {
-                settings.selected_llm_model_id.clear();
-            }
         }
         settings.enforce_local_privacy_mode();
         Ok(())
@@ -101,10 +119,6 @@ pub fn set_post_process_model(
 ) -> Result<(), String> {
     settings::try_update(&app, |settings| {
         require_provider(settings, &provider_id)?;
-        if settings.post_process_provider_id == provider_id {
-            settings.selected_llm_provider_id = provider_id.clone();
-            settings.selected_llm_model_id = model.clone();
-        }
         settings.post_process_models.insert(provider_id, model);
         Ok(())
     })
@@ -175,17 +189,6 @@ pub async fn fetch_post_process_models(
             None
         })
         .unwrap_or_default();
-
-    let needs_api_key = !matches!(
-        provider.id.as_str(),
-        "custom" | "lmstudio" | OLLAMA_PROVIDER_ID
-    );
-    if needs_api_key && api_key.trim().is_empty() {
-        return Err(format!(
-            "API key is required for {}. Please add an API key to list available models.",
-            provider.label
-        ));
-    }
 
     crate::llm_client::fetch_models(
         provider,

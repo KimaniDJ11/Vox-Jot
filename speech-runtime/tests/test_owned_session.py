@@ -15,7 +15,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from runtime.session import MAX_BOOTSTRAP_BYTES, PROTOCOL, SESSION_HEADER, RuntimeSession
+from vox_jot_speech.session import MAX_BOOTSTRAP_BYTES, PROTOCOL, SESSION_HEADER, RuntimeSession
 
 
 class OwnedSessionTest(unittest.TestCase):
@@ -49,26 +49,27 @@ class OwnedSessionTest(unittest.TestCase):
             self.assertFalse(self.session.accepts(authorization, identity))
 
     def test_every_http_surface_rejects_unowned_requests_before_work(self):
-        runtime_app = importlib.import_module("runtime.app")
+        runtime_app = importlib.import_module("vox_jot_speech.app")
         with mock.patch.object(runtime_app.app.state, "session", self.session, create=True):
             client = TestClient(runtime_app.app)
             for method, path in (("GET", "/health"), ("GET", "/runtime/session"), ("GET", "/listen/catalog"),
-                                 ("GET", "/listen/voices?provider_id=kokoro"), ("POST", "/listen/prepare"),
-                                 ("POST", "/listen/selection"), ("POST", "/v1/audio/speech"),
+                                 ("GET", "/listen/voices?provider_id=kokoro"), ("POST", "/listen/prepare"), ("POST", "/listen/cancel-preparation"), ("POST", "/listen/close-job"), ("POST", "/listen/model-access"),
+                                 ("POST", "/v1/audio/speech"),
                                  ("POST", "/v1/audio/voice-conversion"), ("GET", "/docs"), ("GET", "/openapi.json")):
-                with self.subTest(path=path), mock.patch.object(runtime_app, "discover_model") as discover:
+                with self.subTest(path=path), mock.patch.object(runtime_app, "discover_model") as discover, mock.patch.object(runtime_app.host, "model_access") as model_access:
                     response = client.request(method, path, json={})
                     self.assertEqual(response.status_code, 401)
                     discover.assert_not_called()
+                    model_access.assert_not_called()
 
     def test_missing_parent_session_fails_closed(self):
-        runtime_app = importlib.import_module("runtime.app")
+        runtime_app = importlib.import_module("vox_jot_speech.app")
         with mock.patch.object(runtime_app.app.state, "session", None, create=True):
             response = TestClient(runtime_app.app).get("/listen/catalog")
         self.assertEqual(response.status_code, 401)
 
     def test_version_and_capabilities_require_authentication(self):
-        runtime_app = importlib.import_module("runtime.app")
+        runtime_app = importlib.import_module("vox_jot_speech.app")
         headers = {"authorization": f"Bearer {self.session.token}", SESSION_HEADER: self.session.session_id}
         with (
             mock.patch.object(runtime_app.app.state, "session", self.session, create=True),
@@ -82,7 +83,7 @@ class OwnedSessionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="vox-jot-owned-runtime-") as temporary:
             env = {**os.environ, "SPEECH_MODEL_STORE": str(Path(temporary) / "models"),
                    "SPEECH_RUNTIME_STATE_DIR": str(Path(temporary) / "state"), "PYTHONUNBUFFERED": "1"}
-            process = subprocess.Popen([sys.executable, "-m", "runtime.app"], stdin=subprocess.PIPE,
+            process = subprocess.Popen([sys.executable, "-m", "vox_jot_speech.app"], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
             try:
                 process.stdin.write(self.bootstrap())

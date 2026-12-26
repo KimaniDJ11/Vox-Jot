@@ -1,0 +1,20 @@
+{
+  "adapter": "vox-jot-managed-speech",
+  "adapter_version": "2026.10.25.2",
+  "protocol_version": 1,
+  "capabilities": [
+    "catalog",
+    "voices",
+    "prepare",
+    "synthesize",
+    "voice-conversion",
+    "model-manifest-v1",
+    "generation-leases-v1",
+    "cancellable-preparation-v1",
+    "prepared-jobs-v1",
+    "owned-inventory-v1",
+    "worker-resources-v1",
+    "atomic-provider-environments-v1",
+    "bounded-worker-idle-v1"
+  ]
+}

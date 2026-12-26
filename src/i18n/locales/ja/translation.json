@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF、DOCX、EPUB、TXT、またはMarkdown",
       "viewerEmptyTitle": "開いている文書がありません",
       "viewerEmptyHint": "ライブラリから文書を選択してください",
-      "exportAudio": "WAVを書き出す",
+      "exportAudio": "{{format}}を書き出す",
       "exportingAudio": "書き出し中",
       "libraryCardBadge": "{{kind}}、{{size}}",
       "sort": {

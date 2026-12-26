@@ -1,19 +1,12 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@/lib/tauriEvents";
-
-export interface OllamaStatus {
-  installed: boolean;
-  running: boolean;
-  models: string[];
-}
-
-export interface OllamaModelInfo {
-  id: string;
-  label: string;
-  description: string;
-  is_pulled: boolean;
-}
+import type {
+  OllamaStatus,
+  OllamaModelInfo,
+  RefineInstallOutcome,
+} from "@/bindings";
+export type { OllamaStatus, OllamaModelInfo } from "@/bindings";
 
 export interface OllamaPullProgress {
   model: string;
@@ -26,11 +19,10 @@ export interface OllamaPullProgress {
 interface OllamaStore {
   // Status
   status: OllamaStatus | null;
-  /** Last `checkStatus` threw (e.g. backend error); `status` may be a fallback placeholder. */
+  /** A server or IPC failure leaves an explicit issue and no unverifiable model inventory. */
   statusCheckFailed: boolean;
+  statusRevision: number;
   isChecking: boolean;
-  isInstalling: boolean;
-  installProgress: string;
   installedModels: string[];
 
   // Recommended models (from Rust)
@@ -38,48 +30,90 @@ interface OllamaStore {
 
   // Pull progress: model name -> percent
   pullProgress: Record<string, number>;
+  pullStages: Record<string, string>;
   pullingModels: Set<string>;
+  cancellingModels: Set<string>;
+  pullRevisions: Record<string, number>;
+  pullDispatches: Record<string, number>;
 
   // Actions
   checkStatus: () => Promise<OllamaStatus>;
-  installOllama: () => Promise<boolean>;
-  pullModel: (modelName: string) => Promise<boolean>;
+  pullModel: (
+    modelName: string,
+    intent?: "download" | "refine",
+  ) => Promise<RefineInstallOutcome | "failed" | "busy">;
+  cancelPull: (modelName: string) => Promise<void>;
   deleteModel: (modelName: string) => Promise<boolean>;
   loadRecommendedModels: () => Promise<void>;
-  startServe: () => Promise<boolean>;
+}
+
+function annotateInventory(
+  models: OllamaModelInfo[],
+  installed: string[],
+): OllamaModelInfo[] {
+  return models.map((model) => ({
+    ...model,
+    is_pulled: installed.some(
+      (id) =>
+        id === model.id ||
+        id === `${model.id}:latest` ||
+        model.id === `${id}:latest`,
+    ),
+  }));
 }
 
 export const useOllamaStore = create<OllamaStore>((set, get) => ({
   status: null,
   statusCheckFailed: false,
+  statusRevision: 0,
   isChecking: false,
-  isInstalling: false,
-  installProgress: "",
   installedModels: [],
   recommendedModels: [],
   pullProgress: {},
+  pullStages: {},
   pullingModels: new Set(),
+  cancellingModels: new Set(),
+  pullRevisions: {},
+  pullDispatches: {},
 
   checkStatus: async () => {
-    set({ isChecking: true, statusCheckFailed: false });
+    const revision = get().statusRevision + 1;
+    set({
+      statusRevision: revision,
+      isChecking: true,
+      statusCheckFailed: false,
+    });
     try {
       const status = await invoke<OllamaStatus>("check_ollama_status");
+      if (get().statusRevision !== revision) return get().status ?? status;
       set({
         status,
         installedModels: status.models,
+        recommendedModels: annotateInventory(
+          get().recommendedModels,
+          status.models,
+        ),
         isChecking: false,
-        statusCheckFailed: false,
+        statusCheckFailed: Boolean(status.issue),
       });
       return status;
     } catch (e) {
       console.error("Failed to check Ollama status:", e);
       const fallback: OllamaStatus = {
         installed: false,
+        setup_download_bytes: 0,
         running: false,
         models: [],
+        can_install: false,
+        can_start: false,
+        local_only: true,
+        issue: "Cannot check the configured Ollama server. Retry model status.",
       };
+      if (get().statusRevision !== revision) return get().status ?? fallback;
       set({
         status: fallback,
+        installedModels: [],
+        recommendedModels: annotateInventory(get().recommendedModels, []),
         isChecking: false,
         statusCheckFailed: true,
       });
@@ -87,97 +121,124 @@ export const useOllamaStore = create<OllamaStore>((set, get) => ({
     }
   },
 
-  installOllama: async () => {
-    set({ isInstalling: true, installProgress: "Starting installation..." });
-
-    // Listen for progress events
-    const unlisten = await listen<string>(
-      "ollama-install-progress",
-      (event) => {
-        set({ installProgress: event.payload });
-      },
-    );
-
-    const unlistenComplete = await listen<boolean>(
-      "ollama-install-complete",
-      () => {
-        set({ isInstalling: false, installProgress: "" });
-        get().checkStatus();
-      },
-    );
-
-    try {
-      await invoke("install_ollama");
-      await get().checkStatus();
-      return true;
-    } catch (e) {
-      console.error("Ollama installation failed:", e);
-      set({ isInstalling: false, installProgress: "" });
-      return false;
-    } finally {
-      unlisten();
-      unlistenComplete();
-    }
-  },
-
-  pullModel: async (modelName: string) => {
-    const { pullingModels } = get();
-    const newPulling = new Set(pullingModels);
-    newPulling.add(modelName);
+  pullModel: async (modelName: string, intent = "download") => {
+    if (get().pullingModels.has(modelName)) return "busy";
+    const revision = (get().pullRevisions[modelName] ?? 0) + 1;
     set((state) => ({
-      pullingModels: newPulling,
+      pullingModels: new Set(state.pullingModels).add(modelName),
+      pullRevisions: { ...state.pullRevisions, [modelName]: revision },
       pullProgress: { ...state.pullProgress, [modelName]: 1 },
+      pullStages: { ...state.pullStages, [modelName]: "preparing" },
     }));
-
-    // Listen for streaming progress
-    const unlisten = await listen<OllamaPullProgress>(
-      "ollama-pull-progress",
-      (event) => {
-        const p = event.payload;
-        if (p.model === modelName) {
-          set((state) => ({
-            pullProgress: { ...state.pullProgress, [modelName]: p.percent },
-          }));
-        }
-      },
-    );
-
-    const unlistenComplete = await listen<string>(
-      "ollama-pull-complete",
-      (event) => {
-        if (event.payload === modelName) {
-          const newPullingSet = new Set(get().pullingModels);
-          newPullingSet.delete(modelName);
-          set((state) => ({
-            pullingModels: newPullingSet,
-            pullProgress: { ...state.pullProgress, [modelName]: 100 },
-          }));
-          // Refresh status to pick up the newly pulled model
-          get().checkStatus();
-        }
-      },
-    );
-
+    const subscriptions: (() => void)[] = [];
     try {
-      await invoke("pull_ollama_model", { modelName });
-      // Guard against event timing races: ensure state converges on success.
-      const doneSet = new Set(get().pullingModels);
-      doneSet.delete(modelName);
+      subscriptions.push(
+        await listen<OllamaPullProgress>("ollama-pull-progress", (event) => {
+          if (
+            event.payload.model === modelName &&
+            get().pullRevisions[modelName] === revision
+          )
+            set((state) => ({
+              pullProgress: {
+                ...state.pullProgress,
+                [modelName]: event.payload.percent,
+              },
+              pullStages: { ...state.pullStages, [modelName]: "downloading" },
+            }));
+        }),
+      );
+      if (intent === "refine")
+        subscriptions.push(
+          await listen<{
+            model_id: string;
+            stage: string;
+            percentage?: number;
+          }>("refine-download-progress", (event) => {
+            if (
+              event.payload.model_id !== modelName ||
+              get().pullRevisions[modelName] !== revision ||
+              ![
+                "downloading_runtime",
+                "installing_runtime",
+                "starting_runtime",
+              ].includes(event.payload.stage)
+            )
+              return;
+            set((state) => ({
+              pullStages: {
+                ...state.pullStages,
+                [modelName]: event.payload.stage,
+              },
+              pullProgress: {
+                ...state.pullProgress,
+                [modelName]: event.payload.percentage ?? 0,
+              },
+            }));
+          }),
+        );
+      if (get().cancellingModels.has(modelName)) return "cancelled";
       set((state) => ({
-        pullingModels: doneSet,
+        pullDispatches: { ...state.pullDispatches, [modelName]: revision },
+      }));
+      let outcome: RefineInstallOutcome;
+      if (intent === "refine") {
+        outcome = await invoke<RefineInstallOutcome>("install_refine_model", {
+          providerId: "ollama",
+          modelId: modelName,
+          sourceRepoId: null,
+          sourceFileName: null,
+        });
+      } else {
+        outcome = await invoke<RefineInstallOutcome>("pull_ollama_model", {
+          modelName,
+        });
+      }
+      if (outcome === "cancelled") return outcome;
+      set((state) => ({
         pullProgress: { ...state.pullProgress, [modelName]: 100 },
       }));
       await get().checkStatus();
-      return true;
+      return "succeeded";
     } catch (e) {
       console.error("Failed to pull Ollama model:", { modelName, error: e });
-      const newPullingSet = new Set(get().pullingModels);
-      newPullingSet.delete(modelName);
-      set({ pullingModels: newPullingSet });
-      return false;
+      return "failed";
     } finally {
-      unlisten();
-      unlistenComplete();
+      set((state) => {
+        if (state.pullRevisions[modelName] !== revision) return {};
+        const pullingModels = new Set(state.pullingModels);
+        pullingModels.delete(modelName);
+        const cancellingModels = new Set(state.cancellingModels);
+        cancellingModels.delete(modelName);
+        return { pullingModels, cancellingModels };
+      });
+      for (const unsubscribe of subscriptions) unsubscribe();
+    }
+  },
+
+  cancelPull: async (modelName: string) => {
+    if (
+      !get().pullingModels.has(modelName) ||
+      get().cancellingModels.has(modelName)
+    )
+      return;
+    const revision = get().pullRevisions[modelName];
+    set((state) => ({
+      cancellingModels: new Set(state.cancellingModels).add(modelName),
+    }));
+    if (get().pullDispatches[modelName] !== revision) return;
+    try {
+      await invoke("cancel_refine_model_install", {
+        providerId: "ollama",
+        modelId: modelName,
+      });
+    } catch (error) {
+      if (get().pullRevisions[modelName] === revision)
+        set((state) => {
+          const cancellingModels = new Set(state.cancellingModels);
+          cancellingModels.delete(modelName);
+          return { cancellingModels };
+        });
+      throw error;
     }
   },
 
@@ -197,29 +258,11 @@ export const useOllamaStore = create<OllamaStore>((set, get) => ({
       const models = await invoke<OllamaModelInfo[]>(
         "get_recommended_ollama_models",
       );
-      const status = get().status;
-      // Annotate is_pulled based on installed models
-      const enriched = models.map((m) => ({
-        ...m,
-        is_pulled:
-          status?.models.some((installed) =>
-            installed.startsWith(m.id.split(":")[0]),
-          ) ?? false,
-      }));
-      set({ recommendedModels: enriched });
+      set({
+        recommendedModels: annotateInventory(models, get().installedModels),
+      });
     } catch (e) {
       console.error("Failed to load recommended Ollama models:", e);
-    }
-  },
-
-  startServe: async () => {
-    try {
-      await invoke("start_ollama_serve");
-      await get().checkStatus();
-      return true;
-    } catch (e) {
-      console.error("Failed to start Ollama serve:", e);
-      return false;
     }
   },
 }));

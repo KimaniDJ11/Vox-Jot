@@ -101,21 +101,6 @@ pub struct ModelManager {
 }
 
 impl ModelManager {
-    fn stt_provider_id_for_engine(engine_type: &EngineType) -> &'static str {
-        match engine_type {
-            EngineType::Whisper => "stt_whisper",
-            EngineType::Parakeet => "stt_parakeet",
-            EngineType::Moonshine => "stt_moonshine",
-            EngineType::MoonshineStreaming => "stt_moonshine_streaming",
-            EngineType::SenseVoice => "stt_sensevoice",
-            EngineType::GigaAM => "stt_gigaam",
-            EngineType::MlxAudioStt => "stt_mlx_audio",
-            EngineType::GemmaAudioStt => "stt_gemma_audio",
-            EngineType::HiggsAudioStt => "stt_higgs_audio",
-            EngineType::AppleSpeech | EngineType::AppleSpeechStreaming => "stt_apple_speech",
-        }
-    }
-
     fn whisper_models_base_url() -> String {
         std::env::var("VOX_JOT_WHISPER_MODELS_BASE_URL").unwrap_or_else(|_| {
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main".to_string()
@@ -1438,16 +1423,7 @@ impl ModelManager {
             if settings.selected_model != expected {
                 return false;
             }
-            let (id, provider_id) = match model {
-                Some(model) => (
-                    model.id.clone(),
-                    Self::stt_provider_id_for_engine(&model.engine_type).to_string(),
-                ),
-                None => (String::new(), String::new()),
-            };
-            settings.selected_model = id.clone();
-            settings.selected_stt_model_id = id;
-            settings.selected_stt_provider_id = provider_id;
+            settings.selected_model = model.map(|model| model.id.clone()).unwrap_or_default();
             true
         })
     }

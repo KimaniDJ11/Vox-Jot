@@ -8,7 +8,7 @@ import {
   Languages,
   Loader2,
 } from "lucide-react";
-import type { ModelInfo } from "@/bindings";
+import type { CatalogModelDescriptor, ModelInfo } from "@/bindings";
 import { formatModelSize } from "../../lib/utils/format";
 import {
   getTranslatedModelDescription,
@@ -104,6 +104,10 @@ interface ModelCardProps {
   licenseLabel?: string | null;
   sourceLabel?: string | null;
   sourceUrl?: string | null;
+  readiness?: Pick<
+    CatalogModelDescriptor,
+    "readiness_status" | "readiness_issues" | "active"
+  >;
 }
 
 const ModelCard: React.FC<ModelCardProps> = ({
@@ -130,6 +134,7 @@ const ModelCard: React.FC<ModelCardProps> = ({
   licenseLabel,
   sourceLabel,
   sourceUrl,
+  readiness,
 }) => {
   const { t } = useTranslation();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -160,6 +165,32 @@ const ModelCard: React.FC<ModelCardProps> = ({
   // Top-right reserved for status only — provider identity now lives in the
   // 40px logo + subline, so the provider chip badge is dropped.
   const headerBadges: CompactBadgeItem[] = [
+    readiness?.readiness_status
+      ? {
+          id: "readiness",
+          label: {
+            missing: t("settings.refineModels.badges.needsDownload", {
+              defaultValue: "Needs download",
+            }),
+            installed: t("listen.engineLibrary.badges.downloaded", {
+              defaultValue: "Downloaded",
+            }),
+            preparing: t("storyAudio.status.preparing", {
+              defaultValue: "Preparing",
+            }),
+            ready: t("appSections.readiness.status.ready", {
+              defaultValue: "Ready",
+            }),
+            blocked: t("appSections.readiness.status.blocked", {
+              defaultValue: "Blocked",
+            }),
+            failed: t("appSections.routeMonitor.error", {
+              defaultValue: "Error",
+            }),
+          }[readiness.readiness_status],
+          detail: readiness.readiness_issues.join(" ") || undefined,
+        }
+      : null,
     showRecommended && model.is_recommended
       ? {
           id: "recommended",
@@ -170,15 +201,25 @@ const ModelCard: React.FC<ModelCardProps> = ({
           }),
         }
       : null,
-    status === "active"
+    status === "active" || readiness?.active
       ? {
           id: "active",
-          label: t("modelSelector.active"),
+          label: readiness?.active
+            ? t("modelSelector.active", { defaultValue: "Active" })
+            : t("listen.engineLibrary.badges.selected", {
+                defaultValue: "Selected",
+              }),
           variant: "primary" as const,
           icon: <Check className="h-3 w-3" />,
-          detail: t("modelSelector.activeDetail", {
-            defaultValue: "Currently used for speech-to-text.",
-          }),
+          detail: readiness?.active
+            ? t("appSections.readiness.gates.sttModel.loaded", {
+                model: displayName,
+                defaultValue: "{{model}} is loaded.",
+              })
+            : t("appSections.readiness.gates.sttModel.pending", {
+                model: displayName,
+                defaultValue: "{{model}} will load before the next transcript.",
+              }),
         }
       : null,
     model.is_custom
@@ -519,9 +560,38 @@ const ModelCard: React.FC<ModelCardProps> = ({
       subline={displayProviderLabel ?? undefined}
       headerBadges={headerBadges}
       description={displayDescription}
+      statusMessage={
+        readiness &&
+        (readiness.readiness_status === "failed" ||
+          readiness.readiness_status === "blocked")
+          ? readiness.readiness_issues.join(" ")
+          : undefined
+      }
       capabilityChips={capabilityChips}
       capabilityChipsMaxVisible={capabilityChipsMaxVisible}
       footerMetaItems={metadataItems}
+      footerMetaLeadingActions={
+        isClickable ||
+        (status === "switching" && !confirmingDelete && !deleting) ? (
+          <Button
+            variant="secondary"
+            className="min-h-11"
+            aria-label={t("modelSelector.selectModel", {
+              modelName: displayName,
+              defaultValue: `Select ${displayName}`,
+            })}
+            disabled={disabled}
+            aria-disabled={status === "switching" || undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              handleCardClick();
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            {t("common.select", { defaultValue: "Select" })}
+          </Button>
+        ) : undefined
+      }
       footerMetaLinks={
         sourceUrl
           ? [

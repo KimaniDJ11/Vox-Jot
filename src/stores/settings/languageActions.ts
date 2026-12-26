@@ -1,10 +1,7 @@
+import { getTtsVoiceSnapshot } from "@/lib/ttsVoiceSelection";
 import i18n from "@/i18n";
 import { commands } from "@/bindings";
-import type {
-  TtsVoicePreset,
-  TtsVoicePresetInput,
-  VoiceInfo,
-} from "@/bindings";
+import type { TtsVoicePreset, TtsVoicePresetInput } from "@/bindings";
 import {
   getModelPlatformOverview,
   setTtsPlatformSelection,
@@ -12,8 +9,6 @@ import {
 import {
   appLanguageToSttLanguage,
   appLanguageToTtsTarget,
-  getActiveTtsPreset,
-  getCurrentTtsVoiceId,
   modelSupportsLanguage,
   pickTtsModelForLanguage,
   pickTtsVoiceForLanguage,
@@ -49,26 +44,6 @@ export function createLanguageActions({
   SettingsStore,
   "applyGlobalLanguageSync" | "setAppLanguageWithSync"
 > {
-  /** Use `voice` for the active preset, or as the default voice without one. */
-  const selectTtsVoice = async (voice: VoiceInfo | null) => {
-    const activePreset = getActiveTtsPreset(get().settings);
-    if (!activePreset) {
-      return get().updateSetting("tts_default_voice_id", voice?.id ?? null);
-    }
-    await unwrapCommandResult(
-      commands.updateTtsVoicePreset(
-        activePreset.id,
-        presetInputWithVoice(activePreset, {
-          voice_id: voice?.id ?? null,
-          voice_label_snapshot:
-            voice?.label ?? i18n.t("listen.createVoices.automaticVoice"),
-          locale_snapshot: voice?.locale ?? null,
-        }),
-      ),
-    );
-    return true;
-  };
-
   /** Match speech recognition and speech output to the app language. */
   const syncSpeechLanguage: SettingsStore["applyGlobalLanguageSync"] = async (
     appLanguage,
@@ -106,22 +81,40 @@ export function createLanguageActions({
       trigger === "auto" &&
       overview.selection.selected_tts_provider_id === model.provider_id &&
       overview.selection.selected_tts_model_id === model.id;
-    if (!keepCurrentModel) {
-      await setTtsPlatformSelection(model.provider_id, model.id);
-    }
-    const voices = await unwrapCommandResult(commands.getAvailableTtsVoices());
+    const expected = keepCurrentModel
+      ? getTtsVoiceSnapshot(get().settings ?? settings)
+      : await setTtsPlatformSelection(model.provider_id, model.id);
+    if (
+      !expected ||
+      expected.voice.provider_id !== model.provider_id ||
+      expected.voice.model_id !== model.id
+    )
+      return false;
+    const voices = await unwrapCommandResult(
+      commands.getTtsVoicesForSelection(model.provider_id, model.id, false),
+    );
     const recommendedVoice = pickTtsVoiceForLanguage({
       voices,
       providerId: model.provider_id,
       targetLanguage: targetTtsLanguage,
-      currentVoiceId: getCurrentTtsVoiceId(get().settings ?? settings),
+      currentVoiceId: expected.voice.voice_id ?? null,
       preserveCurrentVoice: keepCurrentModel,
     });
-    const ttsSynced =
-      recommendedVoice || !keepCurrentModel
-        ? await selectTtsVoice(recommendedVoice ?? null)
-        : true;
-    return sttSynced && ttsSynced;
+    if (recommendedVoice || !keepCurrentModel) {
+      await unwrapCommandResult(
+        commands.updateDefaultTtsVoice(
+          expected,
+          presetInputWithVoice(expected.voice, {
+            voice_id: recommendedVoice?.id ?? null,
+            voice_label_snapshot:
+              recommendedVoice?.label ??
+              i18n.t("listen.createVoices.automaticVoice"),
+            locale_snapshot: recommendedVoice?.locale ?? null,
+          }),
+        ),
+      );
+    }
+    return sttSynced;
   };
 
   return {

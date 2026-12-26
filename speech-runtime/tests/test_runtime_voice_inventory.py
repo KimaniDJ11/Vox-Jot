@@ -1,16 +1,33 @@
+from vox_jot_speech.preparation import Preparation
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from runtime.config import ENGINE_SPECS, RuntimeConfig
-from runtime.engine_worker import EngineWorker
-from runtime.worker_host import WorkerHost
+from vox_jot_speech.config import ENGINE_SPECS, RuntimeConfig
+from vox_jot_speech.engine_worker import EngineWorker
+from vox_jot_speech.worker_host import WorkerHost
 
 
 class RuntimeVoiceInventoryTest(unittest.TestCase):
+    def make_root(self, prefix):
+        fixture = tempfile.TemporaryDirectory(prefix=prefix)
+        self.addCleanup(fixture.cleanup)
+        return Path(fixture.name)
+
+    def complete_checkpoint(self, worker, checkpoint):
+        spec = next(spec for spec in ENGINE_SPECS if spec.provider_id == worker.provider_id and spec.model_id == worker.model_id)
+        for relative in spec.layout["required_files"]:
+            path = checkpoint / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"structural fixture, not real model weights")
+        for relative in spec.layout["required_dirs"]:
+            path = checkpoint / relative
+            path.mkdir(parents=True, exist_ok=True)
+            (path / "voice.pth").write_bytes(b"voice fixture")
+
     def make_worker(self, provider_id: str, model_id: str = "test-model") -> EngineWorker:
-        temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-voices-"))
+        temp_root = self.make_root("vox-jot-runtime-voices-")
         return EngineWorker(
             provider_id=provider_id,
             model_id=model_id,
@@ -25,6 +42,8 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
         voices_dir.mkdir(parents=True, exist_ok=True)
         for voice_name in ("bf_isabella", "af_heart", "zf_xiaobei"):
             (voices_dir / f"{voice_name}.pt").write_text("", encoding="utf-8")
+
+        self.complete_checkpoint(worker, worker.model_dir / "checkpoints")
 
         voices = worker.list_voices()
 
@@ -158,10 +177,12 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
         (checkpoints / "base_speakers" / "ses").mkdir(parents=True)
         (checkpoints / "converter").mkdir(parents=True)
 
+        self.complete_checkpoint(worker, checkpoints)
+
         self.assertEqual(worker._openvoice_checkpoint_root(), checkpoints)
 
     def test_openvoice_package_source_accepts_nested_download_layout(self):
-        temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-openvoice-"))
+        temp_root = self.make_root("vox-jot-runtime-openvoice-")
         config = RuntimeConfig(
             model_store=temp_root / "store",
             state_dir=temp_root / "state",
@@ -178,13 +199,15 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
 
     def test_xtts_voice_inventory_uses_sample_pseudo_voices(self):
         worker = self.make_worker("xtts", "xtts-v2")
-        checkpoints = worker.model_dir / "xtts-v2"
+        checkpoints = worker.model_dir / "XTTS-v2"
         samples = checkpoints / "samples"
         samples.mkdir(parents=True, exist_ok=True)
         (checkpoints / "config.json").write_text("{}", encoding="utf-8")
         (checkpoints / "model.pth").write_text("", encoding="utf-8")
         for filename in ("en_sample.wav", "zh-cn-sample.wav", "ja-sample.wav"):
             (samples / filename).write_text("", encoding="utf-8")
+
+        self.complete_checkpoint(worker, checkpoints)
 
         voices = worker.list_voices()
         voice_ids = [voice["id"] for voice in voices]
@@ -198,6 +221,8 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
         (worker.model_dir / "t3_turbo_v1.safetensors").write_text("", encoding="utf-8")
         (worker.model_dir / "s3gen_meanflow.safetensors").write_text("", encoding="utf-8")
 
+        self.complete_checkpoint(worker, worker.model_dir)
+
         self.assertEqual(worker._chatterbox_checkpoint_root(), worker.model_dir)
 
     def test_chatterbox_voice_converter_accepts_official_hf_snapshot_layout(self):
@@ -206,13 +231,17 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
         (worker.model_dir / "s3gen.safetensors").write_text("", encoding="utf-8")
         (worker.model_dir / "conds.pt").write_text("", encoding="utf-8")
 
+        self.complete_checkpoint(worker, worker.model_dir)
+
         self.assertEqual(worker._chatterbox_voice_converter_root(), worker.model_dir)
 
-    def test_chatterbox_base_accepts_legacy_checkpoint_layout(self):
+    def test_chatterbox_base_accepts_the_declared_nested_checkpoint_layout(self):
         worker = self.make_worker("chatterbox", "chatterbox")
         base = worker.model_dir / "checkpoints" / "base"
         base.mkdir(parents=True, exist_ok=True)
         (base / "t3_cfg.safetensors").write_text("", encoding="utf-8")
+
+        self.complete_checkpoint(worker, base)
 
         self.assertEqual(worker._chatterbox_checkpoint_root(), base)
 
@@ -225,6 +254,8 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
         (base / "t3_cfg.safetensors").write_text("", encoding="utf-8")
         (turbo / "t3_turbo_v1.safetensors").write_text("", encoding="utf-8")
 
+        self.complete_checkpoint(worker, base)
+
         self.assertEqual(worker._chatterbox_checkpoint_root(), base)
 
     def test_chatterbox_multilingual_accepts_official_hf_snapshot_layout(self):
@@ -233,10 +264,12 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
         (worker.model_dir / "grapheme_mtl_merged_expanded_v1.json").write_text("{}", encoding="utf-8")
         (worker.model_dir / "t3_cfg.safetensors").write_text("", encoding="utf-8")
 
+        self.complete_checkpoint(worker, worker.model_dir)
+
         self.assertEqual(worker._chatterbox_checkpoint_root(), worker.model_dir)
 
     def test_chatterbox_turbo_installs_package_from_base_source(self):
-        temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-install-"))
+        temp_root = self.make_root("vox-jot-runtime-install-")
         config = RuntimeConfig(
             model_store=temp_root / "store",
             state_dir=temp_root / "state",
@@ -252,47 +285,29 @@ class RuntimeVoiceInventoryTest(unittest.TestCase):
 
         self.assertEqual(host._chatterbox_package_source(turbo_dir), source_dir)
 
-    def test_managed_runtime_readiness_checks_imported_synthesis_modules(self):
-        temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-ready-"))
-        config = RuntimeConfig(
-            model_store=temp_root / "store",
-            state_dir=temp_root / "state",
-            profiles_dir=None,
-        )
-        host = WorkerHost(config)
-        kokoro = next(spec for spec in ENGINE_SPECS if spec.model_id == "kokoro-82m-v1.0")
-        xtts = next(spec for spec in ENGINE_SPECS if spec.model_id == "xtts-v2")
-
-        with mock.patch.object(host, "_env_has_module") as has_module:
-            has_module.side_effect = lambda _python, module: module in {
-                "kokoro",
-                "en_core_web_sm",
-            }
-            self.assertFalse(host._provider_env_ready(kokoro, Path("python")))
-            self.assertIn(mock.call(Path("python"), "kokoro.model"), has_module.mock_calls)
-
-        with mock.patch.object(host, "_env_has_module") as has_module:
-            has_module.side_effect = lambda _python, module: module == "TTS"
-            self.assertFalse(host._provider_env_ready(xtts, Path("python")))
-            has_module.assert_called_with(Path("python"), "TTS.tts.models.xtts")
+    def test_managed_dependency_validation_imports_actual_synthesis_modules(self):
+        from vox_jot_speech.binding import ModelBinding
+        from vox_jot_speech.provider_environment import plan
+        root = self.make_root("vox-jot-runtime-imports-")
+        for model in ("kokoro-82m-v1.0", "xtts-v2"):
+            spec = next(spec for spec in ENGINE_SPECS if spec.model_id == model)
+            binding = ModelBinding(spec.provider_id, spec.model_id, root, root, "observed:fixture")
+            recipe = plan(spec, binding, root)
+            def missing(module): raise ModuleNotFoundError(module)
+            with mock.patch("importlib.metadata.version", side_effect=lambda name: {"TTS":"0.22.0", "transformers":"4.46.3"}[name]), mock.patch("importlib.import_module", side_effect=missing) as importing:
+                with self.assertRaises(ModuleNotFoundError): exec(recipe.probe, {})
+                self.assertEqual(importing.call_args.args[0], "kokoro.model" if spec.provider_id == "kokoro" else "TTS.tts.models.xtts")
 
     def test_xtts_runtime_installs_coqui_package_not_weights_folder(self):
-        temp_root = Path(tempfile.mkdtemp(prefix="vox-jot-runtime-xtts-install-"))
-        config = RuntimeConfig(
-            model_store=temp_root / "store",
-            state_dir=temp_root / "state",
-            profiles_dir=None,
-        )
-        host = WorkerHost(config)
+        from vox_jot_speech.binding import ModelBinding
+        from vox_jot_speech.provider_environment import plan
+        root = self.make_root("vox-jot-runtime-xtts-install-")
         spec = next(spec for spec in ENGINE_SPECS if spec.model_id == "xtts-v2")
-        calls = []
-
-        with mock.patch.object(host, "_pip_install", side_effect=lambda _python, *args: calls.append(args)):
-            host._install_provider_runtime(spec, Path("python"), temp_root / "Coqui" / "XTTS")
-
-        self.assertEqual(calls[0], ("--force-reinstall", "TTS==0.22.0"))
-        self.assertNotIn("-e", calls[0])
-        self.assertIn(("transformers==4.46.3", "torchcodec"), calls)
+        binding = ModelBinding(spec.provider_id, spec.model_id, root, root, "observed:fixture")
+        recipe = plan(spec, binding, root)
+        self.assertEqual(recipe.packages[0], ("TTS==0.22.0",))
+        self.assertTrue(all("-e" not in group for group in recipe.packages))
+        self.assertIn(("transformers==4.46.3", "torchcodec"), recipe.packages)
 
     def test_chatterbox_turbo_synthesis_only_passes_supported_controls(self):
         worker = self.make_worker("chatterbox", "chatterbox-turbo")

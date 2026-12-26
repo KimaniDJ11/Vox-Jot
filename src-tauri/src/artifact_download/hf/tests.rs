@@ -397,3 +397,85 @@ async fn case_collisions_cannot_enter_an_installation() {
     server.join().unwrap();
     assert_eq!(fs::read(target.join("working")).unwrap(), b"prior");
 }
+
+#[tokio::test]
+async fn derived_recipe_retry_keeps_verified_downloads_and_discards_only_declared_private_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let target = prior(tmp.path());
+    let payload = b"verified source bytes";
+    let metadata = model(&[("model.bin", payload, true)]);
+    let (source, server) = serve(vec![
+        reply("/api/models/owner/model?blobs=true", &metadata),
+        file("model.bin", payload),
+    ]);
+    let files = source.files("owner/model", None, |_| true).await.unwrap();
+    let first = source
+        .install_prepared_guarded(
+            &target,
+            "tts",
+            "derived-fixture",
+            files.clone(),
+            None,
+            None,
+            &["runner"],
+            |stage| {
+                fs::create_dir(stage.join("runner")).unwrap();
+                fs::write(stage.join("runner/old-derived"), "not a publisher download").unwrap();
+                Ok(())
+            },
+            || Err::<(), String>("active native reader".into()),
+        )
+        .await;
+    assert!(first.is_err());
+    assert!(target.join("working").is_file());
+    server.join().unwrap();
+    // No further HTTP request exists: the verified source remains resumable.
+    let next = source
+        .install_prepared_guarded(
+            &target,
+            "tts",
+            "derived-fixture",
+            files,
+            None,
+            None,
+            &["runner"],
+            |stage| {
+                assert_eq!(
+                    fs::read(stage.join("model.bin")).unwrap(),
+                    b"verified source bytes"
+                );
+                assert!(!stage.join("runner").exists());
+                fs::create_dir(stage.join("runner")).unwrap();
+                fs::write(stage.join("runner/new-derived"), "current recipe output").unwrap();
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.sources.len(), 1);
+    assert!(target.join("runner/new-derived").is_file());
+    assert!(!target.join("runner/old-derived").exists());
+}
+
+#[test]
+fn derived_cleanup_preserves_manifest_files_and_rejects_other_extras_and_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("model.bin"), "source").unwrap();
+    fs::create_dir(tmp.path().join("runner")).unwrap();
+    fs::write(tmp.path().join("runner/old"), "derived").unwrap();
+    discard_derived(tmp.path(), &["runner"]).unwrap();
+    assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"source");
+    let expected = HashSet::from(["model.bin"]);
+    verify_tree(tmp.path(), tmp.path(), &expected).unwrap();
+    fs::write(tmp.path().join("unexpected"), "unknown").unwrap();
+    assert!(verify_tree(tmp.path(), tmp.path(), &expected).is_err());
+    #[cfg(unix)]
+    {
+        let external = tempfile::tempdir().unwrap();
+        fs::write(external.path().join("keep"), "external").unwrap();
+        std::os::unix::fs::symlink(external.path(), tmp.path().join("runner")).unwrap();
+        assert!(discard_derived(tmp.path(), &["runner"]).is_err());
+        assert!(external.path().join("keep").exists());
+    }
+}

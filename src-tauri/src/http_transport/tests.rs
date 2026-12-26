@@ -603,10 +603,26 @@ async fn text_schema_streaming_warmup_and_catalog_keep_their_operation_contracts
     assert_eq!(updates.recv().await.as_deref(), Some("fixture-"));
     assert_eq!(updates.recv().await.as_deref(), Some("fixture-stream"));
     assert!(ollama.next().await.line.starts_with("POST /api/chat "));
-    crate::llm_client::warm_ollama_model(&local, Access::LocalOnly, String::new(), "fixture-model")
+    let mut warm = Server::respond(
+        200,
+        String::new(),
+        r#"{"model":"fixture-model","done":true,"done_reason":"load"}"#.into(),
+        Duration::ZERO,
+    )
+    .await;
+    local.base_url = format!("{}v1", warm.url);
+    crate::external_llm::Preparations::default()
+        .prepare(
+            crate::external_llm::PreparationProvider::external(&local),
+            Access::LocalOnly,
+            String::new(),
+            "fixture-model",
+            crate::external_llm::PreparationIntent::StartupWarm,
+            || false,
+        )
         .await
         .unwrap();
-    let request = ollama.next().await;
+    let request = warm.next().await;
     assert!(request.line.starts_with("POST /api/generate "));
     let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
     assert_eq!(body["keep_alive"], "30m");
@@ -646,15 +662,21 @@ async fn text_schema_streaming_warmup_and_catalog_keep_their_operation_contracts
             .unwrap_err()
             .contains("privacy")
     );
-    assert!(crate::llm_client::warm_ollama_model(
-        &remote,
-        Access::LocalOnly,
-        String::new(),
-        "fixture-model"
-    )
-    .await
-    .unwrap_err()
-    .contains("privacy"));
+    let mut remote = remote;
+    remote.id = crate::settings::OLLAMA_PROVIDER_ID.into();
+    assert!(crate::external_llm::Preparations::default()
+        .prepare(
+            crate::external_llm::PreparationProvider::external(&remote),
+            Access::LocalOnly,
+            String::new(),
+            "fixture-model",
+            crate::external_llm::PreparationIntent::StartupWarm,
+            || false
+        )
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("privacy"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -407,7 +407,6 @@
     "translation_output_mode",
     "translation_target_language",
     "translation_translate_snippets",
-    "tts_active_preset_id",
     "tts_auto_readback_mode",
     "tts_auto_readback_scope",
     "tts_enabled",

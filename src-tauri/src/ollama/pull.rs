@@ -1,6 +1,6 @@
 //! A pull is confirmed by the provider's terminal record, never by transport
 //! EOF. Network chunks are arbitrary byte fragments, including inside UTF-8.
-use crate::{artifact_download, http_transport::Endpoint};
+use crate::artifact_download;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[derive(Clone, Copy)]
@@ -9,7 +9,7 @@ pub(crate) enum Completion {
     RefineSelection,
 }
 
-pub(super) struct Progress {
+pub(crate) struct Progress {
     pub status: String,
     pub total: u64,
     pub completed: u64,
@@ -58,13 +58,12 @@ impl Records {
         let value: serde_json::Value = serde_json::from_slice(bytes)
             .map_err(|_| "Ollama returned invalid or truncated pull progress.")?;
         if let Some(error) = value.get("error") {
-            let message = error
+            let _message = error
                 .as_str()
                 .ok_or("Ollama returned an invalid error record.")?;
-            return Err(format!(
-                "Ollama pull failed: {}",
-                message.chars().take(2048).collect::<String>()
-            ));
+            return Err(
+                "Ollama model transfer failed. Check the configured server and retry.".into(),
+            );
         }
         let status = value
             .get("status")
@@ -93,40 +92,33 @@ impl Records {
     }
 }
 
-pub(super) async fn download(
-    endpoint: &Endpoint,
-    model: &str,
+pub(super) async fn transfer(
+    request: reqwest::RequestBuilder,
     cancel: Option<&Arc<AtomicBool>>,
     mut emit: impl FnMut(Progress),
 ) -> Result<(), String> {
     artifact_download::ensure_download_not_cancelled(cancel)?;
-    let request = endpoint
-        .request(reqwest::Method::POST, endpoint.operation("api/pull")?)?
-        .json(&serde_json::json!({ "model": model, "stream": true }));
-    let mut response = artifact_download::cancellable(cancel, request.send())
-        .await?
-        .map_err(|_| "Could not connect to Ollama for model download.")?;
+    let mut response = artifact_download::cancellable(
+        cancel,
+        tokio::time::timeout(std::time::Duration::from_secs(60), request.send()),
+    )
+    .await?
+    .map_err(|_| "Ollama model transfer did not respond. Check the server and retry.")?
+    .map_err(|_| "Could not connect to Ollama for model download.")?;
     if !response.status().is_success() {
-        let status = response.status();
-        let mut message = Vec::new();
-        while message.len() < 16 * 1024 {
-            let Some(bytes) = artifact_download::cancellable(cancel, response.chunk())
-                .await?
-                .map_err(|_| "Could not read the Ollama error response.")?
-            else {
-                break;
-            };
-            message.extend_from_slice(&bytes[..bytes.len().min(16 * 1024 - message.len())]);
-        }
         return Err(format!(
-            "Ollama pull failed ({status}): {}",
-            String::from_utf8_lossy(&message).trim()
+            "Ollama model transfer failed (HTTP {}). Check the configured server and retry.",
+            response.status().as_u16()
         ));
     }
     let mut records = Records::default();
-    while let Some(bytes) = artifact_download::cancellable(cancel, response.chunk())
-        .await?
-        .map_err(|_| "The Ollama pull connection failed before completion.")?
+    while let Some(bytes) = artifact_download::cancellable(
+        cancel,
+        tokio::time::timeout(std::time::Duration::from_secs(120), response.chunk()),
+    )
+    .await?
+    .map_err(|_| "Ollama model transfer stopped reporting progress. Check the server and retry.")?
+    .map_err(|_| "The Ollama pull connection failed before completion.")?
     {
         if records.feed(&bytes, &mut emit)? {
             return Ok(());

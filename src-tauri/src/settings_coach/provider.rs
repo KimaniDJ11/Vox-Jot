@@ -39,12 +39,21 @@ pub(super) async fn answer(
         .cloned()
         .filter(|m| !m.trim().is_empty())
         .ok_or("Select an AI model in Models & AI before using Settings Coach.")?;
-    let key = crate::secret_store::get_post_process_api_key(&provider.id)?.unwrap_or_default();
     if provider.id == settings::VOX_JOT_LOCAL_PROVIDER_ID {
-        let endpoint = crate::local_llm::ensure_server(app, &model).await?;
-        provider.base_url = endpoint.base_url;
-        model = endpoint.model_alias.to_string();
+        let session = crate::local_llm::acquire(app, &model).await?;
+        provider.base_url = session.base_url().to_string();
+        model = session.model_alias().to_string();
+        return session
+            .execute(http_answer(
+                &provider,
+                session.key(),
+                Access::LocalOnly,
+                &model,
+                messages,
+            ))
+            .await;
     }
+    let key = crate::secret_store::get_post_process_api_key(&provider.id)?.unwrap_or_default();
     http_answer(&provider, &key, access, &model, messages).await
 }
 

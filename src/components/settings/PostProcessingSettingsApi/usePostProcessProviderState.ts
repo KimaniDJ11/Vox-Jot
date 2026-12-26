@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSettings } from "../../../hooks/useSettings";
-import { commands, type PostProcessProvider } from "@/bindings";
-import { isLocalBaseUrl } from "@/lib/providerPrivacy";
+import type {
+  PostProcessProvider,
+  PostProcessProviderConfiguration,
+} from "@/bindings";
+import { useProviderConfiguration } from "@/hooks/useProviderConfiguration";
 import type { ModelOption } from "./types";
 import type { DropdownOption } from "../../ui/Dropdown";
 
@@ -11,17 +14,18 @@ export type PostProcessProviderState = {
   selectedProvider: PostProcessProvider | undefined;
   isCustomProvider: boolean;
   isAppleProvider: boolean;
-  isLocalProvider: boolean;
-  appleIntelligenceUnavailable: boolean;
+  isLocalProvider: boolean | undefined;
+  configuration: PostProcessProviderConfiguration | undefined;
+  configurationLoading: boolean;
+  configurationError: string | null;
+  refreshConfiguration: () => Promise<void>;
   baseUrl: string;
   handleBaseUrlChange: (value: string) => void;
   isBaseUrlUpdating: boolean;
-  apiKey: string;
   hasApiKey: boolean;
   handleApiKeyChange: (value: string) => void;
   isApiKeyUpdating: boolean;
   model: string;
-  handleModelChange: (value: string) => void;
   modelOptions: ModelOption[];
   isModelUpdating: boolean;
   isFetchingModels: boolean;
@@ -33,13 +37,6 @@ export type PostProcessProviderState = {
 
 const APPLE_PROVIDER_ID = "apple_intelligence";
 const OLLAMA_PROVIDER_ID = "ollama";
-
-const providerIsLocal = (provider: PostProcessProvider): boolean => {
-  if (provider.id === APPLE_PROVIDER_ID || provider.id === "vox_jot_local") {
-    return true;
-  }
-  return isLocalBaseUrl(provider.base_url);
-};
 
 export const usePostProcessProviderState = (): PostProcessProviderState => {
   const {
@@ -53,71 +50,41 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     postProcessModelOptions,
   } = useSettings();
 
-  // Settings are guaranteed to have providers after migration
+  const status = useProviderConfiguration();
   const providers = settings?.post_process_providers || [];
-  const localPrivacyMode = settings?.local_privacy_mode ?? false;
-  const visibleProviders = useMemo(
-    () =>
-      localPrivacyMode
-        ? providers.filter((provider) => providerIsLocal(provider))
-        : providers,
-    [localPrivacyMode, providers],
+  const selectedProviderId = settings?.post_process_provider_id ?? "";
+  const configuration = status.configurations?.find(
+    (row) => row.provider_id === selectedProviderId,
   );
-
-  const selectedProviderId = useMemo(() => {
-    const preferredId = settings?.post_process_provider_id;
-    if (
-      preferredId &&
-      visibleProviders.some((provider) => provider.id === preferredId)
-    ) {
-      return preferredId;
-    }
-    return visibleProviders[0]?.id || "openai";
-  }, [settings?.post_process_provider_id, visibleProviders]);
-
-  const selectedProvider = useMemo(() => {
-    return (
-      visibleProviders.find((provider) => provider.id === selectedProviderId) ||
-      visibleProviders[0]
+  const selectedProvider = providers.find(
+    (provider) => provider.id === selectedProviderId,
+  );
+  const visibleProviders = useMemo(() => {
+    if (!settings?.local_privacy_mode) return providers;
+    // Preserve an invalid saved choice visibly; native policy explains it.
+    return providers.filter(
+      (provider) =>
+        provider.id === selectedProviderId ||
+        status.configurations?.some(
+          (row) => row.provider_id === provider.id && row.local_only,
+        ),
     );
-  }, [visibleProviders, selectedProviderId]);
-
-  const isAppleProvider = selectedProvider?.id === APPLE_PROVIDER_ID;
-  const isLocalProvider = selectedProvider
-    ? providerIsLocal(selectedProvider)
-    : true;
-  const [appleIntelligenceUnavailable, setAppleIntelligenceUnavailable] =
-    useState(false);
+  }, [
+    providers,
+    settings?.local_privacy_mode,
+    selectedProviderId,
+    status.configurations,
+  ]);
+  const isAppleProvider = selectedProviderId === APPLE_PROVIDER_ID;
+  const isLocalProvider = configuration?.local_only;
   const autoFetchedProvidersRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const syncAppleAvailability = async () => {
-      if (!isAppleProvider) {
-        setAppleIntelligenceUnavailable(false);
-        return;
-      }
-
-      const available = await commands.checkAppleIntelligenceAvailable();
-      if (!cancelled) {
-        setAppleIntelligenceUnavailable(!available);
-      }
-    };
-
-    void syncAppleAvailability();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isAppleProvider]);
-
-  // Use settings directly as single source of truth
   const baseUrl = selectedProvider?.base_url ?? "";
-  const apiKey = "";
   const hasApiKey =
     settings?.post_process_api_key_status?.[selectedProviderId] ?? false;
-  const model = settings?.post_process_models?.[selectedProviderId] ?? "";
+  const model =
+    configuration?.model_id ??
+    settings?.post_process_models?.[selectedProviderId] ??
+    "";
 
   const providerOptions = useMemo<DropdownOption[]>(() => {
     return visibleProviders.map((provider) => ({
@@ -128,48 +95,20 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
 
   const handleProviderSelect = useCallback(
     async (providerId: string) => {
-      // Clear error state on any selection attempt (allows dismissing the error)
-      setAppleIntelligenceUnavailable(false);
-
       if (providerId === selectedProviderId) return;
-
-      // Check Apple Intelligence availability before selecting
-      if (providerId === APPLE_PROVIDER_ID) {
-        const available = await commands.checkAppleIntelligenceAvailable();
-        if (!available) {
-          setAppleIntelligenceUnavailable(true);
-          return;
-        }
-      }
-
-      await setPostProcessProvider(providerId);
-
-      // Auto-fetch available models for the new provider so the model dropdown
-      // reflects what's actually valid. Without this, a stale model value from
-      // a previous provider/base_url can persist and silently 404 at runtime.
-      // Skip when the provider isn't configured yet (no API key / empty base URL)
-      // to avoid unnecessary backend errors.
-      if (providerId !== APPLE_PROVIDER_ID) {
-        const provider = visibleProviders.find((p) => p.id === providerId);
-        const hasBaseUrl = (provider?.base_url ?? "").trim() !== "";
-        const hasApiKey =
-          settings?.post_process_api_key_status?.[providerId] ?? false;
-        const allowsEmptyApiKey =
-          provider?.id === "custom" ||
-          provider?.id === "lmstudio" ||
-          provider?.id === OLLAMA_PROVIDER_ID;
-
-        if (allowsEmptyApiKey ? hasBaseUrl : hasApiKey) {
-          void fetchPostProcessModels(providerId);
-        }
+      const saved = await setPostProcessProvider(providerId);
+      const target = status.configurations?.find(
+        (row) => row.provider_id === providerId,
+      );
+      if (saved && target?.can_list_models && !target.builtin_system) {
+        void fetchPostProcessModels(providerId);
       }
     },
     [
       selectedProviderId,
       setPostProcessProvider,
       fetchPostProcessModels,
-      visibleProviders,
-      settings,
+      status.configurations,
     ],
   );
 
@@ -197,16 +136,6 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     [hasApiKey, selectedProviderId, updatePostProcessApiKey],
   );
 
-  const handleModelChange = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed !== model) {
-        void updatePostProcessModel(selectedProviderId, trimmed);
-      }
-    },
-    [model, selectedProviderId, updatePostProcessModel],
-  );
-
   const handleModelSelect = useCallback(
     (value: string) => {
       void updatePostProcessModel(selectedProviderId, value.trim());
@@ -222,9 +151,13 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   );
 
   const handleRefreshModels = useCallback(() => {
-    if (isAppleProvider) return;
+    if (!configuration?.can_list_models) return;
     void fetchPostProcessModels(selectedProviderId);
-  }, [fetchPostProcessModels, isAppleProvider, selectedProviderId]);
+  }, [
+    fetchPostProcessModels,
+    configuration?.can_list_models,
+    selectedProviderId,
+  ]);
 
   const availableModelsRaw = postProcessModelOptions[selectedProviderId] || [];
   const isFetchingModels = isUpdating(
@@ -232,42 +165,21 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   );
 
   useEffect(() => {
-    if (selectedProviderId !== OLLAMA_PROVIDER_ID) return;
-    if (autoFetchedProvidersRef.current.has(selectedProviderId)) return;
-
-    autoFetchedProvidersRef.current.add(selectedProviderId);
+    if (
+      selectedProviderId !== OLLAMA_PROVIDER_ID ||
+      !configuration?.can_list_models
+    )
+      return;
+    const key = JSON.stringify([selectedProviderId, baseUrl, hasApiKey]);
+    if (autoFetchedProvidersRef.current.has(key)) return;
+    autoFetchedProvidersRef.current.add(key);
     void fetchPostProcessModels(selectedProviderId);
-  }, [fetchPostProcessModels, selectedProviderId]);
-
-  useEffect(() => {
-    if (selectedProviderId !== OLLAMA_PROVIDER_ID) return;
-
-    const hasFetchedModels = Object.prototype.hasOwnProperty.call(
-      postProcessModelOptions,
-      selectedProviderId,
-    );
-
-    if (!hasFetchedModels || isFetchingModels) return;
-
-    const trimmedModel = model.trim();
-    if (!trimmedModel) return;
-
-    const available = new Set(
-      availableModelsRaw
-        .map((candidate) => candidate.trim())
-        .filter((candidate) => candidate.length > 0),
-    );
-
-    if (!available.has(trimmedModel)) {
-      void updatePostProcessModel(selectedProviderId, "");
-    }
   }, [
-    availableModelsRaw,
-    isFetchingModels,
-    model,
-    postProcessModelOptions,
+    fetchPostProcessModels,
     selectedProviderId,
-    updatePostProcessModel,
+    baseUrl,
+    hasApiKey,
+    configuration?.can_list_models,
   ]);
 
   const modelOptions = useMemo<ModelOption[]>(() => {
@@ -304,8 +216,6 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
 
   const isCustomProvider = selectedProvider?.id === "custom";
 
-  // No automatic fetching - user must click refresh button
-
   return {
     providerOptions,
     selectedProviderId,
@@ -313,16 +223,17 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     isCustomProvider,
     isAppleProvider,
     isLocalProvider,
-    appleIntelligenceUnavailable,
+    configuration,
+    configurationLoading: status.loading,
+    configurationError: status.error,
+    refreshConfiguration: status.refresh,
     baseUrl,
     handleBaseUrlChange,
     isBaseUrlUpdating,
-    apiKey,
     hasApiKey,
     handleApiKeyChange,
     isApiKeyUpdating,
     model,
-    handleModelChange,
     modelOptions,
     isModelUpdating,
     isFetchingModels,

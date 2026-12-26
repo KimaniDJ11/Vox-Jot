@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT nebo Markdown",
       "viewerEmptyTitle": "Neni otevren zadny dokument",
       "viewerEmptyHint": "Vyberte dokument z knihovny",
-      "exportAudio": "Exportovat WAV",
+      "exportAudio": "Exportovat {{format}}",
       "exportingAudio": "Exportuji",
       "libraryCardBadge": "{{kind}} · velikost {{size}}",
       "sort": {

@@ -45,7 +45,7 @@ fn extract(
     }
     let name = archive_path.to_string_lossy();
     let mut budget = source.bytes.saturating_mul(100).max(1024 * 1024 * 1024);
-    if name.ends_with(".tar.gz") {
+    if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         unpack_tar(
             tar::Archive::new(flate2::read::GzDecoder::new(file)),
             destination,
@@ -56,6 +56,17 @@ fn extract(
     } else if name.ends_with(".tar.bz2") {
         unpack_tar(
             tar::Archive::new(bzip2::read::BzDecoder::new(file)),
+            destination,
+            cancel,
+            &mut budget,
+            runtime_links,
+        )
+    } else if name.ends_with(".tar.zst") {
+        unpack_tar(
+            tar::Archive::new(
+                zstd::stream::read::Decoder::new(file)
+                    .map_err(|e| format!("Cannot read Zstd archive: {e}"))?,
+            ),
             destination,
             cancel,
             &mut budget,

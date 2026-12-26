@@ -40,12 +40,9 @@ preference_commands! {
     change_translation_destination_mode_setting(mode: String) => "translation_destination_mode";
     change_selection_translation_destination_mode_setting(mode: String) => "selection_translation_destination_mode";
     change_tts_enabled_setting(enabled: bool) => "tts_enabled";
-    change_tts_engine_preference_setting(preference: String) => "tts_engine_preference";
     change_tts_auto_readback_mode_setting(mode: String) => "tts_auto_readback_mode";
     change_tts_auto_readback_scope_setting(scope: String) => "tts_auto_readback_scope";
     change_tts_readback_text_mode_setting(mode: String) => "tts_readback_text_mode";
-    change_tts_default_voice_id_setting(voice_id: Option<String>) => "tts_default_voice_id";
-    change_tts_rate_setting(rate: f32) => "tts_rate";
     change_tts_volume_setting(volume: f32) => "tts_volume";
     change_tts_stop_on_record_setting(enabled: bool) => "tts_stop_on_record";
     change_audio_enhancement_enabled_setting(enabled: bool) => "audio_enhancement_enabled";

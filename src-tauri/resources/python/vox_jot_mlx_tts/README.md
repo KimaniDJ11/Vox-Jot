@@ -1,20 +1,33 @@
 # Owned MLX TTS adapter
 
-Protocol 1, adapter `2026.10.13.1`. The native `SidecarManager` prepares a
+Protocol 1, adapter `2026.10.23.1`. The native `SidecarManager` prepares a
 versioned app-support environment from the packaged Python core. The private
 parent pipe establishes credentials before a child can announce its dynamic
 loopback port. Native supervision verifies PID, session, protocol, capabilities
 and authenticated identity. Public Local API/MCP credentials are separate.
 
 `MlxTtsLease` carries that exact process generation, a bounded UUID model claim
-and the existing shared MLX resource admission gate. Model preparation, voice
+and the existing shared MLX resource admission gate. It retains an atomic native
+file lease with the canonical artifact ID, resolved transaction/payload paths
+and installed receipt generation. An existing unreceipted installation receives
+a stable observed generation until replacement; no receipt is invented on disk.
+The acquire acknowledgment must echo that exact binding. Readiness is qualified
+by generation and destination, including configured/external store changes. Model preparation, voice
 inventory, synthesis and disposal stay on one Python MLX thread. Chunks reuse
 one prepared model; an unclaimed model can remain warm for 30 seconds. The app
 never adopts an unrelated listener, repairs a protocol per request, or replays
 an uncertain synthesis. Native cancellation/error reaps the exact worker before
 releasing inference admission. Recording/final inference cancels related MLX
 speech and preempts that exact child without a graceful-shutdown delay; unrelated
-resources remain independent. Model replacement cannot evict an active peer.
+resources remain independent. Model replacement cannot evict an active peer. Install/remove operations hold
+the same destination writer, retire only the matching idle worker graph through
+`runtime/model-access`, and close a bounded, revision-qualified reservation on
+commit or rollback. Uncertain acknowledgments reap the owned process before
+file admission is released. Other models and stores retain independent claims.
+An unchanged warm claim/chunk performs no model filesystem validation; validation
+runs at cold/different-generation acquisition. The dependency profile lives in
+`environment.json` and remains `2026.10.13.1`: bundled control revisions do not
+reinstall unchanged packages. Native and diagnostic setup share that profile.
 
 The closed `GenerationOptions` contract retains voice, locale, instruction,
 reference audio/transcript, speed, sampler controls and token limit. Audio is

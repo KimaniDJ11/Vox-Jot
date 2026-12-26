@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { ArtifactProgress } from "@/bindings";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -54,6 +61,7 @@ import {
   type ModelSortMode,
 } from "@/lib/modelListOrdering";
 import { getTtsEvaluationResult } from "@/lib/ttsEvaluationResults";
+import { canPrepareTtsModel } from "@/lib/modelPlatform";
 import type {
   CatalogModelDescriptor,
   ProviderDescriptor,
@@ -63,14 +71,14 @@ import { useTauriEvent } from "@/hooks/useTauriEvent";
 import type { ListenSpeechState } from "../useListenSpeechState";
 import { speechLibraryCardClassName } from "../styles";
 import {
+  ttsModelKey,
   formatLanguageCoverage,
+  ttsInstallProgress,
   getModelLanguageItems,
-  huggingFaceRepoIdFromSourceUrl,
   sourceKindLabel,
   ttsHubModelCanRemove,
   ttsModelSupportsLanguage,
   ttsStorageSizeLabel,
-  verifiedTtsHuggingFaceRepoId,
 } from "../utils";
 import { modelHasTuningControls } from "../tuningControls";
 
@@ -190,24 +198,13 @@ const hasCurrentTtsLicenseAcknowledgement = (
   }
 };
 
-interface TtsHfDownloadProgress {
-  repo_id: string;
-  stage: string;
-  file?: string | null;
-  file_index?: number | null;
-  file_count?: number | null;
-  downloaded_bytes?: number | null;
-  total_bytes?: number | null;
-  error?: string | null;
-}
-
 const SpeechModelLibraryCard: React.FC<{
   model: CatalogModelDescriptor;
   provider: ProviderDescriptor | null;
   active: boolean;
   selected: boolean;
   speech: ListenSpeechState;
-  downloadProgress?: TtsHfDownloadProgress;
+  downloadProgress?: ArtifactProgress;
   onGatedDownloadRequest: (model: CatalogModelDescriptor) => boolean;
   onClearDownloadProgress: (model: CatalogModelDescriptor) => void;
   onCancelDownload: (model: CatalogModelDescriptor) => Promise<void>;
@@ -230,6 +227,17 @@ const SpeechModelLibraryCard: React.FC<{
     null,
   );
   const [cancellingDownload, setCancellingDownload] = useState(false);
+  const activatingRef = useRef(false);
+  const [activating, setActivating] = useState(false);
+  const readinessState = activating ? "preparing" : model.readiness_status;
+  const readinessLabels = {
+    missing: "Not installed",
+    installed: "Installed",
+    preparing: "Preparing",
+    ready: "Ready",
+    blocked: "Blocked",
+    failed: "Preparation failed",
+  };
   const headerBadges: CompactBadgeItem[] = [
     active
       ? {
@@ -240,12 +248,25 @@ const SpeechModelLibraryCard: React.FC<{
           detail: t("listen.engineLibrary.badges.activeDetail"),
         }
       : null,
-    !active && selected
+    selected
       ? {
           id: "selected",
           label: t("listen.engineLibrary.badges.selected"),
           variant: "primary",
           detail: t("listen.engineLibrary.badges.selectedDetail"),
+        }
+      : null,
+    readinessState
+      ? {
+          id: "readiness",
+          label: t(`modelSelector.readiness.${readinessState}`, {
+            defaultValue: readinessLabels[readinessState],
+          }),
+          variant: "secondary",
+          icon:
+            readinessState === "preparing" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : undefined,
         }
       : null,
   ].filter(Boolean) as CompactBadgeItem[];
@@ -264,7 +285,7 @@ const SpeechModelLibraryCard: React.FC<{
           }),
         }
       : null,
-    model.installed && !model.runnable
+    model.installed && !canPrepareTtsModel(model)
       ? {
           id: "runtime-needed",
           label: t("listen.engineLibrary.badges.runtimeNeeded", {
@@ -391,7 +412,8 @@ const SpeechModelLibraryCard: React.FC<{
   ].filter(Boolean) as string[];
 
   const canAcquire = model.downloadable && !model.installed;
-  const canActivate = model.installed && model.runnable;
+  const canActivate =
+    canPrepareTtsModel(model) && model.readiness_status !== "preparing";
   const downloadActive = isDownloadActive(downloadProgress, locallyDownloading);
   const downloadCancelled = isDownloadCancelled(
     downloadProgress,
@@ -407,15 +429,24 @@ const SpeechModelLibraryCard: React.FC<{
     (canAcquire || canActivate);
 
   const downloadOrActivate = useCallback(async () => {
-    if (downloadActive) return;
+    if (
+      downloadActive ||
+      activatingRef.current ||
+      active ||
+      model.readiness_status === "preparing"
+    )
+      return;
+    activatingRef.current = true;
+    setActivating(true);
     setLocalDownloadError(null);
     onClearDownloadProgress(model);
     if (onGatedDownloadRequest(model)) {
+      activatingRef.current = false;
+      setActivating(false);
       return;
     }
     setLocallyDownloading(canAcquire);
-    const hfRepoId = verifiedTtsHuggingFaceRepoId(model);
-    if (canAcquire && hfRepoId) {
+    if (canAcquire) {
       speech.setStatusMessage(
         t("modelHub.tts.downloadStarting", {
           modelName: model.label,
@@ -435,9 +466,12 @@ const SpeechModelLibraryCard: React.FC<{
       setLocalDownloadError(message);
       speech.setStatusMessage(message);
     } finally {
+      activatingRef.current = false;
+      setActivating(false);
       setLocallyDownloading(false);
     }
   }, [
+    active,
     canAcquire,
     downloadActive,
     locallyDownloading,
@@ -506,13 +540,15 @@ const SpeechModelLibraryCard: React.FC<{
         )
       : null;
   const activeDownloadLabel =
-    downloadProgress?.stage === "preparing"
-      ? downloadingModelFilesLabel(t)
-      : downloadProgress?.stage === "installing-runtime"
+    downloadProgress?.phase === "preparing"
+      ? t("listen.engineLibrary.preparingModel", {
+          defaultValue: "Preparing model...",
+        })
+      : downloadProgress?.phase === "installing-runtime"
         ? t("listen.engineLibrary.installingRuntime", {
             defaultValue: "Installing required runtime...",
           })
-        : downloadProgress?.stage === "complete"
+        : downloadProgress?.phase === "complete"
           ? t("listen.engineLibrary.ready", {
               defaultValue: "Ready to use",
             })
@@ -536,7 +572,44 @@ const SpeechModelLibraryCard: React.FC<{
     onCancel: downloadActive ? () => void cancelDownload() : undefined,
     onRetry: downloadRecoverable ? () => void downloadOrActivate() : undefined,
     onDismiss: downloadRecoverable ? dismissDownload : undefined,
+    ...(model.installed
+      ? {
+          cancelLabel: t("listen.engineLibrary.cancelPreparation", {
+            defaultValue: "Cancel preparation",
+          }),
+          cancelledLabel: t("listen.engineLibrary.preparationCancelled", {
+            defaultValue: "Preparation cancelled",
+          }),
+          cancelledDetail: t(
+            "listen.engineLibrary.preparationCancelledDetail",
+            {
+              defaultValue:
+                "Your saved voice selection was kept. Retry preparation from this card.",
+            },
+          ),
+          resumeLabel: t("listen.engineLibrary.retryPreparation", {
+            defaultValue: "Retry preparation",
+          }),
+        }
+      : {}),
   });
+  if (downloadState && model.installed) {
+    downloadState.cancelConfirmLabel = t(
+      "listen.engineLibrary.cancelPreparationConfirm",
+      { defaultValue: "Cancel preparation?" },
+    );
+    downloadState.cancelConfirmDetail = t(
+      "listen.engineLibrary.cancelPreparationDetail",
+      {
+        defaultValue:
+          "Your saved voice selection will be kept. Cancellation finishes after setup has stopped.",
+      },
+    );
+    downloadState.cancelConfirmActionLabel = downloadState.cancelLabel;
+    downloadState.cancelKeepLabel = t("listen.engineLibrary.keepPreparing", {
+      defaultValue: "Keep preparing",
+    });
+  }
 
   const footerExtra =
     confirmingRemove && ttsHubModelCanRemove(model) ? (
@@ -577,7 +650,10 @@ const SpeechModelLibraryCard: React.FC<{
               void (async () => {
                 setRemoving(true);
                 try {
-                  const result = await commands.removeTtsPack(model.id);
+                  const result = await commands.removeTtsModel(
+                    model.provider_id,
+                    model.id,
+                  );
                   if (result.status !== "ok") {
                     speech.setStatusMessage(result.error);
                     return;
@@ -610,7 +686,14 @@ const SpeechModelLibraryCard: React.FC<{
       subline={subline || undefined}
       titleBadges={titleBadges}
       headerBadges={headerBadges}
+      headerBadgesMaxVisible={3}
       description={model.description}
+      statusMessage={
+        localDownloadError ??
+        (readinessState === "failed" || readinessState === "blocked"
+          ? model.readiness_issues.join(" ")
+          : undefined)
+      }
       capabilityChips={capabilityChips}
       footerMetaItems={detailItems}
       footerMetaLinks={
@@ -627,13 +710,35 @@ const SpeechModelLibraryCard: React.FC<{
       }
       footerMetaMaxVisible={4}
       footerMetaIcon={<Globe className="h-3.5 w-3.5" />}
+      footerMetaLeadingActions={
+        model.installed && canPrepareTtsModel(model) ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="min-h-11"
+            aria-label={`${readinessState === "failed" ? "Retry" : "Select"} ${model.label}`}
+            aria-disabled={
+              activating || active || readinessState === "preparing"
+            }
+            aria-busy={activating || readinessState === "preparing"}
+            onClick={() => void downloadOrActivate()}
+          >
+            {readinessState === "preparing"
+              ? "Preparing…"
+              : readinessState === "failed"
+                ? "Retry"
+                : "Select"}
+          </Button>
+        ) : undefined
+      }
       footerOverflowLabel={`${model.label} details`}
       trailing={trailing}
       downloadState={downloadState}
       footerExtra={footerExtra}
       onClick={clickable ? () => void downloadOrActivate() : undefined}
       disabled={speech.loadingPlatform}
-      active={active}
+      active={selected}
+      className="tts-model-card"
     />
   );
 };
@@ -645,7 +750,7 @@ const SpeechModelList: React.FC<{
   speech: ListenSpeechState;
   emptyMessage: string;
   showHeader?: boolean;
-  ttsDownloadProgress: Record<string, TtsHfDownloadProgress>;
+  ttsDownloadProgress: Record<string, ArtifactProgress>;
   onGatedDownloadRequest: (model: CatalogModelDescriptor) => boolean;
   onClearDownloadProgress: (model: CatalogModelDescriptor) => void;
   onCancelDownload: (model: CatalogModelDescriptor) => Promise<void>;
@@ -686,13 +791,10 @@ const SpeechModelList: React.FC<{
                 (provider) => provider.id === model.provider_id,
               ) ?? null
             }
-            active={
-              speech.activePreset?.provider_id === model.provider_id &&
-              speech.activePreset?.model_id === model.id
-            }
+            active={model.active}
             selected={model.selected}
             speech={speech}
-            downloadProgress={ttsDownloadProgress[model.id]}
+            downloadProgress={ttsDownloadProgress[ttsModelKey(model)]}
             onGatedDownloadRequest={onGatedDownloadRequest}
             onClearDownloadProgress={onClearDownloadProgress}
             onCancelDownload={onCancelDownload}
@@ -740,17 +842,14 @@ export const EngineLibraryPanel: React.FC<{
     modelHubControls?.setLanguageFilter ?? setLocalLanguageFilter;
   const setSortMode = modelHubControls?.setSortMode ?? setLocalSortMode;
   const [ttsDownloadProgress, setTtsDownloadProgress] = useState<
-    Record<string, TtsHfDownloadProgress>
+    Record<string, ArtifactProgress>
   >({});
 
   const clearTtsDownloadProgress = useCallback(
     (model: CatalogModelDescriptor) => {
-      const repoId =
-        huggingFaceRepoIdFromSourceUrl(model.source_url) ?? model.id;
       setTtsDownloadProgress((current) => {
         const next = { ...current };
-        delete next[model.id];
-        delete next[repoId];
+        delete next[ttsModelKey(model)];
         return next;
       });
     },
@@ -759,8 +858,10 @@ export const EngineLibraryPanel: React.FC<{
 
   const cancelTtsModelDownload = useCallback(
     async (model: CatalogModelDescriptor) => {
-      const artifactId = verifiedTtsHuggingFaceRepoId(model) ?? model.id;
-      const result = await commands.cancelArtifactDownload("tts", artifactId);
+      const result = await commands.cancelArtifactDownload(
+        "tts",
+        ttsModelKey(model),
+      );
       if (result.status === "error") {
         speech.setStatusMessage(result.error);
       }
@@ -1085,10 +1186,10 @@ export const EngineLibraryPanel: React.FC<{
     if (!model.installed) {
       setTtsDownloadProgress((current) => ({
         ...current,
-        [model.id]: {
-          repo_id: huggingFaceRepoIdFromSourceUrl(model.source_url) ?? model.id,
-          stage: "downloading",
-        },
+        [ttsModelKey(model)]: ttsInstallProgress(
+          ttsModelKey(model),
+          "preparing",
+        ),
       }));
     }
 
@@ -1097,9 +1198,7 @@ export const EngineLibraryPanel: React.FC<{
       .then(() => {
         setTtsDownloadProgress((current) => {
           const next = { ...current };
-          delete next[model.id];
-          const repoId = huggingFaceRepoIdFromSourceUrl(model.source_url);
-          if (repoId) delete next[repoId];
+          delete next[ttsModelKey(model)];
           return next;
         });
       })
@@ -1113,32 +1212,28 @@ export const EngineLibraryPanel: React.FC<{
         speech.setStatusMessage(message);
         setTtsDownloadProgress((current) => ({
           ...current,
-          [model.id]: {
-            repo_id:
-              huggingFaceRepoIdFromSourceUrl(model.source_url) ?? model.id,
-            stage: "failed",
-            error: message,
-          },
+          [ttsModelKey(model)]: ttsInstallProgress(
+            ttsModelKey(model),
+            "failed",
+            message,
+          ),
         }));
       });
   }, [licenseGateDownloadModel, savingHfToken, speech, t]);
 
-  useTauriEvent<TtsHfDownloadProgress>("tts-hf-download-progress", (event) => {
+  useTauriEvent<ArtifactProgress>("artifact-download-progress", (event) => {
     const progress = event.payload;
-    if (!progress.repo_id) return;
+    if (progress.domain !== "tts") return;
     setTtsDownloadProgress((current) => {
       const next = { ...current };
       const matchingModel = speech.visibleModels.find(
-        (model) =>
-          model.id === progress.repo_id ||
-          huggingFaceRepoIdFromSourceUrl(model.source_url) === progress.repo_id,
+        (model) => ttsModelKey(model) === progress.artifact_id,
       );
-      if (progress.stage === "complete") {
-        delete next[progress.repo_id];
-        if (matchingModel) delete next[matchingModel.id];
+      if (!matchingModel) return current;
+      if (progress.phase === "complete") {
+        delete next[ttsModelKey(matchingModel)];
       } else {
-        next[progress.repo_id] = progress;
-        if (matchingModel) next[matchingModel.id] = progress;
+        next[ttsModelKey(matchingModel)] = progress;
       }
       return next;
     });

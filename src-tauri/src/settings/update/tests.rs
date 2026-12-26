@@ -65,7 +65,6 @@ fn numeric_preferences_are_clamped_to_supported_ranges() {
     let settings = applied(vec![
         SettingUpdate::AudioFeedbackVolume(3.0),
         SettingUpdate::AppFontScale(0.1),
-        SettingUpdate::TtsRate(9.0),
         SettingUpdate::TtsVolume(-1.0),
         SettingUpdate::MarkdownExportMinWords(0),
         SettingUpdate::ScreenContextTokenBudget(50_000),
@@ -78,7 +77,6 @@ fn numeric_preferences_are_clamped_to_supported_ranges() {
 
     assert_eq!(settings.audio_feedback_volume, 1.0);
     assert_eq!(settings.app_font_scale, 0.9);
-    assert_eq!(settings.tts_rate, 2.0);
     assert_eq!(settings.tts_volume, 0.0);
     assert_eq!(settings.markdown_export_min_words, 1);
     assert_eq!(settings.screen_context_token_budget, 2_000);
@@ -192,8 +190,7 @@ fn selecting_a_post_process_provider_selects_its_saved_model() {
     )
     .unwrap();
     assert_eq!(settings.post_process_provider_id, provider_id);
-    assert_eq!(settings.selected_llm_provider_id, provider_id);
-    assert_eq!(settings.selected_llm_model_id, "saved-model");
+    assert_eq!(settings.post_process_models[&provider_id], "saved-model");
 }
 
 #[test]

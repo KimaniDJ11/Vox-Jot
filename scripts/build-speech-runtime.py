@@ -21,13 +21,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "speech-runtime"
 PROTOCOL = json.loads((SOURCE / "protocol.json").read_text())
+PUBLISHED = json.loads((ROOT / "src-tauri/resources/tts-runtime/speech-runtime-index.json").read_text())
 TARGETS = {
     "macos-aarch64": ("aarch64-apple-darwin", ["macosx_11_0_arm64"]),
     "macos-x64": ("x86_64-apple-darwin", ["macosx_10_15_x86_64"]),
     "linux-x64": ("x86_64-unknown-linux-gnu", ["manylinux_2_17_x86_64", "manylinux2014_x86_64", "manylinux_2_28_x86_64"]),
     "windows-x64": ("x86_64-pc-windows-msvc", ["win_amd64"]),
 }
-SOURCE_FILES = ("README.md", "requirements.txt", "protocol.json", "vibevoice_bridge.py", "install_vibevoice_deps.sh")
+SOURCE_FILES = ("README.md", "requirements.txt", "protocol.json")
 
 
 def sha256(path: Path) -> str:
@@ -125,10 +126,6 @@ def copy_runtime_sources(staging: Path) -> None:
     staging.mkdir()
     for name in SOURCE_FILES:
         shutil.copy2(SOURCE / name, staging / name)
-    for source in (SOURCE / "runtime").rglob("*.py"):
-        destination = staging / source.relative_to(SOURCE)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
 
 
 def extract_interpreter(archive_path: Path, destination: Path) -> None:
@@ -167,7 +164,41 @@ def extract_interpreter(archive_path: Path, destination: Path) -> None:
                     shutil.copy2(target, path)
 
 
+def reuse_published_core(target: str, output: Path) -> dict | None:
+    record = PUBLISHED.get(target)
+    if record is None or record["adapter_version"] != PROTOCOL["adapter_version"]:
+        return None
+    destination = output / record["archive_name"]
+    def verify(path):
+        if path.stat().st_size != record["bytes"] or sha256(path) != record["sha256"]:
+            raise RuntimeError("A published Python core revision is immutable and its bytes do not match the pinned release. Bump the core revision before rebuilding dependencies.")
+    if destination.exists():
+        verify(destination)
+        (output / (record["archive_name"] + ".sha256")).write_text(f"{record['sha256']}  {record['archive_name']}\n")
+        return dict(record)
+    source = ROOT / "src-tauri/resources/tts-runtime" / record["archive_name"]
+    pending = destination.with_suffix(destination.suffix + ".pending")
+    try:
+        if source.is_file():
+            verify(source)
+            shutil.copy2(source, pending)
+        else:
+            url = "https://huggingface.co/IrieDinamik/vox-jot-models/resolve/main/tts/releases/" + record["archive_name"]
+            with urllib.request.urlopen(url, timeout=60) as incoming, pending.open("wb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing)
+        verify(pending)
+        pending.replace(destination)
+    finally:
+        pending.unlink(missing_ok=True)
+    (output / (record["archive_name"] + ".sha256")).write_text(f"{record['sha256']}  {record['archive_name']}\n")
+    print(f"Reused immutable published Python core {record['archive_name']}. Bump the core revision for dependency changes.", flush=True)
+    return dict(record)
+
+
 def build(target: str, output: Path, cache: Path) -> dict:
+    published = reuse_published_core(target, output)
+    if published is not None:
+        return published
     triple, wheel_platforms = TARGETS[target]
     interpreter, provenance = standalone_python(triple, cache)
     with tempfile.TemporaryDirectory(prefix=f"speech-runtime-{target}-", dir=cache) as directory:
@@ -191,7 +222,7 @@ def build(target: str, output: Path, cache: Path) -> dict:
         clean_tree(staging)
         manifest = {
             "name": "vox-jot-speech-runtime", **PROTOCOL,
-            "platform_id": target, "entrypoint": "runtime/app.py", "module": "runtime.app",
+            "platform_id": target, "role": "python_environment_core",
             "python_root": ".python", "python_unix": ".python/bin/python3", "python_windows": ".python/python.exe",
             "interpreter": provenance, "wheels": wheel_records,
             "terminal_database": "excluded from the headless app runtime",

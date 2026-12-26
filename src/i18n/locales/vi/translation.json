@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT hoac Markdown",
       "viewerEmptyTitle": "Chua mo tai lieu nao",
       "viewerEmptyHint": "Chon tai lieu tu thu vien cua ban",
-      "exportAudio": "Xuat WAV",
+      "exportAudio": "Xuat {{format}}",
       "exportingAudio": "Dang xuat",
       "libraryCardBadge": "{{kind}} · dung luong {{size}}",
       "sort": {

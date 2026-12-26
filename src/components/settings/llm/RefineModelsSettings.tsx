@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -31,8 +32,8 @@ import {
 import { toast } from "sonner";
 import {
   commands,
-  type RefineModelCatalog,
   type RefineModelDescriptor,
+  type RefineInstallOutcome,
 } from "@/bindings";
 import Badge from "@/components/ui/Badge";
 import { ActionIconButton } from "@/components/ui/ActionIconButton";
@@ -58,7 +59,7 @@ import {
 import ModelListControls from "@/components/model-hub/ModelListControls";
 import type { ModelHubControlState } from "@/components/model-hub/modelHubControls";
 import type { CompactBadgeItem } from "@/components/ui/CompactOverflow";
-import { handleDialogKeyDown, useDialogFocusTrap } from "@/lib/ui/focusTrap";
+import { handleDialogKeyDown } from "@/lib/ui/focusTrap";
 import { PROVIDER_API_KEY_URLS } from "@/components/settings/PostProcessingSettingsApi/providerKeyUrls";
 import {
   getLlmEvaluationResult,
@@ -74,6 +75,7 @@ import {
 } from "@/lib/modelListOrdering";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { useTauriEvent } from "@/hooks/useTauriEvent";
+import { useRefineCatalog } from "./useRefineCatalog";
 
 type ApiKeyDialogState = {
   providerId: string;
@@ -184,10 +186,10 @@ type RefineDownloadProgress = {
   total?: number;
   percentage?: number;
   admitted?: boolean;
+  preparation?: boolean;
   stage:
     | "preparing"
-    | "installing_ollama"
-    | "starting_ollama"
+    | "starting_runtime"
     | "downloading"
     | "downloading_runtime"
     | "importing"
@@ -225,9 +227,14 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   showEvaluationPanel = true,
 }) => {
   const { t } = useTranslation();
-  const [catalog, setCatalog] = useState<RefineModelCatalog | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    catalog,
+    isLoading,
+    error,
+    readinessError,
+    loadCatalog,
+    refreshReadiness,
+  } = useRefineCatalog();
   const [localProviderFilter, setLocalProviderFilter] = useState("all");
   const [localSortMode, setLocalSortMode] =
     useState<ModelSortMode>("best_match");
@@ -457,31 +464,17 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       .catch(() => {});
   }, []);
 
-  const loadCatalog = useCallback(async (options?: { silent?: boolean }) => {
-    const silent = options?.silent ?? false;
-    if (!silent) {
-      setIsLoading(true);
-    }
-    setError(null);
-    try {
-      const nextCatalog = await invoke<RefineModelCatalog>(
-        "get_refine_model_catalog",
-      );
-      setCatalog(nextCatalog);
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to load refine models.";
-      setError(message);
-    } finally {
-      if (!silent) {
-        setIsLoading(false);
-      }
-    }
-  }, []);
-
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  useTauriEvent("local-llm-state-changed", () => {
+    void refreshReadiness();
+  });
+
+  useTauriEvent("external-model-preparation-changed", () => {
+    void refreshReadiness();
+  });
 
   useTauriEvent("external-model-storage-changed", () => {
     void loadCatalog({ silent: true });
@@ -618,10 +611,10 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   const refineAccessors = useMemo(
     () => ({
       label: (model: RefineModelDescriptor) => model.title,
-      active: (model: RefineModelDescriptor) => model.active,
+      active: (model: RefineModelDescriptor) => model.selected,
       installed: (model: RefineModelDescriptor) => model.installed,
-      runnable: (model: RefineModelDescriptor) => model.runnable,
-      recommended: (model: RefineModelDescriptor) => model.active,
+      runnable: (model: RefineModelDescriptor) => model.can_select,
+      recommended: (model: RefineModelDescriptor) => model.selected,
       rank: (model: RefineModelDescriptor) =>
         getLlmEvaluationResult(model.runtime_model_id)?.rank,
       latencyMs: (model: RefineModelDescriptor) =>
@@ -652,7 +645,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       ),
     [filteredModels, refineAccessors, sortMode],
   );
-  const activeModels = downloadedModels.filter((model) => model.active);
+  const selectedModels = downloadedModels.filter((model) => model.selected);
   const ollamaProvider = useMemo(
     () =>
       catalog?.providers.find((provider) => provider.id === "ollama") ?? null,
@@ -687,51 +680,37 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
     [filteredModels],
   );
   const activeEvaluation = useMemo(() => {
-    for (const model of activeModels) {
+    for (const model of selectedModels) {
       const result = getLlmEvaluationResult(model.runtime_model_id);
       if (result) return { model, result };
     }
     return null;
-  }, [activeModels]);
-
-  const setModelProgressStage = (
-    modelId: string,
-    stage: RefineDownloadProgress["stage"],
-  ) => {
-    setProgressMap((prev) => ({
-      ...prev,
-      [modelId]: {
-        model_id: modelId,
-        stage,
-        downloaded: 0,
-        total: 0,
-        percentage: 0,
-      },
-    }));
-  };
-
-  const ensureOllamaReady = async (modelId?: string): Promise<void> => {
-    if (ollamaProvider?.installed === false) {
-      if (modelId) setModelProgressStage(modelId, "installing_ollama");
-      await invoke("install_ollama");
-      return;
-    }
-
-    if (ollamaProvider?.running === false) {
-      if (modelId) setModelProgressStage(modelId, "starting_ollama");
-      await invoke("start_ollama_serve");
-    }
-  };
+  }, [selectedModels]);
 
   const handleUse = async (model: RefineModelDescriptor) => {
     const owner = beginOperation(model.runtime_model_id);
     if (!owner) return;
+    if (
+      model.runtime_provider_id === "ollama" ||
+      model.runtime_provider_id === "lmstudio"
+    )
+      setProgressMap((prev) => ({
+        ...prev,
+        [model.runtime_model_id]: {
+          model_id: model.runtime_model_id,
+          stage: "preparing",
+          admitted: false,
+          preparation: true,
+        },
+      }));
     try {
-      await invoke("set_refine_model_selection", {
-        providerId: model.runtime_provider_id,
-        modelId: model.runtime_model_id,
-      });
-      await loadCatalog({ silent: true });
+      const result = await commands.setRefineModelSelection(
+        model.runtime_provider_id,
+        model.runtime_model_id,
+      );
+      if (result.status === "error") throw new Error(result.error);
+      if (model.can_prepare) await refreshReadiness();
+      else await loadCatalog({ silent: true });
       toast.success(
         t("settings.refineModels.toast.activated", { title: model.title }),
       );
@@ -739,7 +718,11 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       const message =
         err instanceof Error
           ? err.message
-          : t("settings.refineModels.toast.activateError");
+          : typeof err === "string"
+            ? err
+            : t("settings.refineModels.toast.activateError");
+      if (model.can_prepare) void refreshReadiness();
+      else void loadCatalog({ silent: true });
       toast.error(message);
     } finally {
       finishOperation(model.runtime_model_id, owner);
@@ -790,16 +773,17 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       },
     }));
     try {
-      if (model.runtime_provider_id === "ollama") {
-        await ensureOllamaReady(model.runtime_model_id);
-      }
-      await invoke("install_refine_model", {
-        providerId: model.runtime_provider_id,
-        modelId: model.runtime_model_id,
-        sourceRepoId: model.source_repo_id ?? null,
-        sourceFileName: model.source_file_name ?? null,
-      });
+      const outcome = await invoke<RefineInstallOutcome>(
+        "install_refine_model",
+        {
+          providerId: model.runtime_provider_id,
+          modelId: model.runtime_model_id,
+          sourceRepoId: model.source_repo_id ?? null,
+          sourceFileName: model.source_file_name ?? null,
+        },
+      );
       await loadCatalog({ silent: true });
+      if (outcome === "cancelled") return;
       toast.success(
         t("settings.refineModels.toast.installed", { title: model.title }),
       );
@@ -814,9 +798,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       // GGUF install. Reconcile the actual catalog in the background; never
       // roll back installed bytes or keep offering a stale Download action.
       void loadCatalog({ silent: true });
-      if (!message.toLowerCase().includes("cancel")) {
-        toast.error(message);
-      }
+      toast.error(message);
     } finally {
       finishOperation(model.runtime_model_id, owner);
     }
@@ -824,14 +806,20 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
 
   const handleCancelInstall = useCallback(
     async (
-      model: Pick<RefineModelDescriptor, "runtime_model_id" | "title">,
+      model: Pick<
+        RefineModelDescriptor,
+        "runtime_model_id" | "runtime_provider_id" | "title"
+      >,
     ) => {
       const modelId = model.runtime_model_id;
       const request = Symbol(modelId);
       pendingCancellations.current.set(modelId, request);
       setCancellingModelIds((prev) => new Set(prev).add(modelId));
       try {
-        await invoke("cancel_refine_model_install", { modelId });
+        await invoke("cancel_refine_model_install", {
+          providerId: model.runtime_provider_id,
+          modelId,
+        });
         // The acknowledgment requests cancellation; only actual native drain
         // or the owning result can finish the operation.
       } catch (err) {
@@ -873,13 +861,17 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       [modelId]: { model_id: modelId, stage: "preparing" },
     }));
     try {
-      await invoke("install_refine_model", {
-        providerId: "vox_jot_local",
-        modelId,
-        sourceRepoId: repoId,
-        sourceFileName: customFileName.trim() || null,
-      });
+      const outcome = await invoke<RefineInstallOutcome>(
+        "install_refine_model",
+        {
+          providerId: "vox_jot_local",
+          modelId,
+          sourceRepoId: repoId,
+          sourceFileName: customFileName.trim() || null,
+        },
+      );
       await loadCatalog({ silent: true });
+      if (outcome === "cancelled") return;
       setCustomFileName("");
       setCustomModelId(modelId);
       toast.success(
@@ -893,7 +885,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
             ? err
             : "Failed to import Hugging Face GGUF.";
       void loadCatalog({ silent: true });
-      if (!message.toLowerCase().includes("cancel")) toast.error(message);
+      toast.error(message);
     } finally {
       finishOperation(modelId, owner);
       setCustomImport(null);
@@ -967,11 +959,10 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
     const progress = progressMap[model.runtime_model_id];
     const needsOllamaInstall =
       model.runtime_provider_id === "ollama" &&
-      ollamaProvider?.installed === false;
+      ollamaProvider?.can_install === true;
     const needsOllamaStart =
       model.runtime_provider_id === "ollama" &&
-      ollamaProvider?.installed !== false &&
-      ollamaProvider?.running === false;
+      ollamaProvider?.can_start === true;
     const needsVoxJotLocalRuntime =
       model.runtime_provider_id === "vox_jot_local" &&
       voxJotLocalProvider?.installed === false;
@@ -1004,12 +995,16 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       };
     }
 
-    if (model.active) return null;
+    if (
+      model.selected &&
+      (model.runtime_provider_id !== "vox_jot_local" || model.can_select)
+    )
+      return null;
 
     const showOllamaRemove =
       model.runtime_provider_id === "ollama" &&
       model.installed &&
-      !model.active &&
+      !model.selected &&
       confirmingDeleteRuntimeId !== model.runtime_model_id;
 
     if (showOllamaRemove) {
@@ -1024,7 +1019,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       };
     }
 
-    if (model.installed && model.runnable) return null;
+    if (model.installed && model.can_select) return null;
 
     if (model.downloadable) {
       let label: string;
@@ -1066,14 +1061,22 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   };
 
   const handleCardClick = (model: RefineModelDescriptor) => {
-    if (busyModelIds.has(model.runtime_model_id)) return;
+    if (
+      busyModelIds.has(model.runtime_model_id) ||
+      model.readiness_status === "preparing"
+    )
+      return;
     if (confirmingDeleteRuntimeId === model.runtime_model_id) return;
     if (model.requires_api_key) {
       openApiKeyDialog(model);
       return;
     }
-    if (model.active) return;
-    if (model.installed && model.runnable) {
+    if (
+      model.selected &&
+      (!model.can_prepare || model.readiness_status === "ready")
+    )
+      return;
+    if ((model.installed || model.selected) && model.can_select) {
       void handleUse(model);
       return;
     }
@@ -1087,15 +1090,18 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
     model: RefineModelDescriptor,
   ): CompactBadgeItem[] => {
     const items: CompactBadgeItem[] = [];
-    if (model.active) {
+    if (model.selected) {
       items.push({
-        id: "active",
-        label: t("settings.refineModels.badges.active"),
+        id: "selected",
+        label: t("common.selected", { defaultValue: "Selected" }),
         variant: "primary",
         icon: <Check className="h-3 w-3" />,
-        detail: t("settings.refineModels.badges.activeDetail"),
+        detail: t("settings.refineModels.badges.selectedDetail", {
+          defaultValue: "Selected for the next request.",
+        }),
       });
-    } else if (model.requires_api_key) {
+    }
+    if (model.requires_api_key) {
       items.push({
         id: "api-key-needed",
         label: t("settings.refineModels.badges.apiKeyNeeded", {
@@ -1107,12 +1113,34 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
           defaultValue: "Add this provider's API key before use.",
         }),
       });
-    } else if (model.installed) {
+    } else if (model.installed && !model.selected && !model.readiness_status) {
       items.push({
-        id: "ready",
-        label: t("settings.refineModels.badges.ready"),
-        variant: "success",
-        detail: t("settings.refineModels.badges.readyDetail"),
+        id: "installed",
+        label:
+          model.source_kind === "managed_provider"
+            ? t("settings.refineModels.badges.configured", {
+                defaultValue: "Configured",
+              })
+            : t("listen.engineLibrary.badges.downloaded", {
+                defaultValue: "Downloaded",
+              }),
+        variant: "secondary",
+      });
+    }
+    if (model.readiness_status) {
+      const state = model.readiness_status;
+      items.push({
+        id: "readiness",
+        label:
+          model.source_kind === "managed_provider" && state === "installed"
+            ? t("settings.refineModels.badges.configured", {
+                defaultValue: "Configured",
+              })
+            : t(`modelHub.readiness.${state}`, {
+                defaultValue: state[0].toUpperCase() + state.slice(1),
+              }),
+        variant: state === "ready" ? "success" : "secondary",
+        detail: model.readiness_issues.join(" ") || undefined,
       });
     }
     return items;
@@ -1281,7 +1309,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
   const buildDownloadState = (
     model: Pick<
       RefineModelDescriptor,
-      "runtime_model_id" | "runtime_label" | "title"
+      "runtime_model_id" | "runtime_provider_id" | "runtime_label" | "title"
     >,
   ): HubDownloadState | undefined => {
     const progress = progressMap[model.runtime_model_id];
@@ -1299,18 +1327,55 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       ? {
           cancelling: isCancelling,
           onCancel: () => void handleCancelInstall(model),
-          cancelLabel: t("settings.refineModels.actions.cancelDownload", {
-            title: model.title,
-            defaultValue: "Cancel {{title}} download",
-          }),
+          cancelLabel: t(
+            progress.preparation
+              ? "settings.refineModels.actions.cancelPreparation"
+              : "settings.refineModels.actions.cancelDownload",
+            {
+              title: model.title,
+              defaultValue: progress.preparation
+                ? "Cancel {{title}} preparation"
+                : "Cancel {{title}} download",
+            },
+          ),
+          ...(progress.preparation
+            ? {
+                cancelConfirmLabel: t(
+                  "settings.refineModels.actions.cancelPreparationConfirm",
+                  { defaultValue: "Cancel preparation?" },
+                ),
+                cancelConfirmDetail: t(
+                  "settings.refineModels.actions.cancelPreparationDetail",
+                  {
+                    defaultValue:
+                      "Your saved model choice is retained. You can retry preparation from this card.",
+                  },
+                ),
+                cancelConfirmActionLabel: t(
+                  "settings.refineModels.actions.confirmCancelPreparation",
+                  { defaultValue: "Cancel preparation" },
+                ),
+                cancelKeepLabel: t(
+                  "settings.refineModels.actions.keepPreparing",
+                  { defaultValue: "Keep preparing" },
+                ),
+              }
+            : {}),
         }
       : { cancelling: isCancelling };
 
     if (isCancelling) {
       return {
-        label: t("settings.refineModels.actions.cancelling", {
-          defaultValue: "Cancelling download...",
-        }),
+        label: t(
+          progress.preparation
+            ? "settings.refineModels.actions.cancellingPreparation"
+            : "settings.refineModels.actions.cancelling",
+          {
+            defaultValue: progress.preparation
+              ? "Cancelling preparation..."
+              : "Cancelling download...",
+          },
+        ),
         detail: model.runtime_label,
         indeterminate: true,
         cancelling: true,
@@ -1365,20 +1430,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
       };
     }
 
-    if (progress.stage === "installing_ollama") {
-      return {
-        label: t("settings.refineModels.actions.installingOllama", {
-          defaultValue: "Installing Ollama...",
-        }),
-        detail: t("settings.refineModels.actions.installingOllamaDetail", {
-          defaultValue: "Local refine runtime",
-        }),
-        indeterminate: true,
-        ...cancelFields,
-      };
-    }
-
-    if (progress.stage === "starting_ollama") {
+    if (progress.stage === "starting_runtime") {
       return {
         label: t("settings.refineModels.actions.startingOllama", {
           defaultValue: "Starting Ollama...",
@@ -1539,7 +1591,9 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                 )}
                 subline={buildSubline(model) || undefined}
                 headerBadges={buildHeaderBadges(model)}
+                headerBadgesMaxVisible={3}
                 description={description || undefined}
+                statusMessage={model.readiness_issues.join(" ") || undefined}
                 capabilityChips={buildCapabilityChips(model)}
                 footerMetaItems={buildMetaItems(model)}
                 footerMetaIcon={<Cpu className="h-3.5 w-3.5" />}
@@ -1548,19 +1602,53 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                 trailing={getTrailing(model)}
                 downloadState={downloadState}
                 footerExtra={
-                  confirmingDeleteRuntimeId === model.runtime_model_id
-                    ? renderRefineDeleteConfirm(model)
-                    : null
+                  confirmingDeleteRuntimeId === model.runtime_model_id ? (
+                    renderRefineDeleteConfirm(model)
+                  ) : model.can_prepare &&
+                    (model.installed || model.selected) &&
+                    model.can_select ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`Select ${model.title}`}
+                      aria-disabled={
+                        isBusy ||
+                        model.readiness_status === "preparing" ||
+                        (model.selected && model.readiness_status === "ready")
+                      }
+                      className="min-h-11 shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (!isBusy) handleCardClick(model);
+                      }}
+                    >
+                      {isBusy || model.readiness_status === "preparing"
+                        ? t("storyAudio.status.preparing", {
+                            defaultValue: "Preparing",
+                          })
+                        : model.selected && model.readiness_status === "ready"
+                          ? t("common.selected", { defaultValue: "Selected" })
+                          : model.selected
+                            ? t("common.retry", { defaultValue: "Retry" })
+                            : t("common.select", { defaultValue: "Select" })}
+                    </Button>
+                  ) : null
                 }
                 onClick={
-                  model.active ||
+                  (!model.requires_api_key &&
+                    !model.can_select &&
+                    !model.downloadable) ||
+                  (model.selected &&
+                    (!model.can_prepare ||
+                      model.readiness_status === "ready")) ||
                   isBusy ||
                   confirmingDeleteRuntimeId === model.runtime_model_id
                     ? undefined
                     : () => handleCardClick(model)
                 }
                 disabled={isBusy && !downloadState?.onCancel}
-                active={model.active}
+                active={model.selected}
               />
             );
           })}
@@ -1692,7 +1780,9 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                         variant={provider.available ? "success" : "secondary"}
                       >
                         {provider.available
-                          ? t("settings.refineModels.badges.ready")
+                          ? t("settings.refineModels.badges.available", {
+                              defaultValue: "Available",
+                            })
                           : t("settings.refineModels.badges.needsSetup")}
                       </Badge>
                     </div>
@@ -1732,7 +1822,33 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
 
             {error ? (
               <div className="rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-sm text-[var(--danger)]">
-                {error}
+                <p role="alert">{error}</p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2 min-h-11"
+                  onClick={() => void loadCatalog()}
+                >
+                  {t("common.retry", { defaultValue: "Retry" })}
+                </Button>
+              </div>
+            ) : null}
+
+            {readinessError ? (
+              <div className="rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-sm text-[var(--danger)]">
+                <p role="alert">{readinessError}</p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2 min-h-11"
+                  onClick={() => void refreshReadiness()}
+                >
+                  {t("settings.refineModels.retryStatus", {
+                    defaultValue: "Retry model status",
+                  })}
+                </Button>
               </div>
             ) : null}
 
@@ -1748,7 +1864,13 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
               <div className="space-y-6">
                 {renderSection(
                   "Downloaded Models",
-                  t("settings.refineModels.sections.readyNowLocalDescription"),
+                  t(
+                    "settings.refineModels.sections.installedLocalDescription",
+                    {
+                      defaultValue:
+                        "Installed models can be selected to prepare their runtime. Native readiness is shown separately.",
+                    },
+                  ),
                   downloadedModels,
                   t("settings.refineModels.sections.readyNowEmpty"),
                   t("settings.refineModels.sections.readyNowEmptyDescription"),
@@ -1797,6 +1919,7 @@ const RefineModelsSettings: React.FC<RefineModelsSettingsProps> = ({
                   providerId="vox_jot_local"
                   downloadState={buildDownloadState({
                     runtime_model_id: customImport.modelId,
+                    runtime_provider_id: "vox_jot_local",
                     runtime_label:
                       voxJotLocalProvider?.label ?? "Vox Jot Local",
                     title: customImport.repoId,
@@ -1947,11 +2070,17 @@ const RefineApiKeyDialog: React.FC<{
 }) => {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogFocusTrap({
-    enabled: open,
-    containerRef: dialogRef,
-    initialFocusSelector: "input",
-  });
+  useLayoutEffect(() => {
+    if (!open) return;
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    dialogRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    return () => {
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -2037,7 +2166,6 @@ const RefineApiKeyDialog: React.FC<{
               defaultValue: "Paste API key",
             })}
             disabled={busy}
-            autoFocus
             autoComplete="off"
           />
         </label>

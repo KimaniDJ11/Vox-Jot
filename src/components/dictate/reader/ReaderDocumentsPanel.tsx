@@ -1,18 +1,22 @@
+import {
+  getActiveTtsPresetId,
+  getTtsVoiceContextKey,
+} from "@/lib/ttsVoiceSelection";
 import { copyTextOutput } from "../../../lib/textOutput";
 import { useReaderUnitAudio } from "./useReaderUnitAudio";
 import {
   renderReaderPage,
   exportReaderAudiobook,
   type ReaderAudiobookFormat,
-  listReaderDocuments,
   readReaderDocument,
   removeStoredReaderDocument,
-  speakReaderTextWithPreset,
+  speakReaderDocumentText,
 } from "./readerCommands";
 import React, {
   useState,
   useRef,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
 } from "react";
@@ -22,26 +26,26 @@ import type {
 } from "../file-workspace/types";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
-import { useSettingsSlice } from "@/hooks/useSettings";
+import { useReaderLibrary } from "./useReaderLibrary";
+import { useReaderDocumentSession } from "./useReaderDocumentSession";
+import type { ReaderRequestScope } from "./ReaderDocumentSession";
+import type { ReaderLibraryItem } from "./readerLibrary";
 import {
-  type ReaderLibraryItem,
-  loadReaderLibrary,
-  saveReaderLibrary,
-} from "@/lib/readerLibraryStorage";
-import {
-  type ReaderDocument,
   type ReaderAudioCacheStatus,
+  type ReaderAlignmentOutcome,
   type ReaderAudioCacheUnit,
   commands,
 } from "@/bindings";
+import { VoiceInventoryStatus } from "@/components/settings/general/listen/VoiceInventoryStatus";
 import { useTtsVoiceCatalog } from "@/hooks/useTtsVoiceCatalog";
+import { SpeechResourceStatus } from "@/components/settings/general/listen/SpeechResourceStatus";
 import {
   loadReaderLastDocumentVoice,
   loadReaderDocumentState,
   saveReaderLastDocumentVoice,
   saveReaderDocumentState,
 } from "./readerDocumentState";
-import { type ReaderRenderedPage, ReaderPageView } from "./ReaderPageView";
+import { ReaderPageView } from "./ReaderPageView";
 import {
   clampIndex,
   normalizeReaderPlaybackRate,
@@ -52,14 +56,7 @@ import {
   readerLanguageLabel,
   formatBytes,
 } from "./readerPresentation";
-import {
-  upsertReaderLibraryItem,
-  readerItemFromDocument,
-  readerLibraryAfterNativeList,
-  readerLibraryWithoutItem,
-  readerRequestIsCurrent,
-  sortReaderLibrary,
-} from "./readerLibrary";
+import { sortReaderLibrary } from "./readerLibrary";
 import { readerErrorMessage } from "../file-workspace/errors";
 import {
   READER_DOCUMENT_EXTENSIONS,
@@ -71,7 +68,10 @@ import {
   sectionChunks,
   readingUnitId,
 } from "./readerReadingUnits";
-import { useReaderPlayback } from "./useReaderPlayback";
+import {
+  useReaderPlayback,
+  type ReaderPlaybackController,
+} from "./useReaderPlayback";
 import type { ModelListControlOption } from "@/components/model-hub/ModelListControls";
 import {
   AlertCircle,
@@ -118,20 +118,35 @@ export const ReaderDocumentsPanel: React.FC<{
   onCanUsePageViewChange,
 }) => {
   const { t } = useTranslation();
-  const { tts_active_preset_id: activeTtsPresetId } = useSettingsSlice([
-    "tts_active_preset_id",
-  ] as const);
-  const [library, setLibrary] = useState<ReaderLibraryItem[]>(() =>
-    loadReaderLibrary(),
+  const {
+    library,
+    loading: libraryLoading,
+    error: libraryError,
+    refresh: refreshLibrary,
+    retry: retryLibrary,
+  } = useReaderLibrary();
+  const {
+    session,
+    document: activeDocument,
+    revision,
+    opening,
+    removing: removingIds,
+    pages: pageState,
+  } = useReaderDocumentSession();
+  const isRemovingActive =
+    !!activeDocument && removingIds.has(activeDocument.id);
+  const documentScope = useMemo(
+    () => session.scope(activeDocument),
+    [session, activeDocument, revision, opening, isRemovingActive],
   );
-  const libraryEpochRef = useRef(0);
-  const openGenerationRef = useRef(0);
-  const [activeDocument, setActiveDocument] = useState<ReaderDocument | null>(
-    null,
+  const playerRef = useRef<ReaderPlaybackController | null>(null);
+  const copyFeedbackTimerRef = useRef<number | null>(null);
+  const [removalErrors, setRemovalErrors] = useState<Record<string, string>>(
+    {},
   );
   const [activeSectionIndex, setActiveSectionIndex] = useState(0);
   const [readerRestoreIndex, setReaderRestoreIndex] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const isLoading = opening !== null;
   const [isExportingAudio, setIsExportingAudio] = useState(false);
   const [error, setError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState(false);
@@ -143,8 +158,16 @@ export const ReaderDocumentsPanel: React.FC<{
   const [sectionDisabled, setSectionDisabled] = useState<
     Record<number, boolean>
   >({});
-  const { presets, presetVoices, ttsModels, createPresetFromVoice } =
-    useTtsVoiceCatalog();
+  const {
+    presets,
+    presetVoices,
+    ttsModels,
+    createPresetFromVoice,
+    voiceInventory,
+    resourceIssues,
+    voiceSettings,
+  } = useTtsVoiceCatalog();
+  const activeTtsPresetId = getActiveTtsPresetId(voiceSettings);
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(() =>
     loadReaderLastDocumentVoice(),
   );
@@ -153,6 +176,8 @@ export const ReaderDocumentsPanel: React.FC<{
   const [audioCacheStatus, setAudioCacheStatus] =
     useState<ReaderAudioCacheStatus | null>(null);
   const [isPreparingReaderAudio, setIsPreparingReaderAudio] = useState(false);
+  const [alignmentOutcome, setAlignmentOutcome] =
+    useState<ReaderAlignmentOutcome | null>(null);
   const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(
     null,
   );
@@ -160,20 +185,7 @@ export const ReaderDocumentsPanel: React.FC<{
   // Audiobook export dialog (gap: m4b/mp3 + chapters).
   const [audiobookFormat, setAudiobookFormat] =
     useState<ReaderAudiobookFormat>("m4b");
-  // Rendered PDF pages for the page view (gap: in-page geometry highlighting).
-  const [renderedPages, setRenderedPages] = useState<
-    Map<number, ReaderRenderedPage>
-  >(() => new Map());
-  const renderedPagesRef = useRef<Map<number, ReaderRenderedPage>>(new Map());
-  const [renderedPageErrors, setRenderedPageErrors] = useState<
-    Map<number, string>
-  >(() => new Map());
-  const renderingPagesRef = useRef<Set<number>>(new Set());
-  const [renderingPages, setRenderingPages] = useState<Set<number>>(
-    () => new Set(),
-  );
   const lastProgressSaveRef = useRef(0);
-  const activeReaderDocumentIdRef = useRef<string | null>(null);
   // Continuous-scroll reading surface: the whole document renders at once and
   // the player auto-scrolls to keep the spoken sentence in view. `autoFollow`
   // turns off when the reader scrolls away by hand (so we stop yanking them
@@ -183,17 +195,27 @@ export const ReaderDocumentsPanel: React.FC<{
   const programmaticScrollTimerRef = useRef<number | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
 
-  useEffect(() => {
-    activeReaderDocumentIdRef.current = activeDocument?.id ?? null;
-  }, [activeDocument?.id]);
-
-  // A freshly opened document should follow playback again.
-  useEffect(() => {
+  // A visit owns every pending result, including reopening the same stored ID.
+  useLayoutEffect(() => {
+    setAudioCacheStatus(null);
+    setAlignmentOutcome(null);
+    setIsPreparingReaderAudio(false);
+    setIsExportingAudio(false);
+    setCopyFeedback(false);
     setAutoFollow(true);
-  }, [activeDocument?.id]);
+    if (copyFeedbackTimerRef.current !== null)
+      window.clearTimeout(copyFeedbackTimerRef.current);
+    copyFeedbackTimerRef.current = null;
+    if (programmaticScrollTimerRef.current !== null)
+      window.clearTimeout(programmaticScrollTimerRef.current);
+    programmaticScrollTimerRef.current = null;
+    programmaticScrollRef.current = false;
+  }, [revision]);
 
   useEffect(
     () => () => {
+      if (copyFeedbackTimerRef.current !== null)
+        window.clearTimeout(copyFeedbackTimerRef.current);
       if (programmaticScrollTimerRef.current !== null) {
         window.clearTimeout(programmaticScrollTimerRef.current);
       }
@@ -223,51 +245,21 @@ export const ReaderDocumentsPanel: React.FC<{
         return normalizedActivePresetId;
       }
 
-      return presets[0]?.id ?? null;
+      return null;
     },
     [activeTtsPresetId, presets],
   );
 
-  const persistLibrary = useCallback((items: ReaderLibraryItem[]) => {
-    libraryEpochRef.current += 1;
-    setLibrary(items);
-    saveReaderLibrary(items);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const requestedEpoch = libraryEpochRef.current;
-    listReaderDocuments()
-      .then((items) => {
-        if (cancelled) return;
-        const next = readerLibraryAfterNativeList(
-          items,
-          requestedEpoch,
-          libraryEpochRef.current,
-        );
-        if (next) persistLibrary(next);
-      })
-      .catch((err) => {
-        console.warn("Failed to load Reader document library:", err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [persistLibrary]);
-
   // Initialize the reader's document voice from the last Reader voice, then the
-  // active Listen preset / first preset.
+  // explicitly active Listen preset, otherwise its configured default.
   useEffect(() => {
     setSelectedPresetId((current) => resolveDocumentVoicePresetId(current));
   }, [resolveDocumentVoicePresetId]);
 
   useEffect(() => {
-    if (presets.length === 0) return;
     const validPresetIds = new Set(presets.map((preset) => preset.id));
     setSelectedPresetId((current) =>
-      current && !validPresetIds.has(current)
-        ? (presets[0]?.id ?? null)
-        : current,
+      current && !validPresetIds.has(current) ? null : current,
     );
     setSectionVoices((current) => {
       let changed = false;
@@ -285,14 +277,17 @@ export const ReaderDocumentsPanel: React.FC<{
 
   const loadDocument = useCallback(
     async (path: string) => {
-      const generation = openGenerationRef.current + 1;
-      openGenerationRef.current = generation;
+      playerRef.current?.stop();
+      const request = session.beginOpen(path);
       onSplitViewChange("viewer");
-      setIsLoading(true);
       setError("");
       try {
-        const document = await readReaderDocument(path);
-        if (!readerRequestIsCurrent(generation, openGenerationRef.current)) {
+        const visit = await session.reserveOpen(request);
+        if (!visit) return;
+        const document = await readReaderDocument(path, visit);
+        refreshLibrary();
+        if (!session.isOpening(request)) {
+          session.discardOpen(document);
           return;
         }
         const documentState = loadReaderDocumentState(document.id);
@@ -309,16 +304,11 @@ export const ReaderDocumentsPanel: React.FC<{
           typeof savedProgress?.positionMs === "number"
             ? Math.max(0, Math.trunc(savedProgress.positionMs))
             : 0;
-        setActiveDocument(document);
+        if (!session.acceptOpen(request, document)) return;
         setActiveSectionIndex(nextSectionIndex);
         setReaderRestoreIndex(restoreIndex);
         setReaderRestorePositionMs(restorePositionMs);
         onViewModeChange("text");
-        renderedPagesRef.current = new Map();
-        setRenderedPages(renderedPagesRef.current);
-        setRenderedPageErrors(new Map());
-        renderingPagesRef.current = new Set();
-        setRenderingPages(new Set());
         setSectionVoices(documentState.sectionVoices ?? {});
         setSectionDisabled(documentState.sectionDisabled ?? {});
         setSelectedPresetId(
@@ -338,11 +328,9 @@ export const ReaderDocumentsPanel: React.FC<{
             : "auto",
         );
         setAudioCacheStatus(null);
-        persistLibrary(
-          upsertReaderLibraryItem(library, readerItemFromDocument(document)),
-        );
+        setAlignmentOutcome(null);
       } catch (err) {
-        if (!readerRequestIsCurrent(generation, openGenerationRef.current)) {
+        if (!session.isOpening(request)) {
           return;
         }
         setError(
@@ -354,36 +342,49 @@ export const ReaderDocumentsPanel: React.FC<{
           ),
         );
       } finally {
-        if (readerRequestIsCurrent(generation, openGenerationRef.current)) {
-          setIsLoading(false);
-        }
+        session.finishOpen(request);
       }
     },
     [
-      library,
       onSplitViewChange,
       onViewModeChange,
-      persistLibrary,
+      refreshLibrary,
       resolveDocumentVoicePresetId,
+      session,
       t,
     ],
   );
 
   const pickDocument = useCallback(async () => {
-    const filePath = await open({
-      multiple: false,
-      filters: [
-        {
-          name: t("dictate.reader.documentDialogLabel", {
-            defaultValue: "Documents",
-          }),
-          extensions: READER_DOCUMENT_EXTENSIONS,
-        },
-      ],
-    });
-    if (!filePath || Array.isArray(filePath)) return;
-    await loadDocument(filePath);
-  }, [loadDocument, t]);
+    const intent = session.request(session.intent(), "open:picker")!;
+    try {
+      const filePath = await open({
+        multiple: false,
+        filters: [
+          {
+            name: t("dictate.reader.documentDialogLabel", {
+              defaultValue: "Documents",
+            }),
+            extensions: READER_DOCUMENT_EXTENSIONS,
+          },
+        ],
+      });
+      if (!filePath || Array.isArray(filePath) || !intent.isCurrent()) return;
+      await loadDocument(filePath);
+    } catch (err) {
+      if (intent.isCurrent())
+        setError(
+          readerErrorMessage(
+            err,
+            t("dictate.reader.errors.openFailed", {
+              defaultValue: "Failed to open document.",
+            }),
+          ),
+        );
+    } finally {
+      intent.finish();
+    }
+  }, [loadDocument, session, t]);
 
   useEffect(() => {
     const handleDrop = (event: Event) => {
@@ -516,42 +517,105 @@ export const ReaderDocumentsPanel: React.FC<{
   const totalSectionCount = cleanedSections.length;
   const normalizedLanguage =
     documentLanguage && documentLanguage !== "auto" ? documentLanguage : null;
+  const usedPresetIds = useMemo(
+    () => [...new Set(readerAudioUnits.map((unit) => unit.preset_id))],
+    [readerAudioUnits],
+  );
+  const voiceContextKey = useMemo(
+    () => getTtsVoiceContextKey(voiceSettings, usedPresetIds),
+    [
+      voiceSettings.tts_voice_selection,
+      voiceSettings.tts_voice_presets,
+      usedPresetIds,
+    ],
+  );
+  const audioContext = useMemo(
+    () => ({
+      documentScope,
+      units: readerAudioUnits,
+      playbackRate,
+      language: normalizedLanguage,
+      voiceContextKey,
+    }),
+    [
+      documentScope,
+      readerAudioUnits,
+      playbackRate,
+      normalizedLanguage,
+      voiceContextKey,
+    ],
+  );
+  const committedAudioContextRef = useRef<object | null>(null);
+  const audioScope = useMemo<ReaderRequestScope | null>(
+    () =>
+      documentScope
+        ? {
+            visit: documentScope.visit,
+            isCurrent: () =>
+              documentScope.isCurrent() &&
+              committedAudioContextRef.current === audioContext,
+          }
+        : null,
+    [documentScope, audioContext],
+  );
+
+  useLayoutEffect(() => {
+    committedAudioContextRef.current = audioContext;
+    session.invalidateRequests("audio:");
+    playerRef.current?.pause();
+    setAudioCacheStatus(null);
+    setAlignmentOutcome(null);
+    setIsPreparingReaderAudio(false);
+    setIsExportingAudio(false);
+    return () => {
+      if (committedAudioContextRef.current === audioContext)
+        committedAudioContextRef.current = null;
+    };
+  }, [session, audioContext]);
 
   const refreshReaderAudioCacheStatus = useCallback(async () => {
-    const documentId = activeDocument?.id ?? null;
-    if (!documentId) {
-      setAudioCacheStatus(null);
-      return null;
-    }
+    const request = session.request(audioScope, "audio:status");
+    if (!request || !activeDocument) return null;
     try {
       const result = await commands.getReaderAudioCacheStatus(
-        documentId,
+        activeDocument.handle,
         readerAudioUnits,
         playbackRate,
         normalizedLanguage,
       );
+      if (!request.isCurrent()) return null;
       if (result.status === "error") {
         console.warn("Failed to read Reader audio cache status:", result.error);
         return null;
       }
-      if (activeReaderDocumentIdRef.current === documentId) {
-        setAudioCacheStatus(result.data);
-      }
+      setAudioCacheStatus(result.data);
       return result.data;
     } catch (err) {
-      console.warn("Failed to read Reader audio cache status:", err);
+      if (request.isCurrent())
+        console.warn("Failed to read Reader audio cache status:", err);
       return null;
     }
-  }, [activeDocument?.id, normalizedLanguage, playbackRate, readerAudioUnits]);
+  }, [
+    activeDocument,
+    audioScope,
+    session,
+    normalizedLanguage,
+    playbackRate,
+    readerAudioUnits,
+  ]);
 
   useEffect(() => {
     void refreshReaderAudioCacheStatus();
   }, [refreshReaderAudioCacheStatus]);
 
-  const selectDocumentVoice = useCallback((presetId: string | null) => {
-    setSelectedPresetId(presetId);
-    saveReaderLastDocumentVoice(presetId);
-  }, []);
+  const selectDocumentVoice = useCallback(
+    (presetId: string | null) => {
+      if (!documentScope?.isCurrent()) return;
+      setSelectedPresetId(presetId);
+      saveReaderLastDocumentVoice(presetId);
+    },
+    [documentScope],
+  );
 
   const readAllSections = useCallback(() => {
     setSectionDisabled({});
@@ -581,12 +645,16 @@ export const ReaderDocumentsPanel: React.FC<{
     ) {
       return;
     }
-    void commands.ttsStop();
+    const request = session.nativeRequest(audioScope, "prepare");
+    if (!request) return;
+    playerRef.current?.stop();
     setIsPreparingReaderAudio(true);
+    setAlignmentOutcome(null);
     setError("");
     try {
       const result = await commands.prepareReaderAudioCache(
-        activeDocument.id,
+        request.work,
+        activeDocument.handle,
         readerAudioUnits,
         playbackRate,
         normalizedLanguage,
@@ -601,8 +669,12 @@ export const ReaderDocumentsPanel: React.FC<{
           ),
         );
       }
-      await refreshReaderAudioCacheStatus();
+      if (request.isCurrent()) {
+        setAlignmentOutcome(result.data.alignment);
+        await refreshReaderAudioCacheStatus();
+      }
     } catch (err) {
+      if (!request.isCurrent()) return;
       setError(
         readerErrorMessage(
           err,
@@ -612,10 +684,13 @@ export const ReaderDocumentsPanel: React.FC<{
         ),
       );
     } finally {
-      setIsPreparingReaderAudio(false);
+      if (request.isCurrent()) setIsPreparingReaderAudio(false);
+      request.finish();
     }
   }, [
     activeDocument,
+    session,
+    audioScope,
     isPreparingReaderAudio,
     normalizedLanguage,
     playbackRate,
@@ -625,7 +700,9 @@ export const ReaderDocumentsPanel: React.FC<{
   ]);
 
   const { loadUnit, prefetchUnit } = useReaderUnitAudio({
-    documentId: activeDocument?.id ?? null,
+    document: activeDocument?.handle ?? null,
+    sessionKey: revision,
+    scope: audioScope,
     playbackRate,
     language: normalizedLanguage,
     onRendered: refreshReaderAudioCacheStatus,
@@ -633,6 +710,7 @@ export const ReaderDocumentsPanel: React.FC<{
 
   const handlePlaybackError = useCallback(
     (err: unknown) => {
+      if (!documentScope?.isCurrent()) return;
       setError(
         readerErrorMessage(
           err,
@@ -642,14 +720,14 @@ export const ReaderDocumentsPanel: React.FC<{
         ),
       );
     },
-    [t],
+    [documentScope, t],
   );
 
   // Persist fine-grained progress (throttled) for resume.
   const handleReaderProgress = useCallback(
     (unitIndex: number, posMs: number) => {
-      const documentId = activeReaderDocumentIdRef.current;
-      if (!documentId) return;
+      if (!documentScope?.isCurrent() || !activeDocument) return;
+      const documentId = activeDocument.id;
       const now = Date.now();
       if (posMs !== 0 && now - lastProgressSaveRef.current < 1500) return;
       lastProgressSaveRef.current = now;
@@ -663,14 +741,14 @@ export const ReaderDocumentsPanel: React.FC<{
         },
       });
     },
-    [readingUnits, activeSectionIndex],
+    [readingUnits, activeSectionIndex, documentScope, activeDocument],
   );
 
   const player = useReaderPlayback({
     units: readingUnits,
     initialIndex: readerRestoreIndex,
     initialPositionMs: readerRestorePositionMs,
-    resetKey: activeDocument?.id ?? null,
+    resetKey: String(revision),
     loadUnit,
     prefetchUnit,
     onError: handlePlaybackError,
@@ -707,7 +785,6 @@ export const ReaderDocumentsPanel: React.FC<{
   const selectedReaderLanguageLabel = readerLanguageLabel(documentLanguage);
   // Stable handle to the player so the per-section memo's `onSeek` prop never
   // changes identity (the controller object is recreated every render).
-  const playerRef = useRef(player);
   playerRef.current = player;
   // Center a unit by id. Works regardless of play state (so scrubbing/seeking
   // moves the view too), and marks the scroll as programmatic so the hand-scroll
@@ -743,72 +820,41 @@ export const ReaderDocumentsPanel: React.FC<{
   }, []);
 
   // Clicking a sentence reads from there (Speechify-style), in any state.
-  const seekToReadingUnit = useCallback((unitIndex: number) => {
-    setError("");
-    setAutoFollow(true);
-    playerRef.current.playAt(unitIndex);
-  }, []);
+  const seekToReadingUnit = useCallback(
+    (unitIndex: number) => {
+      if (!session.scope(session.getSnapshot().document)?.isCurrent()) return;
+      setError("");
+      setAutoFollow(true);
+      playerRef.current?.playAt(unitIndex);
+    },
+    [session],
+  );
 
-  // Render a PDF page (image + word bboxes) for the page view, on demand.
+  // The existing document session owns cache, pending state and native identity.
   const requestReaderPage = useCallback(
     (pageIndex: number) => {
-      const documentId = activeDocument?.id;
-      if (
-        !documentId ||
-        pageIndex < 0 ||
-        renderedPagesRef.current.has(pageIndex) ||
-        renderingPagesRef.current.has(pageIndex)
-      ) {
-        return;
-      }
-      setRenderedPageErrors((current) => {
-        if (!current.has(pageIndex)) return current;
-        const next = new Map(current);
-        next.delete(pageIndex);
-        return next;
-      });
-      renderingPagesRef.current.add(pageIndex);
-      setRenderingPages(new Set(renderingPagesRef.current));
-      void (async () => {
-        try {
-          const page = await renderReaderPage(documentId, pageIndex);
-          if (activeReaderDocumentIdRef.current !== documentId) return;
-          setRenderedPages((current) => {
-            const next = new Map(current);
-            next.set(pageIndex, page);
-            renderedPagesRef.current = next;
-            return next;
-          });
-          setRenderedPageErrors((current) => {
-            if (!current.has(pageIndex)) return current;
-            const next = new Map(current);
-            next.delete(pageIndex);
-            return next;
-          });
-        } catch (err) {
-          if (activeReaderDocumentIdRef.current !== documentId) return;
-          const message = readerErrorMessage(
-            err,
+      void session.renderPage(
+        documentScope,
+        pageIndex,
+        renderReaderPage,
+        (error) =>
+          readerErrorMessage(
+            error,
             t("dictate.reader.errors.pageRenderFailed", {
               defaultValue: "Failed to render Reader page.",
             }),
-          );
-          setRenderedPageErrors((current) => {
-            const next = new Map(current);
-            next.set(pageIndex, message);
-            return next;
-          });
-          setError(message);
-        } finally {
-          if (activeReaderDocumentIdRef.current === documentId) {
-            renderingPagesRef.current.delete(pageIndex);
-            setRenderingPages(new Set(renderingPagesRef.current));
-          }
-        }
-      })();
+          ),
+      );
     },
-    [activeDocument?.id, t],
+    [documentScope, session, t],
   );
+  // Visibility belongs to this stable Reader owner. A child component's
+  // development remount must not cancel/restart an otherwise current render.
+  const pageViewActive = splitView === "viewer" && readerViewMode === "page";
+  useLayoutEffect(() => {
+    if (!pageViewActive) session.cancelPages(documentScope);
+    return () => session.cancelPages(documentScope);
+  }, [documentScope, pageViewActive, session]);
 
   // Follow the narration: re-center whenever the playing unit advances. Guarded
   // to playing/paused so it never fires on initial mount (explicit seeks below
@@ -851,7 +897,7 @@ export const ReaderDocumentsPanel: React.FC<{
   }, [activeDocument, activeSectionIndex, currentReadingUnit?.sectionIndex]);
 
   useEffect(() => {
-    if (!activeDocument) return;
+    if (!documentScope?.isCurrent() || !activeDocument) return;
     saveReaderDocumentState(activeDocument.id, {
       sectionVoices,
       sectionDisabled,
@@ -866,6 +912,7 @@ export const ReaderDocumentsPanel: React.FC<{
     selectedPresetId,
     playbackRate,
     documentLanguage,
+    documentScope,
   ]);
   // Note: reading progress (unit index + position) is persisted by the player's
   // throttled `onProgress` (handleReaderProgress), so we don't double-write it
@@ -880,80 +927,102 @@ export const ReaderDocumentsPanel: React.FC<{
         })
       : null;
 
+  useLayoutEffect(() => {
+    session.invalidateRequests("copy");
+    setCopyFeedback(false);
+    if (copyFeedbackTimerRef.current !== null)
+      window.clearTimeout(copyFeedbackTimerRef.current);
+    copyFeedbackTimerRef.current = null;
+  }, [session, activeSectionIndex]);
+
   const copyDocumentText = useCallback(async () => {
     const text = currentSection?.text ?? activeDocument?.text ?? "";
     if (!text.trim()) return;
+    const request = session.request(documentScope, "copy");
+    if (!request) return;
     try {
       await copyTextOutput(text);
+      if (!request.isCurrent()) return;
       setCopyFeedback(true);
-      window.setTimeout(() => setCopyFeedback(false), 1600);
+      if (copyFeedbackTimerRef.current !== null)
+        window.clearTimeout(copyFeedbackTimerRef.current);
+      copyFeedbackTimerRef.current = window.setTimeout(() => {
+        if (!request.isCurrent()) return;
+        setCopyFeedback(false);
+        copyFeedbackTimerRef.current = null;
+      }, 1600);
     } catch {
-      setError(
-        t("dictate.reader.errors.copyFailed", {
-          defaultValue: "Failed to copy document text.",
-        }),
-      );
+      if (request.isCurrent())
+        setError(
+          t("dictate.reader.errors.copyFailed", {
+            defaultValue: "Failed to copy document text.",
+          }),
+        );
     }
-  }, [activeDocument?.text, currentSection?.text, t]);
+  }, [activeDocument?.text, currentSection?.text, documentScope, session, t]);
 
   // Export a chaptered audiobook (m4b/mp3) or a flat WAV. Chapters are the
   // enabled sections; reuses the per-unit audio cache so a prepared document
   // exports without re-synthesizing.
   const exportReaderAudio = useCallback(async () => {
-    if (!activeDocument || readingUnits.length === 0) return;
+    if (!activeDocument || readingUnits.length === 0 || isExportingAudio)
+      return;
+    const request = session.nativeRequest(audioScope, "export");
+    if (!request) return;
     const format = audiobookFormat;
-    const target = await save({
-      defaultPath: `${stripExtension(activeDocument.name)}.${format}`,
-      filters: [
-        {
-          name:
-            format === "wav"
-              ? t("dictate.reader.audioExportDialogLabel", {
-                  defaultValue: "WAV audio",
-                })
-              : t("dictate.reader.audiobookDialogLabel", {
-                  defaultValue: "Audiobook",
-                }),
-          extensions: [format],
-        },
-      ],
-    });
-    if (!target) return;
-
-    // Group reading units into chapters by section (in document order).
-    const chapterMap = new Map<
-      number,
-      { title: string; units: ReaderAudioCacheUnit[] }
-    >();
-    for (const unit of readingUnits) {
-      const sectionIndex = unit.sectionIndex ?? 0;
-      let chapter = chapterMap.get(sectionIndex);
-      if (!chapter) {
-        const title =
-          cleanedSections.find((section) => section.index === sectionIndex)
-            ?.title ??
-          t("dictate.reader.sectionFallbackTitle", {
-            defaultValue: "Section {{n}}",
-            n: sectionIndex + 1,
-          });
-        chapter = { title, units: [] };
-        chapterMap.set(sectionIndex, chapter);
-      }
-      chapter.units.push({
-        id: unit.id,
-        text: unit.text,
-        preset_id: unit.presetId,
-      });
-    }
-    const chapters = [...chapterMap.entries()]
-      .sort(([a], [b]) => a - b)
-      .map(([, chapter]) => chapter);
-
     setIsExportingAudio(true);
     setError("");
     try {
+      const target = await save({
+        defaultPath: `${stripExtension(activeDocument.name)}.${format}`,
+        filters: [
+          {
+            name:
+              format === "wav"
+                ? t("dictate.reader.audioExportDialogLabel", {
+                    defaultValue: "WAV audio",
+                  })
+                : t("dictate.reader.audiobookDialogLabel", {
+                    defaultValue: "Audiobook",
+                  }),
+            extensions: [format],
+          },
+        ],
+      });
+      if (!target || !request.isCurrent()) return;
+
+      // Group reading units into chapters by section (in document order).
+      const chapterMap = new Map<
+        number,
+        { title: string; units: ReaderAudioCacheUnit[] }
+      >();
+      for (const unit of readingUnits) {
+        const sectionIndex = unit.sectionIndex ?? 0;
+        let chapter = chapterMap.get(sectionIndex);
+        if (!chapter) {
+          const title =
+            cleanedSections.find((section) => section.index === sectionIndex)
+              ?.title ??
+            t("dictate.reader.sectionFallbackTitle", {
+              defaultValue: "Section {{n}}",
+              n: sectionIndex + 1,
+            });
+          chapter = { title, units: [] };
+          chapterMap.set(sectionIndex, chapter);
+        }
+        chapter.units.push({
+          id: unit.id,
+          text: unit.text,
+          preset_id: unit.presetId,
+        });
+      }
+      const chapters = [...chapterMap.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([, chapter]) => chapter);
+
       await exportReaderAudiobook({
-        documentId: activeDocument.id,
+        work: request.work,
+        document: activeDocument.handle,
         chapters,
         outputPath: target,
         format,
@@ -964,6 +1033,7 @@ export const ReaderDocumentsPanel: React.FC<{
         coverDataUrl: activeDocument.thumbnail_data_url,
       });
     } catch (err) {
+      if (!request.isCurrent()) return;
       setError(
         readerErrorMessage(
           err,
@@ -973,10 +1043,14 @@ export const ReaderDocumentsPanel: React.FC<{
         ),
       );
     } finally {
-      setIsExportingAudio(false);
+      if (request.isCurrent()) setIsExportingAudio(false);
+      request.finish();
     }
   }, [
     activeDocument,
+    audioScope,
+    session,
+    isExportingAudio,
     audiobookFormat,
     cleanedSections,
     normalizedLanguage,
@@ -987,41 +1061,44 @@ export const ReaderDocumentsPanel: React.FC<{
 
   const removeLibraryItem = useCallback(
     async (item: ReaderLibraryItem) => {
+      if (removingIds.has(item.id)) return;
+      if (activeDocument?.id === item.id) player.stop();
+      const request = session.beginRemoval(item.id, item.path);
+      if (!request) return;
+      setRemovalErrors((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
       try {
         await removeStoredReaderDocument(item.id);
+        refreshLibrary();
+        if (!session.isRemoving(request)) return;
+        setConfirmingRemoveId((current) =>
+          current === item.id ? null : current,
+        );
+        if (session.finishRemoval(request, true)) {
+          setActiveSectionIndex(0);
+          setReaderRestoreIndex(0);
+          setSectionVoices({});
+          setSectionDisabled({});
+        }
       } catch (err) {
-        setError(
-          readerErrorMessage(
+        if (!session.isRemoving(request)) return;
+        setRemovalErrors((current) => ({
+          ...current,
+          [item.id]: readerErrorMessage(
             err,
             t("dictate.reader.errors.removeFailed", {
               defaultValue: "Failed to remove document.",
             }),
           ),
-        );
-        return;
-      }
-      const next = readerLibraryWithoutItem(library, item);
-      persistLibrary(next);
-      setConfirmingRemoveId(null);
-      setError("");
-      if (
-        activeDocument?.id === item.id ||
-        activeDocument?.path === item.path
-      ) {
-        setActiveDocument(null);
-        setActiveSectionIndex(0);
-        setReaderRestoreIndex(0);
-        setSectionVoices({});
-        setSectionDisabled({});
-        setAudioCacheStatus(null);
-        renderedPagesRef.current = new Map();
-        setRenderedPages(renderedPagesRef.current);
-        setRenderedPageErrors(new Map());
-        renderingPagesRef.current = new Set();
-        setRenderingPages(new Set());
+        }));
+      } finally {
+        session.finishRemoval(request, false);
       }
     },
-    [activeDocument?.id, activeDocument?.path, library, persistLibrary, t],
+    [player, activeDocument?.id, session, removingIds, refreshLibrary, t],
   );
 
   // The viewer is a split-view pane, not a modal: going back keeps the
@@ -1076,7 +1153,13 @@ export const ReaderDocumentsPanel: React.FC<{
 
   return (
     <div className="space-y-5">
-      {error ? (
+      <SpeechResourceStatus issues={resourceIssues} />
+      <VoiceInventoryStatus
+        models={ttsModels}
+        errors={voiceInventory.errorsByModelKey}
+        onRetry={voiceInventory.retryFailed}
+      />
+      {error || Object.keys(removalErrors).length > 0 ? (
         <div
           className="flex items-start gap-2.5 rounded-xl bg-[color-mix(in_srgb,var(--danger),transparent_94%)] px-4 py-3 text-xs"
           role="alert"
@@ -1086,7 +1169,38 @@ export const ReaderDocumentsPanel: React.FC<{
             aria-hidden="true"
             className="mt-0.5 shrink-0 text-[var(--danger)]"
           />
-          <div className="min-w-0 break-words text-[var(--text)]">{error}</div>
+          <div className="min-w-0 break-words text-[var(--text)]">
+            {error || Object.values(removalErrors).join(" ")}
+          </div>
+        </div>
+      ) : null}
+
+      {libraryError ? (
+        <div
+          role="alert"
+          className="flex items-center gap-3 text-sm text-[var(--text)]"
+        >
+          <span>{libraryError}</span>
+          <button
+            type="button"
+            onClick={retryLibrary}
+            className="min-h-7 shrink-0 rounded-md px-3 text-[var(--text)] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          >
+            {t("dictate.reader.retryLibrary", {
+              defaultValue: "Retry library",
+            })}
+          </button>
+        </div>
+      ) : null}
+      {libraryLoading ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 text-xs text-[var(--muted)]"
+        >
+          <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+          {t("dictate.reader.loadingLibrary", {
+            defaultValue: "Refreshing library…",
+          })}
         </div>
       ) : null}
 
@@ -1178,7 +1292,8 @@ export const ReaderDocumentsPanel: React.FC<{
                         >
                           {item.name}
                         </button>
-                        {confirmingRemoveId === item.id ? (
+                        {confirmingRemoveId === item.id ||
+                        removingIds.has(item.id) ? (
                           <span className="flex shrink-0 items-center gap-0.5">
                             <ActionIconButton
                               type="button"
@@ -1193,8 +1308,18 @@ export const ReaderDocumentsPanel: React.FC<{
                                 },
                               )}
                               onClick={() => void removeLibraryItem(item)}
+                              disabled={removingIds.has(item.id)}
+                              aria-busy={removingIds.has(item.id)}
                             >
-                              <Trash2 size={13} aria-hidden="true" />
+                              {removingIds.has(item.id) ? (
+                                <Loader2
+                                  size={13}
+                                  aria-hidden="true"
+                                  className="animate-spin"
+                                />
+                              ) : (
+                                <Trash2 size={13} aria-hidden="true" />
+                              )}
                             </ActionIconButton>
                             <ActionIconButton
                               type="button"
@@ -1208,6 +1333,7 @@ export const ReaderDocumentsPanel: React.FC<{
                                 },
                               )}
                               onClick={() => setConfirmingRemoveId(null)}
+                              disabled={removingIds.has(item.id)}
                             >
                               <X size={13} aria-hidden="true" />
                             </ActionIconButton>
@@ -1239,12 +1365,30 @@ export const ReaderDocumentsPanel: React.FC<{
       ) : (
         <section
           className="min-w-0 space-y-4 pb-48"
+          data-testid="reader-document-view"
+          data-document-id={activeDocument?.id}
+          aria-busy={isLoading}
           aria-label={t("dictate.reader.previewAriaLabel", {
             defaultValue: "Reader preview",
           })}
         >
           {activeDocument && currentSection ? (
             <>
+              {isLoading ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 text-sm text-[var(--text)]"
+                >
+                  <Loader2
+                    size={16}
+                    className="animate-spin"
+                    aria-hidden="true"
+                  />
+                  {t("dictate.reader.loading", {
+                    defaultValue: "Opening document",
+                  })}
+                </div>
+              ) : null}
               <div className="space-y-4 px-1">
                 {sectionsOpen
                   ? createPortal(
@@ -1400,6 +1544,8 @@ export const ReaderDocumentsPanel: React.FC<{
                                     </div>
                                     <div className="mt-1">
                                       <ReaderVoicePicker
+                                        key={revision}
+                                        scope={documentScope}
                                         value={
                                           sectionVoices[section.index] ?? null
                                         }
@@ -1409,12 +1555,16 @@ export const ReaderDocumentsPanel: React.FC<{
                                         defaultLabel={sectionDefaultVoiceLabel}
                                         defaultPresetId={selectedPresetId}
                                         onSelectPreset={(presetId) => {
+                                          if (!documentScope?.isCurrent())
+                                            return;
                                           setSectionVoices((prev) => ({
                                             ...prev,
                                             [section.index]: presetId,
                                           }));
                                         }}
                                         onSelectDefault={() => {
+                                          if (!documentScope?.isCurrent())
+                                            return;
                                           setSectionVoices((prev) => ({
                                             ...prev,
                                             [section.index]: null,
@@ -1466,16 +1616,24 @@ export const ReaderDocumentsPanel: React.FC<{
                           </div>
                           <div className="min-h-0 flex-1 overflow-y-auto p-4">
                             <ReaderTransformTools
+                              key={revision}
+                              session={session}
+                              scope={documentScope}
+                              audioScope={audioScope}
                               embedded
                               documentText={activeDocument.text}
-                              onListen={(text) => {
+                              onListen={async (text, work, document) => {
+                                if (!audioScope?.isCurrent()) return;
                                 setError("");
                                 player.stop();
-                                void speakReaderTextWithPreset(
+                                await speakReaderDocumentText(
+                                  work,
+                                  document,
                                   text,
                                   selectedPresetId,
                                   playbackRate,
-                                ).catch(handlePlaybackError);
+                                  normalizedLanguage,
+                                );
                               }}
                             />
                           </div>
@@ -1488,9 +1646,9 @@ export const ReaderDocumentsPanel: React.FC<{
                 {readerViewMode === "page" && canUseReaderPageView ? (
                   <ReaderPageView
                     pageCount={activeDocument.page_count}
-                    pages={renderedPages}
-                    renderingPages={renderingPages}
-                    pageErrors={renderedPageErrors}
+                    pages={pageState.ready}
+                    renderingPages={pageState.pending}
+                    pageErrors={pageState.errors}
                     onRequestPage={requestReaderPage}
                     activeUnitWords={activeReaderUnitWords}
                     activeWordIndex={player.activeWordIndex}
@@ -1534,13 +1692,16 @@ export const ReaderDocumentsPanel: React.FC<{
                 )}
               </div>
               <ReaderPlaybackBar
+                key={revision}
+                requestScope={documentScope}
                 status={player.status}
                 index={player.index}
-                total={player.total}
+                total={documentScope ? player.total : 0}
                 playbackRate={playbackRate}
                 audiobookFormat={audiobookFormat}
                 pageLabel={playbackPageLabel}
                 onToggle={() => {
+                  if (!documentScope?.isCurrent()) return;
                   setError("");
                   setAutoFollow(true);
                   player.toggle();
@@ -1585,10 +1746,11 @@ export const ReaderDocumentsPanel: React.FC<{
                 onCreatePresetFromVoice={createPresetFromVoice}
                 audioCacheStatus={audioCacheStatus}
                 isPreparingAudio={isPreparingReaderAudio}
+                alignmentOutcome={alignmentOutcome}
                 onPrepareAudio={prepareReaderAudio}
                 onExportAudio={exportReaderAudio}
                 isExportingAudio={isExportingAudio}
-                exportDisabled={readingUnits.length === 0}
+                exportDisabled={!documentScope || readingUnits.length === 0}
                 onCopySection={copyDocumentText}
                 copyFeedback={copyFeedback}
                 documentLanguage={documentLanguage}
@@ -1596,6 +1758,7 @@ export const ReaderDocumentsPanel: React.FC<{
                 onDocumentLanguageChange={(value) => {
                   setDocumentLanguage(value);
                   setAudioCacheStatus(null);
+                  setAlignmentOutcome(null);
                 }}
                 selectedReaderLanguageLabel={selectedReaderLanguageLabel}
               />

@@ -60,12 +60,30 @@ fn model_validation_requires_actual_weights_config_and_selected_family_files() {
     Validation::MlxModel.check(root.path()).unwrap();
     std::fs::write(root.path().join("config.json"), "not json").unwrap();
     assert!(Validation::MlxModel.check(root.path()).is_err());
-    assert!(validate_managed("chatterbox", root.path()).is_err());
+    assert!(Validation::ManagedModel(
+        super::super::managed::definition("chatterbox", "chatterbox")
+            .unwrap()
+            .clone()
+    )
+    .check(root.path())
+    .is_err());
     for name in ["t3_cfg.safetensors", "s3gen.safetensors", "conds.pt"] {
         std::fs::write(root.path().join(name), "fixture").unwrap();
     }
-    validate_managed("chatterbox", root.path()).unwrap();
-    assert!(validate_managed("chatterbox-multilingual", root.path()).is_err());
+    Validation::ManagedModel(
+        super::super::managed::definition("chatterbox", "chatterbox")
+            .unwrap()
+            .clone(),
+    )
+    .check(root.path())
+    .unwrap();
+    assert!(Validation::ManagedModel(
+        super::super::managed::definition("chatterbox", "chatterbox-multilingual")
+            .unwrap()
+            .clone()
+    )
+    .check(root.path())
+    .is_err());
 }
 
 #[test]

@@ -1,3 +1,4 @@
+import type { TtsCatalogVoiceSelection } from "@/bindings";
 import type { VoiceInfo } from "@/bindings";
 import type { CatalogModelDescriptor } from "@/lib/modelPlatform";
 import {
@@ -476,4 +477,17 @@ export function orderCreateVoiceHubRows(rows: CreateVoiceHubVoiceRow[]) {
       left.id.localeCompare(right.id)
     );
   });
+}
+
+export function catalogVoiceSelection(
+  voice: CreateVoiceHubVoiceRow,
+): TtsCatalogVoiceSelection {
+  return {
+    provider_id: voice.providerId,
+    model_id: voice.modelId,
+    voice_id: voice.voiceId,
+    model_label_snapshot: voice.modelLabel,
+    voice_label_snapshot: voice.voiceLabel,
+    locale_snapshot: voice.locale,
+  };
 }

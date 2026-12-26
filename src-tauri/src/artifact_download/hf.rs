@@ -196,6 +196,34 @@ impl HfSource {
         validate: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
         before_commit: impl FnOnce() -> Result<G, String> + Send + 'static,
     ) -> Result<crate::artifact_install::InstallReceipt, String> {
+        self.install_prepared_guarded(
+            target,
+            domain,
+            id,
+            files,
+            cancel,
+            callback,
+            &[],
+            validate,
+            before_commit,
+        )
+        .await
+    }
+
+    pub(crate) async fn install_prepared_guarded<
+        G: crate::artifact_install::ActivationGuard + Send + 'static,
+    >(
+        &self,
+        target: &Path,
+        domain: &str,
+        id: &str,
+        files: Vec<HfInstallFile>,
+        cancel: Option<Arc<AtomicBool>>,
+        callback: Option<ProgressCallback>,
+        derived_roots: &'static [&'static str],
+        validate: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+        before_commit: impl FnOnce() -> Result<G, String> + Send + 'static,
+    ) -> Result<crate::artifact_install::InstallReceipt, String> {
         let mut scope = crate::artifact_download::DownloadScope::new(cancel);
         let cancel = Some(scope.flag());
         let result = async {
@@ -204,6 +232,14 @@ impl HfSource {
                 validate_relative(&file.relative)?;
                 if !names.insert(file.relative.to_lowercase()) {
                     return Err("Install plan contains duplicate destination paths.".into());
+                }
+            }
+            for derived in derived_roots {
+                validate_relative(derived)?;
+                if files.iter().any(|file| {
+                    file.relative == *derived || file.relative.starts_with(&format!("{derived}/"))
+                }) {
+                    return Err("Derived preparation overlaps a publisher file.".into());
                 }
             }
             let recipe = hex::encode(Sha256::digest(
@@ -215,6 +251,13 @@ impl HfSource {
                 )
                 .map_err(|e| e.to_string())?,
             ));
+            let recipe = if derived_roots.is_empty() {
+                recipe
+            } else {
+                hex::encode(Sha256::digest(
+                    serde_json::to_vec(&(recipe, derived_roots)).map_err(|e| e.to_string())?,
+                ))
+            };
             let target = target.to_path_buf();
             let task_target = target.clone();
             let task_id = id.to_string();
@@ -345,6 +388,7 @@ impl HfSource {
                     |stage| {
                         let expected: HashSet<_> =
                             files.iter().map(|file| file.relative.as_str()).collect();
+                        discard_derived(stage, derived_roots)?;
                         verify_tree(stage, stage, &expected)?;
                         for file in files {
                             crate::artifact_install::verify_file(
@@ -392,6 +436,27 @@ pub(crate) fn validate_relative(path: &str) -> Result<(), String> {
         })
     {
         return Err("Model manifest contains an unsafe or reserved destination.".into());
+    }
+    Ok(())
+}
+
+/// A recipe may derive extra runtime files only after publisher verification.
+/// Retrying that recipe clears exactly its declared outputs in private staging,
+/// retaining all digest-verified downloads and still rejecting other extras.
+fn discard_derived(stage: &Path, roots: &[&str]) -> Result<(), String> {
+    for relative in roots {
+        let path = super::safe_join(stage, relative)?;
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+            Ok(metadata) if metadata.is_dir() => {
+                fs::remove_dir_all(path).map_err(|e| e.to_string())?
+            }
+            Ok(metadata) if metadata.is_file() => {
+                fs::remove_file(path).map_err(|e| e.to_string())?
+            }
+            Ok(_) => return Err("Derived download staging contains a link or special file.".into()),
+        }
     }
     Ok(())
 }

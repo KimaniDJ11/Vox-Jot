@@ -310,3 +310,189 @@ describe("settings store", () => {
     expect(state().isUpdatingKey("binding_transcribe")).toBe(false);
   });
 });
+
+const languageVoice = {
+  id: "default-voice",
+  label: "Default voice",
+  provider_id: "system_builtin",
+  model_id: "system-default",
+  voice_id: "original",
+  voice_profile_id: null,
+  voice_label_snapshot: null,
+  locale_snapshot: "en-US",
+  tuning: {
+    tempo_rate: 1,
+    expressiveness: 0.5,
+    exaggeration: 0.5,
+    randomness: 0.7,
+    guidance: 0.5,
+    stability: 0.5,
+    repetition_penalty: 1.2,
+  },
+};
+const languageOverview = {
+  stt: { providers: [], models: [] },
+  llm: { providers: [], models: [] },
+  tts: {
+    providers: [],
+    models: [
+      {
+        id: "system-default",
+        provider_id: "system_builtin",
+        domain: "tts",
+        runnable: true,
+        installed: true,
+        downloadable: false,
+        supported_languages: ["en", "fr"],
+        capabilities: { loadable: true },
+        readiness_status: "ready",
+      },
+    ],
+  },
+  selection: {
+    selected_tts_provider_id: "system_builtin",
+    selected_tts_model_id: "system-default",
+  },
+};
+const languageState = (saved: boolean) =>
+  settings({
+    tts_enabled: true,
+    global_language_sync_enabled: true,
+    app_language: "en",
+    selected_language: "auto",
+    tts_voice_presets: saved ? [structuredClone(languageVoice)] : [],
+    tts_voice_selection: saved
+      ? { kind: "preset", preset_id: languageVoice.id }
+      : { kind: "configured", voice: structuredClone(languageVoice) },
+  });
+
+it.each([false, true])(
+  "language sync uses one conditional canonical voice mutation (saved=%s)",
+  async (saved) => {
+    const current = languageState(saved);
+    state().acceptSettingsSnapshot(snapshot(current));
+    native.invoke.mockImplementation(async (command) => {
+      if (command === "get_model_platform_overview") return languageOverview;
+      if (command === "get_tts_voices_for_selection")
+        return [{ id: "recommended", label: "Recommended", locale: "en-US" }];
+      if (command === "update_default_tts_voice")
+        return { selection: current.tts_voice_selection, voice: languageVoice };
+      throw new Error(`Unexpected language command: ${command}`);
+    });
+    expect(await state().applyGlobalLanguageSync("en", "auto")).toBe(true);
+    expect(native.invoke).toHaveBeenCalledWith("get_tts_voices_for_selection", {
+      providerId: "system_builtin",
+      modelId: "system-default",
+      refresh: false,
+    });
+    expect(native.invoke).toHaveBeenCalledWith(
+      "update_default_tts_voice",
+      expect.objectContaining({
+        expected: {
+          selection: current.tts_voice_selection,
+          voice: languageVoice,
+        },
+        input: expect.objectContaining({
+          voice_id: "recommended",
+          provider_id: "system_builtin",
+          model_id: "system-default",
+        }),
+      }),
+    );
+    expect(nativeCalls()).not.toContain("update_tts_voice_preset");
+    expect(nativeCalls()).not.toContain("update_setting");
+  },
+);
+
+it("a late language recommendation cannot retarget a newer default voice", async () => {
+  const voices = deferred<unknown[]>();
+  const current = languageState(false);
+  state().acceptSettingsSnapshot(snapshot(current));
+  native.invoke.mockImplementation(async (command, args) => {
+    if (command === "get_model_platform_overview") return languageOverview;
+    if (command === "get_tts_voices_for_selection") return voices.promise;
+    if (command === "update_default_tts_voice") {
+      expect(args.expected.voice.voice_id).toBe("original");
+      throw "The default voice changed while voices were loading. Try again.";
+    }
+    throw new Error(`Unexpected language command: ${command}`);
+  });
+  const pending = state().applyGlobalLanguageSync("en", "auto");
+  await vi.waitFor(() =>
+    expect(nativeCalls()).toContain("get_tts_voices_for_selection"),
+  );
+  const newer = languageState(true);
+  state().acceptSettingsSnapshot(snapshot(newer));
+  voices.resolve([
+    { id: "obsolete", label: "Old recommendation", locale: "en-US" },
+  ]);
+  expect(await pending).toBe(false);
+  expect(state().settings?.tts_voice_selection).toEqual(
+    newer.tts_voice_selection,
+  );
+  expect(native.toastError).toHaveBeenCalled();
+});
+
+it("manual language sync uses the native model-selection result without waiting for a settings event", async () => {
+  const current = languageState(false);
+  state().acceptSettingsSnapshot(snapshot(current));
+  const selected = {
+    selection: {
+      kind: "configured",
+      voice: { ...languageVoice, voice_id: "native-selected" },
+    },
+    voice: { ...languageVoice, voice_id: "native-selected" },
+  };
+  native.invoke.mockImplementation(async (command) => {
+    if (command === "get_model_platform_overview") return languageOverview;
+    if (command === "set_tts_platform_selection") return selected;
+    if (command === "get_tts_voices_for_selection")
+      return [{ id: "french", label: "French", locale: "fr-FR" }];
+    if (command === "update_default_tts_voice") return selected;
+    throw new Error(`Unexpected language command: ${command}`);
+  });
+  expect(await state().applyGlobalLanguageSync("fr", "manual")).toBe(true);
+  expect(native.invoke).toHaveBeenCalledWith(
+    "update_default_tts_voice",
+    expect.objectContaining({
+      expected: selected,
+      input: expect.objectContaining({ voice_id: "french" }),
+    }),
+  );
+  expect(nativeCalls()).not.toContain("get_settings_snapshot");
+});
+
+describe("committed voice library reads", () => {
+  beforeEach(() => {
+    native.invoke.mockReset();
+    state().acceptSettingsSnapshot(snapshot(languageState(true)));
+  });
+
+  it("deduplicates simultaneous native refreshes and preserves the committed value while pending", async () => {
+    const response = deferred<SettingsSnapshot>();
+    native.invoke.mockReturnValue(response.promise);
+    const before = state().committedSettings;
+    const first = state().refreshSettings();
+    const second = state().refreshSettings();
+    expect(second).toBe(first);
+    await vi.waitFor(() => expect(native.invoke).toHaveBeenCalledTimes(1));
+    expect(state().committedSettings).toBe(before);
+    response.resolve(snapshot(languageState(false)));
+    await first;
+    expect(state().committedSettings?.tts_voice_selection?.kind).toBe(
+      "configured",
+    );
+  });
+
+  it("retains the saved library after a read failure, exposes the error and clears it on retry", async () => {
+    const before = state().committedSettings;
+    native.invoke.mockRejectedValueOnce(new Error("Saved voices unavailable"));
+    await state().refreshSettings();
+    expect(state().committedSettings).toBe(before);
+    expect(state().settingsError).toBe("Saved voices unavailable");
+    native.invoke.mockResolvedValueOnce(snapshot(languageState(false)));
+    await state().refreshSettings();
+    expect(state().settingsError).toBeNull();
+    expect(state().committedSettings?.tts_voice_presets).toEqual([]);
+  });
+});

@@ -332,9 +332,7 @@ async fn call_list_voices(state: &ApiState) -> Result<Value, String> {
         return Err("TTS manager is unavailable.".to_string());
     };
     let manager = manager.inner().clone();
-    let voices = tokio::task::spawn_blocking(move || manager.get_available_voices())
-        .await
-        .map_err(|err| format!("voice listing task failed: {err}"))??;
+    let voices = manager.get_available_voices().await?;
     json_text_result(&voices)
 }
 

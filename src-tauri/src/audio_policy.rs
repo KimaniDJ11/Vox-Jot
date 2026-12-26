@@ -107,6 +107,21 @@ impl AudioPolicy {
         let _ = self.changed.try_send(());
     }
 
+    /// Resource retirement can cancel a web flag after its native render has
+    /// completed. Advance the canonical playback state as well as the flag so
+    /// the already-playing web media receives a new revision and stops.
+    pub(crate) fn cancel_flags(&self, flags: &[Arc<AtomicBool>]) {
+        for flag in flags {
+            flag.store(true, Ordering::Release);
+        }
+        self.end_matching(|playback| {
+            flags
+                .iter()
+                .any(|flag| Arc::ptr_eq(flag, &playback.cancelled))
+        });
+        self.request_observation();
+    }
+
     pub(crate) fn publish_cancellations(&self) {
         self.cancellation_updates.send_replace(());
     }
@@ -161,12 +176,24 @@ impl AudioPolicy {
         owner: Option<WebOwner>,
         intent: Option<&WebPlaybackIntent>,
     ) -> Result<Arc<Playback>, String> {
+        self.begin_session_with_flag(owner, intent, Arc::new(AtomicBool::new(false)))
+    }
+
+    fn begin_session_with_flag(
+        &self,
+        owner: Option<WebOwner>,
+        intent: Option<&WebPlaybackIntent>,
+        cancelled: Arc<AtomicBool>,
+    ) -> Result<Arc<Playback>, String> {
         let playback = Arc::new(Playback {
             id: self.id(),
             owner,
-            cancelled: Arc::new(AtomicBool::new(false)),
+            cancelled,
         });
         loop {
+            if playback.cancelled.load(Ordering::Acquire) {
+                return Err("Audio playback was cancelled or replaced.".into());
+            }
             let current = self.state.load_full();
             if current.closed {
                 return Err("Audio playback is shutting down.".into());
@@ -233,6 +260,15 @@ impl AudioPolicy {
 
     pub fn begin_playback(self: &Arc<Self>) -> Result<PlaybackLease, String> {
         Ok(self.lease(self.begin_session(None, None)?, true))
+    }
+
+    /// Reader visits and native playback share the actual job flag. No relay,
+    /// polling, or new control lock is needed before synthesis or interruption.
+    pub(crate) fn begin_playback_with_flag(
+        self: &Arc<Self>,
+        flag: Arc<AtomicBool>,
+    ) -> Result<PlaybackLease, String> {
+        Ok(self.lease(self.begin_session_with_flag(None, None, flag)?, true))
     }
 
     /// A window's request watermark rejects late/reordered/cancelled begin

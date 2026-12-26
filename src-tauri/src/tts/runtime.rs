@@ -26,8 +26,8 @@ pub struct SherpaRuntimeDefinition {
 
 #[derive(Debug, Clone)]
 pub struct SherpaContext {
-    pub runtime_root: PathBuf,
-    pub pack_root: PathBuf,
+    pub(super) runtime: super::assets::Lease,
+    pub(super) model: super::assets::Lease,
     pub manifest: SherpaPackManifest,
 }
 
@@ -38,8 +38,8 @@ pub struct ManagedSpeechRuntimeDefinition {
 }
 
 pub struct Qwen3Context {
-    pub runtime_root: PathBuf,
-    pub model_root: PathBuf,
+    pub(super) runtime: super::assets::Lease,
+    pub(super) model: super::assets::Lease,
     pub clone_profile: Option<Qwen3CloneProfile>,
     pub language: String,
     pub supports_instruction_prompt: bool,
@@ -142,15 +142,6 @@ pub fn managed_speech_runtime_definition() -> Option<ManagedSpeechRuntimeDefinit
             crate::owned_speech_runtime::speech_protocol().adapter_version
         ),
     })
-}
-
-pub fn managed_speech_runtime_entrypoint(runtime_root: &Path) -> Option<PathBuf> {
-    [
-        runtime_root.join("runtime").join("app.py"),
-        runtime_root.join("app.py"),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.exists())
 }
 
 pub fn qwen3_runtime_definition() -> Option<(&'static str, &'static str, &'static str)> {
@@ -282,27 +273,6 @@ pub fn resolve_extracted_root(base_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn copy_directory_recursive(source_dir: &Path, destination_dir: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(destination_dir)?;
-
-    for entry in fs::read_dir(source_dir)? {
-        let entry = entry?;
-        let source_path = entry.path();
-        let destination_path = destination_dir.join(entry.file_name());
-
-        if entry.file_type()?.is_dir() {
-            copy_directory_recursive(&source_path, &destination_path)?;
-        } else {
-            if let Some(parent) = destination_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&source_path, &destination_path)?;
-        }
-    }
-
-    Ok(())
-}
-
 /// Repair a WAV file whose RIFF header size doesn't match the actual file size.
 /// mlx-audio can produce files where the RIFF size field is short by a few bytes,
 /// causing symphonia/rodio to truncate or silently skip audio data.
@@ -371,54 +341,7 @@ impl SystemSpeechContext {
     }
 }
 
-pub(crate) fn run_command_with_stop_flag(
-    mut command: Command,
-    stop_flag: &AtomicBool,
-    timeout: std::time::Duration,
-) -> Result<std::process::Output, String> {
-    if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
-    }
-
-    command.stdout(Stdio::piped());
-    command.stderr(Stdio::piped());
-
-    let mut child = command
-        .spawn()
-        .map_err(|err| format!("Failed to start speech process: {err}"))?;
-
-    let started_at = std::time::Instant::now();
-    loop {
-        if stop_flag.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Speech output was cancelled.".to_string());
-        }
-
-        if started_at.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!(
-                "Speech process timed out after {}s",
-                timeout.as_secs()
-            ));
-        }
-
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)),
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("Failed while waiting for speech process: {err}"));
-            }
-        }
-    }
-
-    child
-        .wait_with_output()
-        .map_err(|err| format!("Failed to read speech process output: {err}"))
-}
+use crate::owned_command::run_command_with_stop_flag;
 
 pub fn synthesize_sherpa_chunk(
     text: &str,
@@ -431,8 +354,8 @@ pub fn synthesize_sherpa_chunk(
     }
 
     let temp_file = std::env::temp_dir().join(format!("vox-jot-sherpa-{}.wav", Uuid::new_v4()));
-    let binary_path = sherpa_runtime_binary_path(&context.runtime_root);
-    let lib_dir = context.runtime_root.join("lib");
+    let binary_path = sherpa_runtime_binary_path(context.runtime.path());
+    let lib_dir = context.runtime.path().join("lib");
     let mut command = Command::new(&binary_path);
     command
         .arg(format!("--output-filename={}", temp_file.display()))
@@ -444,14 +367,16 @@ pub fn synthesize_sherpa_chunk(
                 .arg(format!(
                     "--vits-model={}",
                     context
-                        .pack_root
+                        .model
+                        .path()
                         .join(&context.manifest.model_file)
                         .display()
                 ))
                 .arg(format!(
                     "--vits-tokens={}",
                     context
-                        .pack_root
+                        .model
+                        .path()
                         .join(&context.manifest.tokens_file)
                         .display()
                 ))
@@ -463,13 +388,13 @@ pub fn synthesize_sherpa_chunk(
             if let Some(data_dir) = context.manifest.data_dir.as_deref() {
                 command.arg(format!(
                     "--vits-data-dir={}",
-                    context.pack_root.join(data_dir).display()
+                    context.model.path().join(data_dir).display()
                 ));
             }
             if let Some(lexicon_file) = context.manifest.lexicon_file.as_deref() {
                 command.arg(format!(
                     "--vits-lexicon={}",
-                    context.pack_root.join(lexicon_file).display()
+                    context.model.path().join(lexicon_file).display()
                 ));
             }
         }
@@ -480,7 +405,7 @@ pub fn synthesize_sherpa_chunk(
             .manifest
             .rule_fsts
             .iter()
-            .map(|file| context.pack_root.join(file).display().to_string())
+            .map(|file| context.model.path().join(file).display().to_string())
             .collect::<Vec<_>>()
             .join(",");
         command.arg(format!("--tts-rule-fsts={}", joined));
@@ -495,7 +420,7 @@ pub fn synthesize_sherpa_chunk(
         let existing_path = std::env::var_os("PATH").unwrap_or_default();
         let mut runtime_path = std::ffi::OsString::from(lib_dir.as_os_str());
         runtime_path.push(";");
-        runtime_path.push(context.runtime_root.join("bin"));
+        runtime_path.push(context.runtime.path().join("bin"));
         runtime_path.push(";");
         runtime_path.push(existing_path);
         command.env("PATH", runtime_path);
@@ -536,70 +461,28 @@ pub fn synthesize_lfm_audio_gguf_chunk(
     stop_flag: &AtomicBool,
 ) -> Result<PathBuf, String> {
     if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
+        return Err("Speech output was cancelled.".into());
     }
-
-    let temp_dir = std::env::temp_dir();
-    let file_uuid = Uuid::new_v4().to_string();
-    let temp_cwd = temp_dir.join(format!("lfm-audio-gguf-{}", file_uuid));
-    std::fs::create_dir_all(&temp_cwd)
-        .map_err(|err| format!("Failed to create temp LFM Audio dir: {err}"))?;
-    let out_wav = temp_cwd.join("output.wav");
-
+    let temp_cwd = tempfile::Builder::new()
+        .prefix("lfm-audio-gguf-")
+        .tempdir()
+        .map_err(|e| format!("Failed to create temp LFM Audio dir: {e}"))?;
+    let out_wav = temp_cwd.path().join("output.wav");
     let voice = crate::lfm_audio_gguf::LfmAudioVoice::from_voice_id(preferred_voice_id);
-    let synth_result = context.synthesize_with_voice(text, &out_wav, voice);
-    if let Err(err) = synth_result {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err(err);
-    }
-
+    context.synthesize_with_voice(text, &out_wav, voice, stop_flag)?;
     if stop_flag.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err("Speech output was cancelled.".to_string());
+        return Err("Speech output was cancelled.".into());
     }
-
     repair_wav_riff_header(&out_wav);
     let temp_file = std::env::temp_dir().join(format!("vox-jot-lfm-audio-{}.wav", Uuid::new_v4()));
-    std::fs::copy(&out_wav, &temp_file)
-        .map_err(|err| format!("Failed to preserve LFM Audio output: {err}"))?;
-    let _ = std::fs::remove_dir_all(&temp_cwd);
-    Ok(temp_file)
-}
-
-pub fn synthesize_vibevoice_chunk(
-    text: &str,
-    context: &crate::vibevoice::VibeVoiceContext,
-    preferred_voice_id: Option<&str>,
-    tuning: &TtsVoiceTuningSettings,
-    stop_flag: &AtomicBool,
-) -> Result<PathBuf, String> {
+    fs::copy(&out_wav, &temp_file).map_err(|err| {
+        let _ = fs::remove_file(&temp_file);
+        format!("Failed to preserve LFM Audio output: {err}")
+    })?;
     if stop_flag.load(Ordering::Relaxed) {
-        return Err("Speech output was cancelled.".to_string());
+        let _ = fs::remove_file(&temp_file);
+        return Err("Speech output was cancelled.".into());
     }
-
-    let temp_dir = std::env::temp_dir();
-    let file_uuid = Uuid::new_v4().to_string();
-    let temp_cwd = temp_dir.join(format!("vibevoice-{}", file_uuid));
-    std::fs::create_dir_all(&temp_cwd)
-        .map_err(|err| format!("Failed to create temp VibeVoice dir: {err}"))?;
-    let out_wav = temp_cwd.join("output.wav");
-
-    let cfg_scale = tuning_number_override(tuning, "cfg_weight");
-    let synth_result = context.synthesize(text, &out_wav, preferred_voice_id, cfg_scale);
-    if let Err(err) = synth_result {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err(err);
-    }
-
-    if stop_flag.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_dir_all(&temp_cwd);
-        return Err("Speech output was cancelled.".to_string());
-    }
-
-    let temp_file = std::env::temp_dir().join(format!("vox-jot-vibevoice-{}.wav", Uuid::new_v4()));
-    std::fs::copy(&out_wav, &temp_file)
-        .map_err(|err| format!("Failed to preserve VibeVoice output: {err}"))?;
-    let _ = std::fs::remove_dir_all(&temp_cwd);
     Ok(temp_file)
 }
 
@@ -614,9 +497,9 @@ pub fn synthesize_qwen3_chunk(
     }
 
     let binary_path = if context.clone_profile.is_some() {
-        qwen3_voice_clone_binary_path(&context.runtime_root)
+        qwen3_voice_clone_binary_path(context.runtime.path())
     } else {
-        qwen3_runtime_binary_path(&context.runtime_root)
+        qwen3_runtime_binary_path(context.runtime.path())
     };
     if !binary_path.exists() {
         return Err(format!(
@@ -633,7 +516,7 @@ pub fn synthesize_qwen3_chunk(
 
     let mut command = Command::new(&binary_path);
     command.current_dir(&temp_cwd);
-    command.arg(&context.model_root);
+    command.arg(context.model.path());
     if let Some(profile) = context.clone_profile.as_ref() {
         command.arg(&profile.reference_audio_path);
         command.arg(text);

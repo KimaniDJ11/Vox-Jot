@@ -27,7 +27,7 @@ fn generated_control_contract_is_current() {
 
 #[test]
 fn every_canonical_policy_has_unique_bounded_controls_and_explicit_prompt_support() {
-    for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS {
+    for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS.iter() {
         check(
             Controls::managed_runtime_definition_delivery_support(definition),
             definition.supports_instruction_prompt,

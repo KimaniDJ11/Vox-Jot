@@ -15,6 +15,7 @@ mod artifact_download;
 mod artifact_install;
 #[cfg(all(target_os = "macos", not(dev)))]
 mod asset_server;
+mod atomic_file;
 mod audio_feedback;
 mod audio_playback;
 mod audio_policy;
@@ -30,6 +31,7 @@ pub mod context_hints;
 mod correction_tracker;
 mod detail_view;
 mod emotion_runtime;
+mod external_llm;
 mod external_model_storage;
 mod gemma_runtime;
 mod github_release;
@@ -41,9 +43,11 @@ mod inference_admission;
 mod input;
 mod lfm_audio_gguf;
 mod llm_client;
+mod llm_provider_policy;
 mod local_llm;
 #[cfg(target_os = "macos")]
 mod loopback_capability;
+mod managed_speech_runtime;
 mod managers;
 pub mod markdown_export;
 mod mcp;
@@ -56,11 +60,13 @@ mod mlx_tts_runtime;
 mod model_platform;
 #[cfg(any(test, not(feature = "ci-mock-transcription")))]
 mod model_preparation;
+mod model_readiness;
 mod ocr_backend;
 mod ocr_models;
 mod ocr_runtime;
 mod ollama;
 pub mod overlay;
+mod owned_command;
 #[cfg(any(
     not(feature = "ci-mock-transcription"),
     all(test, target_os = "macos", target_arch = "aarch64")
@@ -124,7 +130,6 @@ mod tray_i18n;
 mod tts;
 mod tts_profiles;
 pub mod utils;
-mod vibevoice;
 mod whisperx_runtime;
 mod write_rules;
 
@@ -526,139 +531,68 @@ fn warm_selected_stt_engine(
     }
 }
 
-fn replace_unavailable_startup_ollama_model(
-    settings: &mut settings::AppSettings,
-    expected_model: &str,
-    replacement_model: &str,
-) -> bool {
-    if !settings.post_process_enabled
-        || settings.post_process_provider_id != settings::OLLAMA_PROVIDER_ID
-        || settings
-            .post_process_models
-            .get(settings::OLLAMA_PROVIDER_ID)
-            .map(String::as_str)
-            != Some(expected_model)
-    {
-        return false;
-    }
-
-    settings.post_process_models.insert(
-        settings::OLLAMA_PROVIDER_ID.to_string(),
-        replacement_model.to_string(),
-    );
-    if settings.selected_llm_provider_id == settings::OLLAMA_PROVIDER_ID
-        && settings.selected_llm_model_id == expected_model
-    {
-        settings.selected_llm_model_id = replacement_model.to_string();
-    }
-    settings.enforce_local_privacy_mode();
-    true
-}
-
-async fn maybe_warm_selected_ollama_model(app_handle: AppHandle, settings: settings::AppSettings) {
-    if !settings.post_process_enabled
-        || settings.post_process_provider_id != settings::OLLAMA_PROVIDER_ID
+async fn prepare_selected_external_model(app: AppHandle, captured: settings::AppSettings) {
+    if !captured.post_process_enabled
+        || captured.post_process_provider_id != settings::OLLAMA_PROVIDER_ID
     {
         return;
     }
-
-    let Some(provider) = settings.active_post_process_provider().cloned() else {
+    let Some(provider) = captured.active_post_process_provider().cloned() else {
         return;
     };
-    let Some(model) = settings
-        .post_process_models
-        .get(&provider.id)
-        .cloned()
-        .filter(|model| !model.trim().is_empty())
-    else {
-        return;
-    };
-    let mut status = ollama::get_ollama_status().await;
-    if !status.installed {
+    let model = crate::llm_provider_policy::configured_model(&captured, &provider.id);
+    if !crate::llm_provider_policy::evaluate(&captured, &provider, &model, false).can_select() {
         return;
     }
-
-    if !status.running {
-        log::info!("Auto-starting Ollama serve (configured as post-process provider)");
-        if let Err(e) = ollama::start_ollama_serve().await {
-            log::warn!("Failed to auto-start Ollama: {}", e);
+    let api_key = match crate::secret_store::get_post_process_api_key(&provider.id) {
+        Ok(key) => key.unwrap_or_default(),
+        Err(_) => {
+            crate::external_llm::PREPARATIONS.failed(&provider, &model, "Cannot read the model server credential from secure storage. Retry after checking credentials.".into());
+            let _ = app.emit("external-model-preparation-changed", ());
             return;
         }
-
-        for _ in 0..10 {
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            status = ollama::get_ollama_status().await;
-            if status.running {
-                break;
+    };
+    let interrupted = || {
+        app_shutdown_started()
+            || app
+                .try_state::<Arc<AudioRecordingManager>>()
+                .is_some_and(|audio| audio.is_recording())
+            || !settings::with_cached_llm_settings(|current| {
+                crate::external_llm::configuration_matches(
+                    current, &captured, &provider, &model, true,
+                )
+            })
+            .unwrap_or(false)
+    };
+    let work = crate::external_llm::PREPARATIONS.prepare(
+        match crate::external_llm::PreparationProvider::configured(&app, &provider) {
+            Ok(target) => target,
+            Err(issue) => {
+                log::warn!("{issue}");
+                return;
             }
-        }
-
-        if !status.running {
-            log::warn!("Ollama did not report ready in time for startup warm-up");
-            return;
-        }
-    }
-
-    let model_is_installed = status.models.iter().any(|candidate| {
-        let candidate = candidate.trim();
-        let model = model.trim();
-        candidate.eq_ignore_ascii_case(model)
-            || candidate.eq_ignore_ascii_case(&format!("{model}:latest"))
-            || model.eq_ignore_ascii_case(&format!("{candidate}:latest"))
-    });
-
-    if !model_is_installed {
-        let replacement_model = status.models.first().cloned().unwrap_or_default();
-        let replacement_model_for_log = replacement_model.clone();
-        // Startup probing awaits external I/O, so the repair applies only if
-        // the user has not changed the selection in the meantime.
-        let repaired = settings::update(&app_handle, |current_settings| {
-            replace_unavailable_startup_ollama_model(current_settings, &model, &replacement_model)
-        });
-        if !repaired {
-            log::debug!(
-                "Skipping stale Ollama startup repair for '{}' because settings changed",
-                model
-            );
-            return;
-        }
-
-        if status.models.is_empty() {
-            log::info!(
-                "Cleared unavailable Ollama model '{}' during startup warm-up because no Ollama models are installed locally",
-                model
-            );
-        } else {
-            log::info!(
-                "Replaced unavailable Ollama model '{}' with installed model '{}' during startup warm-up",
-                model,
-                replacement_model_for_log
-            );
-        }
-        return;
-    }
-
-    let api_key = crate::secret_store::get_post_process_api_key(&provider.id)
-        .unwrap_or_else(|error| {
-            log::warn!(
-                "Failed to load secure warm-up API key for provider '{}': {}",
-                provider.id,
-                error
-            );
-            None
-        })
-        .unwrap_or_default();
-
-    if let Err(e) = llm_client::warm_ollama_model(
-        &provider,
-        crate::http_transport::Access::from_privacy(settings.local_privacy_mode),
+        },
+        crate::http_transport::Access::from_privacy(captured.local_privacy_mode),
         api_key,
         &model,
-    )
-    .await
-    {
-        log::warn!("Failed to warm Ollama model '{}': {}", model, e);
+        crate::external_llm::PreparationIntent::StartupWarm,
+        interrupted,
+    );
+    // Poll once to publish Preparing before notifying observers. No dictation
+    // path waits for preparation or its status notification.
+    tokio::pin!(work);
+    let result = tokio::select! {
+        result = &mut work => result,
+        _ = tokio::task::yield_now() => {
+            crate::refine_models::emit_refine_preparing(&app, &provider.id, &model);
+            work.await
+        }
+    };
+    crate::refine_models::emit_external_terminal(&app, &model, &result);
+    if let Err(error) = result {
+        log::debug!("Selected Ollama startup preparation: {error}");
     }
+    let _ = app.emit("external-model-preparation-changed", ());
 }
 
 async fn maybe_warm_selected_vox_jot_local_model(app_handle: AppHandle) {
@@ -951,7 +885,7 @@ fn initialize_core_logic(app_handle: &AppHandle) -> anyhow::Result<()> {
     }
 
     // Auto-start and preload Ollama if it's the configured post-process provider.
-    tauri::async_runtime::spawn(maybe_warm_selected_ollama_model(
+    tauri::async_runtime::spawn(prepare_selected_external_model(
         app_handle.clone(),
         settings,
     ));
@@ -984,6 +918,9 @@ fn shutdown_core_logic(app: &AppHandle) -> Result<(), String> {
     if let Some(file_engine) = app.try_state::<crate::managers::BackgroundTranscription>() {
         file_engine.0.close();
     }
+    commands::reader::ReaderVisits::get(app).close();
+    commands::reader::ReaderRuntimes::close(app);
+    commands::reader::ReaderRepositories::close(app);
     let media_cleanup = app
         .try_state::<Arc<media_runtime::MediaRuntime>>()
         .map_or(Ok(()), |media| media.shutdown());
@@ -1019,7 +956,9 @@ fn shutdown_core_logic(app: &AppHandle) -> Result<(), String> {
     }
 
     crate::ocr_runtime::shared().shutdown();
-    crate::local_llm::shutdown();
+    crate::external_llm::PREPARATIONS.shutdown();
+    let ollama_cleanup = crate::ollama::runtime::shutdown();
+    let local_llm_cleanup = crate::local_llm::shutdown();
     let voice_cleanup = app
         .try_state::<Arc<voice_sample::VoiceSampleRecorder>>()
         .map_or(Ok(()), |samples| {
@@ -1030,7 +969,15 @@ fn shutdown_core_logic(app: &AppHandle) -> Result<(), String> {
         .map_or(Ok(()), |coach| {
             coach.shutdown_and_drain(std::time::Duration::from_secs(5))
         });
+    let reader_cleanup =
+        commands::reader::ReaderRepositories::shutdown(app, std::time::Duration::from_secs(5));
+    let reader_runtime_cleanup =
+        commands::reader::ReaderRuntimes::shutdown(app, std::time::Duration::from_secs(5));
     media_cleanup?;
+    reader_cleanup?;
+    reader_runtime_cleanup?;
+    ollama_cleanup?;
+    local_llm_cleanup?;
     voice_cleanup?;
     coach_cleanup?;
     log::info!("Finished Vox Jot shutdown");
@@ -1115,6 +1062,7 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::post_process::set_post_process_model,
         commands::post_process::set_translation_model,
         commands::post_process::fetch_post_process_models,
+        commands::post_process::get_post_process_configuration,
         commands::post_process::add_post_process_prompt,
         commands::post_process::update_post_process_prompt,
         commands::post_process::delete_post_process_prompt,
@@ -1142,7 +1090,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::open_recordings_folder,
         commands::open_log_dir,
         commands::open_app_data_dir,
-        commands::check_apple_intelligence_available,
         commands::preview_post_process_text,
         commands::resolve_post_process_preview,
         commands::debug_analyze_post_process_route,
@@ -1152,7 +1099,7 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::open_screen_recording_settings,
         commands::tts::tts_speak,
         commands::tts::tts_speak_reader,
-        commands::tts::export_reader_audio,
+        commands::tts::tts_speak_reader_document,
         commands::tts::export_reader_audiobook,
         commands::tts::get_reader_audio_cache_status,
         commands::tts::prepare_reader_audio_cache,
@@ -1163,15 +1110,15 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         audio_policy::end_audio_playback,
         commands::tts::get_available_tts_voices,
         commands::tts::get_tts_voices_for_selection,
-        commands::tts::refresh_tts_voices,
         commands::tts::preview_tts_voice_preset,
         commands::tts::preview_tts_voice_preset_draft,
-        commands::tts::prepare_sidecar_engine,
         commands::tts::get_available_tts_packs,
-        commands::tts::download_tts_pack,
-        commands::tts::remove_tts_pack,
+        commands::tts::install_tts_model,
+        commands::tts::remove_tts_model,
         commands::tts::list_tts_voice_presets,
         commands::tts::create_tts_voice_preset,
+        commands::tts::materialize_tts_catalog_voice,
+        commands::tts::update_default_tts_voice,
         commands::tts::update_tts_voice_preset,
         commands::tts::delete_tts_voice_preset,
         commands::tts::set_active_tts_voice_preset,
@@ -1187,12 +1134,12 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::initialize_shortcuts,
         commands::models::get_available_models,
         commands::models::get_model_info,
+        commands::models::get_model_catalog,
         commands::models::get_model_platform_overview,
         commands::models::download_model,
         commands::models::delete_model,
         commands::models::cancel_download,
         commands::models::set_tts_platform_selection,
-        commands::models::download_tts_hf_model,
         commands::models::cancel_artifact_download,
         commands::models::set_active_model,
         commands::models::get_current_model,
@@ -1240,7 +1187,11 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::transcription::remove_watch_folder,
         commands::transcription::update_watch_folder_format,
         commands::reader::list_reader_documents,
+        commands::reader::reserve_reader_visit,
         commands::reader::read_reader_document,
+        commands::reader::close_reader_visit,
+        commands::reader::advance_reader_audio_context,
+        commands::reader::cancel_reader_work,
         commands::reader::remove_reader_document,
         commands::reader::reader_transform_text,
         commands::reader::render_reader_page,
@@ -1283,12 +1234,11 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::history::analyze_history_entry_speakers,
         helpers::clamshell::is_laptop,
         ollama::check_ollama_status,
-        ollama::install_ollama,
         ollama::pull_ollama_model,
         ollama::delete_ollama_model,
         ollama::get_recommended_ollama_models,
-        ollama::start_ollama_serve,
         refine_models::get_refine_model_catalog,
+        refine_models::get_refine_model_readiness,
         refine_models::set_refine_model_selection,
         refine_models::install_refine_model,
         refine_models::delete_refine_model,
@@ -1362,12 +1312,9 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::settings::preferences::change_translation_destination_mode_setting,
         commands::settings::preferences::change_selection_translation_destination_mode_setting,
         commands::settings::preferences::change_tts_enabled_setting,
-        commands::settings::preferences::change_tts_engine_preference_setting,
         commands::settings::preferences::change_tts_auto_readback_mode_setting,
         commands::settings::preferences::change_tts_auto_readback_scope_setting,
         commands::settings::preferences::change_tts_readback_text_mode_setting,
-        commands::settings::preferences::change_tts_default_voice_id_setting,
-        commands::settings::preferences::change_tts_rate_setting,
         commands::settings::preferences::change_tts_volume_setting,
         commands::settings::preferences::change_tts_stop_on_record_setting,
         commands::settings::preferences::change_audio_enhancement_enabled_setting,
@@ -1456,7 +1403,6 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         commands::tts::preview_tts_voice,
         commands::tts::get_voice_profile_progress,
         commands::models::set_stt_platform_selection,
-        commands::models::delete_tts_hf_model,
         commands::models::is_model_loading,
         commands::models::has_any_models_or_downloads,
         commands::settings::preferences::update_microphone_mode,
@@ -1494,6 +1440,18 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
 
 /// Generate fixtures from native declarations for cross-language behavior checks.
 /// This is used by the binding generator, never by capture or synthesis.
+pub fn generate_managed_speech_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&tts::managed_contract())
+        .map(|json| format!("{json}\n"))
+        .map_err(|error| error.to_string())
+}
+
+pub fn generate_tts_installation_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&tts::installation_contract_fixture())
+        .map(|json| format!("{json}\n"))
+        .map_err(|error| error.to_string())
+}
+
 pub fn generate_tts_control_contract() -> Result<String, String> {
     serde_json::to_string_pretty(&tts::control_contract_fixture())
         .map(|json| format!("{json}\n"))
@@ -1688,6 +1646,9 @@ pub fn run(cli_args: CliArgs) {
 
     builder = builder.manage(cli_args.clone());
     builder = builder.manage(Arc::new(media_runtime::MediaRuntime::default()));
+    builder = builder.manage(commands::reader::ReaderRepositories::default());
+    builder = builder.manage(commands::reader::ReaderVisits::default());
+    builder = builder.manage(commands::reader::ReaderRuntimes::default());
 
     builder
         .setup(move |app| {
@@ -1932,6 +1893,7 @@ pub fn run(cli_args: CliArgs) {
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 let app = webview.app_handle();
+                commands::reader::ReaderVisits::get(app).end_window(webview.window().label());
                 if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() { coach.end_window(webview.window().label()); }
                 if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() { samples.end_window(webview.window().label()); }
                 if let Some(policy) = app.try_state::<Arc<audio_policy::AudioPolicy>>() {
@@ -1942,6 +1904,7 @@ pub fn run(cli_args: CliArgs) {
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
+                commands::reader::ReaderVisits::get(app).end_window(window.label());
                 if let Some(coach) = app.try_state::<Arc<settings_coach::SettingsCoach>>() { coach.end_window(window.label()); }
                 if let Some(samples) = app.try_state::<Arc<voice_sample::VoiceSampleRecorder>>() { samples.end_window(window.label()); }
                 if let Some(policy) = window.app_handle().try_state::<Arc<audio_policy::AudioPolicy>>() {
@@ -2078,52 +2041,6 @@ mod specta_tests {
         assert_ne!(
             stale, generated,
             "Freshness comparison must detect simulated stale bindings mismatch"
-        );
-    }
-
-    #[test]
-    fn ollama_startup_repair_only_mutates_the_current_selection() {
-        let mut current = settings::get_default_settings();
-        current.post_process_enabled = true;
-        current.post_process_provider_id = settings::OLLAMA_PROVIDER_ID.to_string();
-        current.post_process_models.insert(
-            settings::OLLAMA_PROVIDER_ID.to_string(),
-            "missing:latest".into(),
-        );
-        current.selected_llm_provider_id = settings::OLLAMA_PROVIDER_ID.to_string();
-        current.selected_llm_model_id = "missing:latest".into();
-        current.show_tray_icon = false;
-
-        assert!(replace_unavailable_startup_ollama_model(
-            &mut current,
-            "missing:latest",
-            "installed:latest"
-        ));
-        assert_eq!(
-            current
-                .post_process_models
-                .get(settings::OLLAMA_PROVIDER_ID)
-                .map(String::as_str),
-            Some("installed:latest")
-        );
-        assert_eq!(current.selected_llm_model_id, "installed:latest");
-        assert!(!current.show_tray_icon, "unrelated settings must survive");
-
-        current.post_process_models.insert(
-            settings::OLLAMA_PROVIDER_ID.to_string(),
-            "user-selected:latest".into(),
-        );
-        assert!(!replace_unavailable_startup_ollama_model(
-            &mut current,
-            "missing:latest",
-            "other:latest"
-        ));
-        assert_eq!(
-            current
-                .post_process_models
-                .get(settings::OLLAMA_PROVIDER_ID)
-                .map(String::as_str),
-            Some("user-selected:latest")
         );
     }
 }

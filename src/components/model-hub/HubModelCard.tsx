@@ -42,6 +42,8 @@ export interface HubModelCardProps {
 
   /** Two-line value-prop sentence. Renders muted with line-clamp-2. */
   description?: string;
+  /** Persistent preparation failures must remain readable outside tooltips. */
+  statusMessage?: string;
   /** Optional right-aligned content on the capability-chip row (e.g. STT score bars). */
   secondary?: React.ReactNode;
 
@@ -159,6 +161,7 @@ const HubModelCard: React.FC<HubModelCardProps> = ({
   headerBadges,
   headerBadgesMaxVisible = 2,
   description,
+  statusMessage,
   secondary,
   capabilityChips,
   capabilityChipsMaxVisible = 6,
@@ -304,6 +307,14 @@ const HubModelCard: React.FC<HubModelCardProps> = ({
               title={description}
             >
               {description}
+            </p>
+          ) : null}
+          {statusMessage ? (
+            <p
+              role="alert"
+              className="min-w-0 break-words text-sm leading-snug text-[var(--text)]"
+            >
+              {statusMessage}
             </p>
           ) : null}
         </div>

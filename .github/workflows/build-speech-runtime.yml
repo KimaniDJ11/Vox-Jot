@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "speech-runtime/**"
+      - "src-tauri/resources/python/vox_jot_speech/**"
       - "scripts/build-speech-runtime.sh"
       - "scripts/build-speech-runtime.py"
       - "scripts/verify-speech-runtime-artifacts.py"
@@ -38,6 +39,23 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+
+      - name: Check bundled Speech adapter
+        shell: bash
+        run: |
+          python -m pip install -r speech-runtime/requirements.txt httpx==0.28.1
+          python - <<'PY_TESTS'
+          import os, subprocess, sys, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory(prefix="vox-jot-adapter-tests-") as directory:
+              root = Path(directory)
+              env = {**os.environ, "PYTHONPATH": "src-tauri/resources/python", "PYTHONDONTWRITEBYTECODE": "1",
+                     "SPEECH_MODEL_STORE": str(root / "models"),
+                     "SPEECH_RUNTIME_STATE_DIR": str(root / "state"),
+                     "SPEECH_VOICE_PROFILES_DIR": str(root / "profiles")}
+              result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "speech-runtime/tests", "-v"], env=env)
+          raise SystemExit(result.returncode)
+          PY_TESTS
 
       - name: Build speech runtime (Unix)
         if: runner.os != 'Windows'

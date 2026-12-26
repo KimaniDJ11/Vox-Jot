@@ -1,3 +1,4 @@
+import ttsInstallations from "@/lib/ttsInstallations.generated.json";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -7,14 +8,13 @@ import type {
   ProviderDescriptor,
 } from "@/lib/modelPlatform";
 import {
+  ttsModelKey,
   DEFAULT_TTS_PREVIEW_TEXT,
   TTS_MODEL_SIZE_HINTS,
-  huggingFaceRepoIdFromSourceUrl,
   renderableTtsProviders,
   ttsHubModelCanRemove,
   ttsPreviewSampleForLocale,
   ttsStorageSizeLabel,
-  verifiedTtsHuggingFaceRepoId,
 } from "./utils";
 
 const t = ((_key: string, options?: { defaultValue?: string }) =>
@@ -92,66 +92,6 @@ const provider = (patch: Partial<ProviderDescriptor>): ProviderDescriptor => ({
     supports_inline_tags: false,
   },
   ...patch,
-});
-
-describe("verifiedTtsHuggingFaceRepoId", () => {
-  it("resolves verified collection rows from their source URL when the id is sanitized", () => {
-    expect(
-      verifiedTtsHuggingFaceRepoId(
-        model({
-          id: "hf_tts:parler-tts_parler-tts-mini-v1.1",
-          provider_id: "local_sidecar_api",
-          source_url: "https://huggingface.co/parler-tts/parler-tts-mini-v1.1",
-        }),
-      ),
-    ).toBe("parler-tts/parler-tts-mini-v1.1");
-  });
-
-  it("resolves verified collection rows when the source URL includes a route", () => {
-    expect(
-      verifiedTtsHuggingFaceRepoId(
-        model({
-          id: "microsoft_speecht5_tts",
-          provider_id: "local_sidecar_api",
-          source_url: "https://huggingface.co/microsoft/speecht5_tts/tree/main",
-        }),
-      ),
-    ).toBe("microsoft/speecht5_tts");
-  });
-
-  it("falls back to slash-delimited ids for verified collection rows", () => {
-    expect(
-      verifiedTtsHuggingFaceRepoId(
-        model({
-          id: "rhasspy/piper-voices",
-          provider_id: "local_sidecar_api",
-          source_url: null,
-        }),
-      ),
-    ).toBe("rhasspy/piper-voices");
-  });
-
-  it("does not route non-verified models through the generic HF downloader", () => {
-    expect(
-      verifiedTtsHuggingFaceRepoId(
-        model({
-          id: "mlx-community/Kokoro-82M-bf16",
-          provider_id: "kokoro",
-          source_url: "https://huggingface.co/mlx-community/Kokoro-82M-bf16",
-        }),
-      ),
-    ).toBeNull();
-  });
-});
-
-describe("huggingFaceRepoIdFromSourceUrl", () => {
-  it("extracts only the namespace and repo name", () => {
-    expect(
-      huggingFaceRepoIdFromSourceUrl(
-        "https://huggingface.co/rhasspy/piper-voices/tree/main",
-      ),
-    ).toBe("rhasspy/piper-voices");
-  });
 });
 
 describe("renderableTtsProviders", () => {
@@ -270,5 +210,46 @@ describe("ttsPreviewSampleForLocale", () => {
   it("falls back to English for multilingual or unknown locales", () => {
     expect(ttsPreviewSampleForLocale("mul")).toBe(DEFAULT_TTS_PREVIEW_TEXT);
     expect(ttsPreviewSampleForLocale("zz-ZZ")).toBe(DEFAULT_TTS_PREVIEW_TEXT);
+  });
+});
+
+describe("native installation identity", () => {
+  it("uses every generated native provider/model identity without reading labels or source URLs", () => {
+    for (const [providerId, entries] of Object.entries(
+      ttsInstallations.installations,
+    )) {
+      for (const [id, artifactId] of Object.entries(entries)) {
+        expect(
+          ttsModelKey(
+            model({
+              id,
+              provider_id: providerId,
+              label: "Other voice",
+              source_url: "https://huggingface.co/other/shared",
+            }),
+          ),
+        ).toBe(artifactId);
+      }
+    }
+  });
+  it("keeps same-name providers and explicitly configured API model view state separate", () => {
+    expect(
+      ttsModelKey(model({ provider_id: "chatterbox", id: "chatterbox" })),
+    ).not.toBe(
+      ttsModelKey(model({ provider_id: "mlx_chatterbox", id: "chatterbox" })),
+    );
+    expect(
+      ttsModelKey(
+        model({ provider_id: "local_sidecar_api", id: "chatterbox" }),
+      ),
+    ).not.toBe(
+      ttsModelKey(model({ provider_id: "chatterbox", id: "chatterbox" })),
+    );
+    expect(
+      ttsModelKey(model({ provider_id: "__proto__", id: "toString" })),
+    ).toBe(JSON.stringify(["__proto__", "toString"]));
+    expect(
+      ttsModelKey(model({ provider_id: "chatterbox", id: "constructor" })),
+    ).toBe(JSON.stringify(["chatterbox", "constructor"]));
   });
 });

@@ -33,6 +33,12 @@ impl Drop for DecodeJob<'_> {
     }
 }
 impl MediaRuntime {
+    #[cfg(test)]
+    pub(crate) fn fixture_executable(path: PathBuf) -> Self {
+        let owner = Self::default();
+        owner.executable.set(Ok(path)).expect("new fixture owner");
+        owner
+    }
     pub(crate) fn require_configured(&self) -> Result<&Path, String> {
         self.executable
             .get()

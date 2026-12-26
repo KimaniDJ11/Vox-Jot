@@ -405,3 +405,26 @@ fn playback_capture_coordinator_timing() {
         );
     }
 }
+
+#[test]
+fn reader_listen_shares_its_actual_flag_and_cancelled_admission_preserves_current_playback() {
+    let policy = policy();
+    let previous = policy.begin_playback().unwrap();
+    let cancelled = Arc::new(AtomicBool::new(true));
+    assert!(policy.begin_playback_with_flag(cancelled).is_err());
+    assert!(!previous.cancellation().load(Ordering::Acquire));
+    let flag = Arc::new(AtomicBool::new(false));
+    let reader = policy.begin_playback_with_flag(flag.clone()).unwrap();
+    assert!(Arc::ptr_eq(&flag, &reader.cancellation()));
+    assert!(previous.cancellation().load(Ordering::Acquire));
+    let recording = policy.begin_recording(true).unwrap();
+    assert!(flag.load(Ordering::Acquire));
+    assert!(policy
+        .begin_playback_with_flag(Arc::new(AtomicBool::new(false)))
+        .is_err());
+    drop(recording);
+    let fresh = policy.begin_playback().unwrap();
+    policy.cancel_flags(&[flag]);
+    drop(reader);
+    assert!(!fresh.cancellation().load(Ordering::Acquire));
+}

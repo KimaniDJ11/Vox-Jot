@@ -11,7 +11,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
-use tauri::Emitter;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum SnapshotLayout {
@@ -19,14 +18,12 @@ pub(super) enum SnapshotLayout {
     ExactDirectory,
 }
 
-fn progress_callback(app: tauri::AppHandle, repo: String) -> ProgressCallback {
+pub(super) fn progress_callback(app: tauri::AppHandle) -> ProgressCallback {
     Arc::new(move |p: ArtifactProgress| {
-        crate::artifact_download::emit_artifact_progress(&app, p.clone());
-        let _ = app.emit("tts-hf-download-progress", serde_json::json!({
-            "repo_id": repo, "stage": p.phase, "file": p.file,
-            "file_index": p.file_index, "file_count": p.file_count,
-            "downloaded_bytes": p.downloaded_bytes, "total_bytes": p.total_bytes, "error": p.error,
-        }));
+        crate::artifact_download::emit_artifact_progress(
+            &app,
+            super::installation::preparation_progress(p),
+        );
     })
 }
 
@@ -75,7 +72,7 @@ impl TtsManager {
                     _ => crate::artifact_download::archive::Contents::RegularFiles,
                 };
                 let check = validation.clone();
-                let result = crate::artifact_download::archive::install(
+                let result = crate::artifact_download::archive::install_guarded(
                     crate::artifact_download::archive::ArchiveInstall {
                         domain: "tts".into(),
                         id: artifact_id.into(),
@@ -86,13 +83,11 @@ impl TtsManager {
                         local_archive: local_archive.clone(),
                         token,
                         cancel: Some(flag.clone()),
-                        progress: Some(progress_callback(
-                            self.app_handle.clone(),
-                            artifact_id.into(),
-                        )),
+                        progress: Some(progress_callback(self.app_handle.clone())),
                         contents,
                     },
                     move |stage| check.check(stage),
+                    self.installation_guard(install_dir, artifact_id, &validation),
                 )
                 .await;
                 match result {
@@ -118,17 +113,30 @@ impl TtsManager {
     ) -> Result<(), String> {
         let source = HfSource::managed(crate::speech_analysis::hugging_face_token_for_runtime())?;
         let plan = selected_files(&source, repo, files, cancel.as_ref()).await?;
-        let validation =
-            Validation::RequiredFiles(files.iter().map(|(_, dest)| dest.to_string()).collect());
+        let lfm = id == super::catalog::InstallDefinition::LfmAudio.artifact_id();
+        let validation = if lfm {
+            Validation::LfmPrepared
+        } else {
+            Validation::RequiredFiles(files.iter().map(|(_, dest)| dest.to_string()).collect())
+        };
+        let before_commit = self.installation_guard(install, id, &validation);
+        let prepare_cancel = cancel.clone();
         source
-            .install(
+            .install_prepared_guarded(
                 install,
                 "tts",
                 id,
                 plan,
                 cancel,
-                Some(progress_callback(self.app_handle.clone(), id.to_string())),
-                move |stage| validation.check(stage),
+                Some(progress_callback(self.app_handle.clone())),
+                if lfm { &["runner"] } else { &[] },
+                move |stage| {
+                    if lfm {
+                        super::lfm::materialize_stage(stage, prepare_cancel)?;
+                    }
+                    validation.check(stage)
+                },
+                before_commit,
             )
             .await
             .map(|_| ())
@@ -152,7 +160,7 @@ impl TtsManager {
             }
         }
         // A model and its required tokenizer sidecar activate as one generation.
-        if id == "kugel-audio-7b" {
+        if id == "mlx_kugel:kugel-audio-7b" {
             let sidecars = selected_files(
                 &source,
                 super::KUGEL_AUDIO_TOKENIZER_HF_REPO_ID,
@@ -165,22 +173,24 @@ impl TtsManager {
                 files.push(sidecar);
             }
         }
+        let before_commit = self.installation_guard(install, id, &validation);
         source
-            .install(
+            .install_guarded(
                 install,
                 "tts",
                 id,
                 files,
                 cancel,
-                Some(progress_callback(self.app_handle.clone(), id.to_string())),
+                Some(progress_callback(self.app_handle.clone())),
                 move |stage| validation.check(stage),
+                before_commit,
             )
             .await
             .map(|_| ())
     }
 }
 
-async fn selected_files(
+pub(super) async fn selected_files(
     source: &HfSource,
     repo: &str,
     wanted: &[(&str, &str)],

@@ -1,267 +1,21 @@
-use crate::artifact_download::{emit_artifact_progress, ArtifactProgress, HfRepoDownloadOptions};
 use crate::background::run_background;
 use crate::managers::model::{model_is_available, EngineType, ModelInfo, ModelManager};
 use crate::managers::transcription::TranscriptionManager;
 use crate::model_platform::{
     CapabilityFlags, CatalogModelDescriptor, CatalogSourceKind, DomainCatalog, ModelDomain,
-    ModelPlatformOverview, ModelPlatformSelectionState, ProviderDescriptor, RuntimeRequirement,
-    TtsDeliverySupport, TtsExpressivenessMode,
+    ModelPlatformOverview, ModelPlatformSelectionState, ModelReadinessState, ProviderDescriptor,
+    RuntimeRequirement, TtsDeliverySupport, TtsExpressivenessMode,
 };
 use crate::settings::{
-    get_settings, AppSettings, TTS_PROVIDER_CHATTERBOX_ID, TTS_PROVIDER_KOKORO_ID,
-    TTS_PROVIDER_LOCAL_SIDECAR_API_ID, TTS_PROVIDER_OPENVOICE_ID, TTS_PROVIDER_QWEN3_NATIVE_ID,
-    TTS_PROVIDER_SHERPA_PACK_ID, TTS_PROVIDER_SUPERTONIC_ID, TTS_PROVIDER_SYSTEM_BUILTIN_ID,
-    TTS_PROVIDER_XTTS_ID,
+    get_settings, AppSettings, TTS_PROVIDER_QWEN3_NATIVE_ID, TTS_PROVIDER_SHERPA_PACK_ID,
 };
-use crate::tts::{tts_model_id_for_hf_repo, TtsManager};
-use once_cell::sync::Lazy;
-use serde::Deserialize;
-use std::collections::HashMap;
+use crate::tts::{provider_uses_managed_speech_runtime, Installation, TtsManager};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const STT_HF_VERIFIED_PROVIDER_ID: &str = "stt_hf_verified";
-const STT_HF_COLLECTION_ENV: &str = "VOXJOT_HF_STT_COLLECTION_SLUG";
-const STT_HF_COLLECTION_DEFAULT: &str = "IrieDinamik/vox-jot-stt-verified";
-
-const TTS_HF_COLLECTION_ENV: &str = "VOXJOT_HF_TTS_COLLECTION_SLUG";
-const TTS_HF_COLLECTION_DEFAULT: &str = "IrieDinamik/vox-jot-tts-verified";
-
-const HF_COLLECTION_CACHE_TTL: Duration = Duration::from_secs(300);
-const HF_COLLECTION_FETCH_TIMEOUT: Duration = Duration::from_secs(4);
-const HF_COLLECTION_MAX_ITEMS: usize = 48;
-const TTS_HF_VOICE_WAREHOUSE_REPOS: &[&str] = &["rhasspy/piper-voices"];
-// Model catalog commands can construct and serialize large nested TTS catalogs.
-// Keep them off WebKit's URL-scheme callback stack on macOS.
-
-static HF_COLLECTION_CACHE: Lazy<std::sync::Mutex<HashMap<String, (Instant, Vec<String>)>>> =
-    Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
-
-#[derive(Debug, Deserialize)]
-struct HfCollectionItem {
-    id: String,
-    #[serde(default)]
-    r#type: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct HfCollectionInfo {
-    #[serde(default)]
-    items: Vec<HfCollectionItem>,
-}
-
-fn normalize_collection_slug(value: &str) -> String {
-    let trimmed = value.trim().trim_end_matches('/');
-    if trimmed.is_empty() {
-        return String::new();
-    }
-
-    if let Some(path) = trimmed.strip_prefix("https://huggingface.co/collections/") {
-        return path.to_string();
-    }
-    if let Some(path) = trimmed.strip_prefix("http://huggingface.co/collections/") {
-        return path.to_string();
-    }
-    if let Some(path) = trimmed.strip_prefix("collections/") {
-        return path.to_string();
-    }
-
-    trimmed.to_string()
-}
-
-fn hf_repo_title(repo_id: &str) -> String {
-    let repo_name = repo_id.split('/').nth(1).unwrap_or(repo_id);
-    repo_name
-        .replace("-GGUF", "")
-        .replace("-gguf", "")
-        .replace('_', " ")
-}
-
-fn sanitize_hf_repo_id(repo_id: &str) -> String {
-    repo_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
-
-fn is_tts_hf_voice_warehouse_repo(repo_id: &str) -> bool {
-    TTS_HF_VOICE_WAREHOUSE_REPOS
-        .iter()
-        .any(|warehouse_repo| warehouse_repo.eq_ignore_ascii_case(repo_id.trim()))
-}
-
-fn tts_hf_install_dir(app: &AppHandle, repo_id: &str) -> Option<std::path::PathBuf> {
-    crate::storage_paths::tts_hf_models_dir(app)
-        .ok()
-        .map(|dir| dir.join(sanitize_hf_repo_id(repo_id)))
-}
-
-fn tts_hf_repo_is_installed(app: &AppHandle, repo_id: &str) -> bool {
-    let Some(dir) = tts_hf_install_dir(app, repo_id) else {
-        return false;
-    };
-    crate::external_model_storage::expand_candidate(dir)
-        .into_iter()
-        .any(|candidate| {
-            candidate.exists()
-                && std::fs::read_dir(&candidate)
-                    .map(|mut entries| entries.next().is_some())
-                    .unwrap_or(false)
-        })
-}
-
-fn stt_hf_repo_to_model_id(repo_id: &str) -> Option<&'static str> {
-    let lower = repo_id.to_ascii_lowercase();
-
-    if lower.contains("faster-whisper-tiny.en") {
-        return Some("tiny.en");
-    }
-    if lower.contains("faster-whisper-tiny") {
-        return Some("tiny");
-    }
-    if lower.contains("faster-whisper-base.en") {
-        return Some("base.en");
-    }
-    if lower.contains("faster-whisper-base") {
-        return Some("base");
-    }
-    if lower.contains("faster-whisper-small.en") {
-        return Some("small.en");
-    }
-    if lower.contains("faster-whisper-small") {
-        return Some("small");
-    }
-    if lower.contains("faster-whisper-medium.en") {
-        return Some("medium.en");
-    }
-    if lower.contains("faster-whisper-medium") {
-        return Some("medium");
-    }
-    if lower.contains("large-v3-turbo") {
-        return Some("turbo");
-    }
-    if lower.contains("faster-whisper-large-v3") {
-        return Some("large");
-    }
-
-    None
-}
-
-fn stt_hf_alias_to_model_id(alias_model_id: &str) -> Option<&'static str> {
-    let repo_id = alias_model_id.strip_prefix("hf_stt::")?;
-    stt_hf_repo_to_model_id(repo_id)
-}
-
-async fn fetch_hf_collection_repo_ids(collection_slug: &str) -> Vec<String> {
-    if collection_slug.is_empty() {
-        return Vec::new();
-    }
-
-    {
-        let cache = HF_COLLECTION_CACHE
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        if let Some((fetched_at, ids)) = cache.get(collection_slug) {
-            if fetched_at.elapsed() < HF_COLLECTION_CACHE_TTL {
-                return ids.clone();
-            }
-        }
-    }
-
-    let client = match reqwest::Client::builder()
-        .timeout(HF_COLLECTION_FETCH_TIMEOUT)
-        .build()
-    {
-        Ok(client) => client,
-        Err(err) => {
-            log::warn!("Failed to create Hugging Face client: {err}");
-            return Vec::new();
-        }
-    };
-
-    let url = format!("https://huggingface.co/api/collections/{collection_slug}");
-    let fetched = match client.get(&url).send().await {
-        Ok(response) => match response.error_for_status() {
-            Ok(ok) => match ok.json::<HfCollectionInfo>().await {
-                Ok(collection) => {
-                    let mut repo_ids = Vec::new();
-                    let mut seen = std::collections::HashSet::new();
-                    for item in collection.items {
-                        if !matches!(item.r#type.as_deref(), Some("model") | None) {
-                            continue;
-                        }
-                        let repo_id = item.id.trim();
-                        if !repo_id.contains('/') {
-                            continue;
-                        }
-                        if !seen.insert(repo_id.to_string()) {
-                            continue;
-                        }
-                        repo_ids.push(repo_id.to_string());
-                        if repo_ids.len() >= HF_COLLECTION_MAX_ITEMS {
-                            break;
-                        }
-                    }
-                    repo_ids
-                }
-                Err(err) => {
-                    log::warn!(
-                        "Failed to parse Hugging Face collection '{}': {err}",
-                        collection_slug
-                    );
-                    Vec::new()
-                }
-            },
-            Err(err) => {
-                log::warn!(
-                    "Hugging Face collection '{}' request failed: {err}",
-                    collection_slug
-                );
-                Vec::new()
-            }
-        },
-        Err(err) => {
-            log::warn!(
-                "Failed to query Hugging Face collection '{}': {err}",
-                collection_slug
-            );
-            Vec::new()
-        }
-    };
-
-    {
-        let mut cache = HF_COLLECTION_CACHE
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        cache.insert(
-            collection_slug.to_string(),
-            (Instant::now(), fetched.clone()),
-        );
-    }
-
-    fetched
-}
-
-fn stt_collection_slug() -> String {
-    normalize_collection_slug(
-        &std::env::var(STT_HF_COLLECTION_ENV)
-            .unwrap_or_else(|_| STT_HF_COLLECTION_DEFAULT.to_string()),
-    )
-}
-
-fn tts_collection_slug() -> String {
-    normalize_collection_slug(
-        &std::env::var(TTS_HF_COLLECTION_ENV)
-            .unwrap_or_else(|_| TTS_HF_COLLECTION_DEFAULT.to_string()),
-    )
-}
+// Model catalogs are native projections; remote collections never grant an
+// adapter, installation recipe or capability. Keep construction off WebKit
+// URL-scheme callbacks through run_background.
 
 fn unsupported_delivery_support() -> TtsDeliverySupport {
     TtsDeliverySupport {
@@ -443,23 +197,26 @@ fn stt_model_license_label(model: &ModelInfo) -> Option<&'static str> {
     }
 }
 
+fn validate_stt_provider(model: &ModelInfo, provider_id: &str) -> Result<(), String> {
+    let expected = stt_catalog_provider_id(model, stt_provider_meta(&model.engine_type).0);
+    if provider_id != expected {
+        return Err(format!(
+            "Model '{}' belongs to provider '{}' rather than '{}'",
+            model.id, expected, provider_id
+        ));
+    }
+    Ok(())
+}
+
 fn stt_selection_provider_id(
     settings: &AppSettings,
     model_manager: &ModelManager,
 ) -> Option<String> {
-    if !settings.selected_stt_provider_id.trim().is_empty() {
-        return Some(settings.selected_stt_provider_id.clone());
-    }
-
     model_manager
         .get_model_info(&settings.selected_model)
-        .map(|model| stt_provider_meta(&model.engine_type).0.to_string())
-}
-
-fn sync_stt_selection_fields(settings: &mut AppSettings, model_info: &ModelInfo) {
-    settings.selected_model = model_info.id.clone();
-    settings.selected_stt_model_id = model_info.id.clone();
-    settings.selected_stt_provider_id = stt_provider_meta(&model_info.engine_type).0.to_string();
+        .map(|model| {
+            stt_catalog_provider_id(&model, stt_provider_meta(&model.engine_type).0).to_string()
+        })
 }
 
 fn stt_fallback_after_delete(
@@ -494,20 +251,12 @@ fn stt_fallback_after_delete(
     candidates.into_iter().next()
 }
 
-async fn build_stt_catalog(model_manager: &ModelManager, settings: &AppSettings) -> DomainCatalog {
-    let models = model_manager.get_available_models();
-    let model_lookup = models
-        .iter()
-        .map(|model| (model.id.clone(), model.clone()))
-        .collect::<HashMap<_, _>>();
-    let selected_provider_id = stt_selection_provider_id(settings, model_manager);
-    let selected_model_id = if !settings.selected_stt_model_id.trim().is_empty() {
-        Some(settings.selected_stt_model_id.clone())
-    } else if !settings.selected_model.trim().is_empty() {
-        Some(settings.selected_model.clone())
-    } else {
-        None
-    };
+fn build_stt_catalog(
+    models: Vec<ModelInfo>,
+    settings: &AppSettings,
+    readiness_for: impl Fn(&str, bool) -> crate::model_platform::ModelReadiness,
+) -> DomainCatalog {
+    let selected_model_id = settings.selected_model.trim();
 
     let provider_order = [
         "stt_mlx_audio",
@@ -562,7 +311,7 @@ async fn build_stt_catalog(model_manager: &ModelManager, settings: &AppSettings)
         })
         .collect();
 
-    let mut catalog_models: Vec<CatalogModelDescriptor> = models
+    let catalog_models: Vec<CatalogModelDescriptor> = models
         .into_iter()
         .map(|model| {
             let (provider_id, _, source_label, runtime_label) =
@@ -576,6 +325,7 @@ async fn build_stt_catalog(model_manager: &ModelManager, settings: &AppSettings)
                 };
             let available = model_is_available(&model);
             let downloadable = model.url.is_some();
+            let readiness = readiness_for(&model.id, available);
             CatalogModelDescriptor {
                 id: model.id.clone(),
                 provider_id: catalog_provider_id.to_string(),
@@ -584,12 +334,9 @@ async fn build_stt_catalog(model_manager: &ModelManager, settings: &AppSettings)
                 label: model.name.clone(),
                 description: model.description.clone(),
                 installed: available,
-                selected: selected_provider_id.as_deref() == Some(provider_id)
-                    && selected_model_id.as_deref() == Some(model.id.as_str()),
-                active: selected_provider_id.as_deref() == Some(provider_id)
-                    && selected_model_id.as_deref() == Some(model.id.as_str())
-                    && available,
-                runnable: available,
+                selected: selected_model_id == model.id,
+                active: readiness.active,
+                runnable: readiness.state == ModelReadinessState::Ready,
                 downloadable,
                 source_label: source_label.to_string(),
                 source_url: stt_model_source_url(&model).map(str::to_string),
@@ -617,18 +364,11 @@ async fn build_stt_catalog(model_manager: &ModelManager, settings: &AppSettings)
                 },
                 delivery_support: unsupported_delivery_support(),
                 storage_location: model.storage_location,
-                readiness_status: Some(if available {
-                    "ready".to_string()
+                readiness_status: Some(readiness.state),
+                readiness_issues: if !available {
+                    vec![format!("{} is not installed yet.", model.name)]
                 } else {
-                    "missing".to_string()
-                }),
-                readiness_issues: if available {
-                    Vec::new()
-                } else {
-                    vec![format!(
-                        "{} is listed in Vox Jot but not downloaded yet.",
-                        model.name
-                    )]
+                    readiness.issues
                 },
             }
         })
@@ -671,371 +411,10 @@ async fn build_stt_catalog(model_manager: &ModelManager, settings: &AppSettings)
         });
     }
 
-    let stt_collection = fetch_hf_collection_repo_ids(&stt_collection_slug()).await;
-    if !stt_collection.is_empty() {
-        let alias_models = stt_collection
-            .into_iter()
-            .filter_map(|repo_id| {
-                let mapped_model_id = stt_hf_repo_to_model_id(&repo_id)?;
-                let mapped = model_lookup.get(mapped_model_id)?;
-                let available = model_is_available(mapped);
-                let downloadable = mapped.url.is_some();
-                let alias_id = format!("hf_stt::{repo_id}");
-
-                Some(CatalogModelDescriptor {
-                    id: alias_id,
-                    provider_id: STT_HF_VERIFIED_PROVIDER_ID.to_string(),
-                    domain: ModelDomain::Stt,
-                    source_kind: CatalogSourceKind::Builtin,
-                    label: hf_repo_title(&repo_id),
-                    description: format!(
-                        "Collection alias mapped to local model '{}'.",
-                        mapped.name
-                    ),
-                    installed: available,
-                    selected: selected_model_id.as_deref() == Some(mapped_model_id),
-                    active: selected_model_id.as_deref() == Some(mapped_model_id) && available,
-                    runnable: available,
-                    downloadable,
-                    source_label: "Hugging Face collection".to_string(),
-                    source_url: Some(format!("https://huggingface.co/{repo_id}")),
-                    runtime: RuntimeRequirement {
-                        id: STT_HF_VERIFIED_PROVIDER_ID.to_string(),
-                        label: "Whisper engine".to_string(),
-                        engine_family: "whisper".to_string(),
-                        auto_routed: true,
-                    },
-                    license_label: stt_model_license_label(mapped).map(str::to_string),
-                    locale: None,
-                    supported_languages: mapped.supported_languages.clone(),
-                    capabilities: CapabilityFlags {
-                        downloadable,
-                        loadable: true,
-                        local_only: true,
-                        supports_translation: mapped.supports_translation,
-                        supports_streaming: false,
-                        supports_voice_cloning: false,
-                        supports_instruction_prompt: false,
-                        supports_inline_tags: false,
-                    },
-                    delivery_support: unsupported_delivery_support(),
-                    storage_location: mapped.storage_location,
-                    readiness_status: Some(if available {
-                        "ready".to_string()
-                    } else {
-                        "missing".to_string()
-                    }),
-                    readiness_issues: if available {
-                        Vec::new()
-                    } else {
-                        vec![format!(
-                            "{} is available from the mapped local Whisper asset and will download on selection.",
-                            mapped.name
-                        )]
-                    },
-                })
-            })
-            .collect::<Vec<_>>();
-
-        let has_aliases = !alias_models.is_empty();
-
-        if has_aliases {
-            providers.push(ProviderDescriptor {
-            id: STT_HF_VERIFIED_PROVIDER_ID.to_string(),
-            domain: ModelDomain::Stt,
-            source_kind: CatalogSourceKind::Builtin,
-            label: "Hugging Face STT Verified".to_string(),
-            description: "Auto-synced STT aliases from your verified Hugging Face collection, mapped to installable local Whisper assets.".to_string(),
-            source_label: "Hugging Face collection".to_string(),
-            source_url: Some(format!("https://huggingface.co/collections/{}", stt_collection_slug())),
-            runtime: RuntimeRequirement {
-                id: "stt_hf_verified".to_string(),
-                label: "Whisper engine".to_string(),
-                engine_family: "huggingface_stt".to_string(),
-                auto_routed: true,
-            },
-            available: true,
-            local_only: true,
-            license_label: None,
-            capabilities: CapabilityFlags {
-                downloadable: true,
-                loadable: true,
-                local_only: true,
-                supports_translation: true,
-                supports_streaming: false,
-                supports_voice_cloning: false,
-                supports_instruction_prompt: false,
-                supports_inline_tags: false,
-            },
-        });
-            catalog_models.extend(alias_models);
-        }
-    }
-
     DomainCatalog {
         providers,
         models: catalog_models,
     }
-}
-
-fn augment_tts_catalog_with_hf_verified(
-    app: &AppHandle,
-    tts_catalog: &mut DomainCatalog,
-    repo_ids: Vec<String>,
-) {
-    let native_tts_model_ids = tts_catalog
-        .models
-        .iter()
-        .filter(|model| model.provider_id != TTS_PROVIDER_LOCAL_SIDECAR_API_ID)
-        .map(|model| model.id.to_ascii_lowercase())
-        .collect::<std::collections::HashSet<_>>();
-    let repo_ids = repo_ids
-        .into_iter()
-        .filter(|repo_id| {
-            if is_tts_hf_voice_warehouse_repo(repo_id) {
-                return false;
-            }
-
-            if tts_model_id_for_hf_repo(repo_id).is_some() {
-                return false;
-            }
-
-            let repo_id_key = repo_id.to_ascii_lowercase();
-            let repo_title_key = hf_repo_title(repo_id).to_ascii_lowercase();
-            let sanitized_repo_key = sanitize_hf_repo_id(repo_id).to_ascii_lowercase();
-
-            !native_tts_model_ids.contains(&repo_id_key)
-                && !native_tts_model_ids.contains(&repo_title_key)
-                && !native_tts_model_ids.contains(&sanitized_repo_key)
-        })
-        .collect::<Vec<_>>();
-
-    if repo_ids.is_empty() {
-        return;
-    }
-
-    if !tts_catalog
-        .providers
-        .iter()
-        .any(|provider| provider.id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID)
-    {
-        tts_catalog.providers.push(ProviderDescriptor {
-            id: TTS_PROVIDER_LOCAL_SIDECAR_API_ID.to_string(),
-            domain: ModelDomain::Tts,
-            source_kind: CatalogSourceKind::Runtime,
-            label: "Hugging Face TTS Verified".to_string(),
-            description: "Auto-synced from your verified Hugging Face TTS collection. Tap Download on a card to pull the repo into Vox Jot's local TTS store.".to_string(),
-            source_label: "Hugging Face collection".to_string(),
-            source_url: Some(format!("https://huggingface.co/collections/{}", tts_collection_slug())),
-            runtime: RuntimeRequirement {
-                id: "local_sidecar_api".to_string(),
-                label: "Local speech API runtime".to_string(),
-                engine_family: "sidecar".to_string(),
-                auto_routed: true,
-            },
-            available: true,
-            local_only: true,
-            license_label: None,
-            capabilities: CapabilityFlags {
-                downloadable: true,
-                loadable: true,
-                local_only: true,
-                supports_translation: false,
-                supports_streaming: true,
-                supports_voice_cloning: true,
-                supports_instruction_prompt: true,
-                supports_inline_tags: false,
-            },
-        });
-    }
-
-    let mut seen = tts_catalog
-        .models
-        .iter()
-        .filter(|model| model.provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID)
-        .map(|model| model.id.clone())
-        .collect::<std::collections::HashSet<_>>();
-
-    for repo_id in repo_ids {
-        let model_id = repo_id.clone();
-        if !seen.insert(model_id.clone()) {
-            continue;
-        }
-
-        let lower = repo_id.to_ascii_lowercase();
-        let supports_cloning = lower.contains("f5")
-            || lower.contains("oute")
-            || lower.contains("xtts")
-            || lower.contains("voice");
-        let supports_instructions = lower.contains("parler") || lower.contains("qwen");
-
-        let installed = tts_hf_repo_is_installed(app, &repo_id);
-        let readiness_status = if installed { "downloaded" } else { "missing" };
-        let readiness_issues = if installed {
-            vec![format!(
-                "{repo_id} is downloaded, but Vox Jot does not have a runnable local TTS adapter for this generic Hugging Face repo."
-            )]
-        } else {
-            vec![format!(
-                "{repo_id} is blocked until a runnable local TTS adapter is implemented."
-            )]
-        };
-
-        tts_catalog.models.push(CatalogModelDescriptor {
-            id: model_id,
-            provider_id: TTS_PROVIDER_LOCAL_SIDECAR_API_ID.to_string(),
-            domain: ModelDomain::Tts,
-            source_kind: CatalogSourceKind::Runtime,
-            label: hf_repo_title(&repo_id),
-            description: format!("Verified TTS model from Hugging Face collection ({repo_id})."),
-            installed,
-            selected: false,
-            active: false,
-            runnable: false,
-            downloadable: false,
-            source_label: "Hugging Face collection".to_string(),
-            source_url: Some(format!("https://huggingface.co/{repo_id}")),
-            runtime: RuntimeRequirement {
-                id: "local_sidecar_api".to_string(),
-                label: "Local speech API runtime".to_string(),
-                engine_family: "sidecar".to_string(),
-                auto_routed: true,
-            },
-            license_label: None,
-            locale: None,
-            supported_languages: Vec::new(),
-            readiness_status: Some(readiness_status.to_string()),
-            readiness_issues,
-            capabilities: CapabilityFlags {
-                downloadable: false,
-                loadable: false,
-                local_only: true,
-                supports_translation: false,
-                supports_streaming: true,
-                supports_voice_cloning: supports_cloning,
-                supports_instruction_prompt: supports_instructions,
-                supports_inline_tags: false,
-            },
-            delivery_support: unsupported_delivery_support(),
-            storage_location: None,
-        });
-    }
-}
-
-// --- HF TTS download path -----------------------------------------------
-
-fn emit_tts_download_progress(
-    app: &AppHandle,
-    repo_id: &str,
-    stage: &str,
-    file: Option<&str>,
-    file_index: Option<usize>,
-    file_count: Option<usize>,
-    downloaded_bytes: Option<u64>,
-    total_bytes: Option<u64>,
-    error: Option<&str>,
-) {
-    let payload = serde_json::json!({
-        "repo_id": repo_id,
-        "stage": stage,
-        "file": file,
-        "file_index": file_index,
-        "file_count": file_count,
-        "downloaded_bytes": downloaded_bytes,
-        "total_bytes": total_bytes,
-        "error": error,
-    });
-    let _ = app.emit("tts-hf-download-progress", payload);
-}
-
-pub async fn download_hf_tts_repo_impl(
-    app: &AppHandle,
-    repo_id: &str,
-) -> Result<std::path::PathBuf, String> {
-    if !repo_id.contains('/') {
-        return Err(format!("Invalid HF repo id '{}'", repo_id));
-    }
-
-    let install_dir = tts_hf_install_dir(app, repo_id)
-        .ok_or_else(|| "Failed to resolve TTS HF install directory.".to_string())?;
-
-    let bridge_app = app.clone();
-    let bridge_repo_id = repo_id.to_string();
-    let progress = std::sync::Arc::new(move |progress: ArtifactProgress| {
-        emit_artifact_progress(&bridge_app, progress.clone());
-        emit_tts_download_progress(
-            &bridge_app,
-            &bridge_repo_id,
-            &progress.phase,
-            progress.file.as_deref(),
-            progress.file_index,
-            progress.file_count,
-            Some(progress.downloaded_bytes),
-            Some(progress.total_bytes),
-            progress.error.as_deref(),
-        );
-    });
-
-    let download_job = crate::artifact_download::begin_download_job("tts", repo_id)?;
-    let cancel_flag = download_job.flag();
-
-    match crate::artifact_download::download_hf_repo(HfRepoDownloadOptions {
-        domain: "tts".to_string(),
-        artifact_id: repo_id.to_string(),
-        repo_id: repo_id.to_string(),
-        final_dir: install_dir.clone(),
-        token: crate::speech_analysis::hugging_face_token_for_runtime(),
-        validation: crate::artifact_download::HfValidation::CompleteManifest,
-        cancel_flag: Some(cancel_flag),
-        file_filter: None,
-        progress: Some(progress),
-    })
-    .await
-    {
-        Ok(_) => Ok(install_dir),
-        Err(err) => {
-            emit_tts_download_progress(
-                app,
-                repo_id,
-                "failed",
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(&err),
-            );
-            Err(err)
-        }
-    }
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn download_tts_hf_model(app_handle: AppHandle, repo_id: String) -> Result<(), String> {
-    if !repo_id.contains('/') {
-        return Err(format!("Invalid HF repo id '{}'", repo_id));
-    }
-
-    let task_app = app_handle.clone();
-    let task_repo_id = repo_id.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::task::yield_now().await;
-        if let Err(error) = download_hf_tts_repo_impl(&task_app, &task_repo_id).await {
-            emit_tts_download_progress(
-                &task_app,
-                &task_repo_id,
-                "failed",
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(&error),
-            );
-        }
-    });
-    Ok(())
 }
 
 #[tauri::command]
@@ -1054,26 +433,28 @@ pub fn cancel_artifact_download(domain: String, artifact_id: String) -> Result<(
     }
 }
 
-fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
-    let selected_provider_id = if !settings.selected_llm_provider_id.trim().is_empty() {
-        settings.selected_llm_provider_id.clone()
-    } else {
-        settings.post_process_provider_id.clone()
-    };
-    let selected_model_id = if !settings.selected_llm_model_id.trim().is_empty() {
-        settings.selected_llm_model_id.clone()
-    } else {
-        settings
-            .post_process_models
-            .get(&selected_provider_id)
-            .cloned()
-            .unwrap_or_default()
-    };
-
-    let providers = settings
+fn build_llm_catalog(
+    settings: &AppSettings,
+    apple_available: bool,
+    local_readiness: impl Fn(&str) -> (bool, crate::model_platform::ModelReadiness),
+) -> DomainCatalog {
+    let selected_provider_id = settings.post_process_provider_id.clone();
+    let selected_model_id =
+        crate::llm_provider_policy::configured_model(settings, &selected_provider_id);
+    let configurations = settings
         .post_process_providers
         .iter()
-        .map(|provider| ProviderDescriptor {
+        .map(|provider| {
+            let model = crate::llm_provider_policy::configured_model(settings, &provider.id);
+            let eligibility =
+                crate::llm_provider_policy::evaluate(settings, provider, &model, apple_available);
+            (provider, model, eligibility)
+        })
+        .collect::<Vec<_>>();
+
+    let providers = configurations
+        .iter()
+        .map(|(provider, _, eligibility)| ProviderDescriptor {
             id: provider.id.clone(),
             domain: ModelDomain::Llm,
             source_kind: CatalogSourceKind::Builtin,
@@ -1095,13 +476,13 @@ fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
                 engine_family: provider.id.clone(),
                 auto_routed: true,
             },
-            available: true,
-            local_only: crate::settings::post_process_provider_is_local(provider),
+            available: eligibility.can_select(),
+            local_only: eligibility.local_only,
             license_label: None,
             capabilities: CapabilityFlags {
                 downloadable: provider.id == crate::settings::OLLAMA_PROVIDER_ID,
                 loadable: true,
-                local_only: crate::settings::post_process_provider_is_local(provider),
+                local_only: eligibility.local_only,
                 supports_translation: true,
                 supports_streaming: false,
                 supports_voice_cloning: false,
@@ -1111,31 +492,29 @@ fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
         })
         .collect();
 
-    let models = settings
-        .post_process_providers
-        .iter()
-        .map(|provider| {
-            let model_id = settings
-                .post_process_models
-                .get(&provider.id)
-                .cloned()
-                .unwrap_or_default();
+    let models = configurations
+        .into_iter()
+        .map(|(provider, model_id, eligibility)| {
             let is_ollama = provider.id == crate::settings::OLLAMA_PROVIDER_ID;
-            let model_configured = !model_id.trim().is_empty();
-            let installed = !is_ollama || model_configured;
-            let runnable = installed;
-            let readiness_issues = if is_ollama && !model_configured {
-                vec!["No Ollama model is selected.".to_string()]
-            } else {
-                Vec::new()
-            };
-            let readiness_status = if runnable {
-                "ready"
-            } else if installed {
-                "runtime-unavailable"
-            } else {
-                "missing"
-            };
+            let (installed, runnable, active, readiness_status, readiness_issues) =
+                if provider.id == crate::local_llm::PROVIDER_ID {
+                    let (installed, readiness) = local_readiness(&model_id);
+                    (
+                        installed,
+                        readiness.state == ModelReadinessState::Ready,
+                        readiness.active,
+                        readiness.state,
+                        readiness.issues,
+                    )
+                } else {
+                    (
+                        eligibility.installed,
+                        eligibility.readiness.state == ModelReadinessState::Ready,
+                        false,
+                        eligibility.readiness.state,
+                        eligibility.readiness.issues,
+                    )
+                };
             CatalogModelDescriptor {
                 id: format!("{}::{}", provider.id, model_id),
                 provider_id: provider.id.clone(),
@@ -1149,9 +528,7 @@ fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
                 description: "Current default model for this provider.".to_string(),
                 installed,
                 selected: selected_provider_id == provider.id && selected_model_id == model_id,
-                active: selected_provider_id == provider.id
-                    && selected_model_id == model_id
-                    && runnable,
+                active,
                 runnable,
                 downloadable: is_ollama,
                 source_label: if provider.base_url.trim().is_empty() {
@@ -1176,7 +553,7 @@ fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
                 capabilities: CapabilityFlags {
                     downloadable: is_ollama,
                     loadable: true,
-                    local_only: crate::settings::post_process_provider_is_local(provider),
+                    local_only: eligibility.local_only,
                     supports_translation: true,
                     supports_streaming: false,
                     supports_voice_cloning: false,
@@ -1185,7 +562,7 @@ fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
                 },
                 delivery_support: unsupported_delivery_support(),
                 storage_location: None,
-                readiness_status: Some(readiness_status.to_string()),
+                readiness_status: Some(readiness_status),
                 readiness_issues,
             }
         })
@@ -1196,7 +573,7 @@ fn build_llm_catalog(settings: &AppSettings) -> DomainCatalog {
 
 fn tts_model_supports_voice_profile(model: &CatalogModelDescriptor) -> bool {
     model.capabilities.supports_voice_cloning
-        && model.runnable
+        && model.can_prepare_tts()
         && (model.source_kind == CatalogSourceKind::Runtime
             || (model.provider_id == TTS_PROVIDER_QWEN3_NATIVE_ID && model.id == "qwen3-0.6b-base"))
 }
@@ -1228,6 +605,69 @@ pub async fn get_model_info(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn get_model_catalog(
+    app_handle: AppHandle,
+    domain: ModelDomain,
+) -> Result<DomainCatalog, String> {
+    run_background("model-domain-catalog", move || async move {
+        let settings = get_settings(&app_handle);
+        Ok(build_domain_catalog(&app_handle, &settings, domain).await)
+    })
+    .await
+}
+
+/// Construct and poll only the selected domain's source. In particular, STT
+/// observers must not initialize a TTS runtime or wait for its remote catalog.
+async fn dispatch_catalog<S, L, T, F>(domain: ModelDomain, stt: S, llm: L, tts: T) -> DomainCatalog
+where
+    S: FnOnce() -> DomainCatalog,
+    L: FnOnce() -> DomainCatalog,
+    T: FnOnce() -> F,
+    F: std::future::Future<Output = DomainCatalog>,
+{
+    match domain {
+        ModelDomain::Stt => stt(),
+        ModelDomain::Llm => llm(),
+        ModelDomain::Tts => tts().await,
+    }
+}
+
+async fn build_domain_catalog(
+    app_handle: &AppHandle,
+    settings: &AppSettings,
+    domain: ModelDomain,
+) -> DomainCatalog {
+    dispatch_catalog(
+        domain,
+        || {
+            let models = app_handle.state::<Arc<ModelManager>>();
+            let transcription = app_handle.state::<Arc<TranscriptionManager>>();
+            build_stt_catalog(models.get_available_models(), settings, |id, installed| {
+                transcription.catalog_readiness(id, installed)
+            })
+        },
+        || {
+            let _ = crate::local_llm::runtime_running();
+            build_llm_catalog(
+                settings,
+                settings
+                    .post_process_providers
+                    .iter()
+                    .any(|provider| provider.id == crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID)
+                    && crate::apple_intelligence::check_apple_intelligence_availability(),
+                crate::local_llm::cached_catalog_readiness,
+            )
+        },
+        || async {
+            let tts = app_handle.state::<Arc<TtsManager>>();
+            tts.domain_catalog(settings).await
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn get_model_platform_overview(
     app_handle: AppHandle,
 ) -> Result<ModelPlatformOverview, String> {
@@ -1243,14 +683,7 @@ async fn build_model_platform_overview(
     let settings = get_settings(&app_handle);
     let model_manager = app_handle.state::<Arc<ModelManager>>();
     let tts_manager = app_handle.state::<Arc<TtsManager>>();
-
-    let tts_collection_slug = tts_collection_slug();
-    let (tts_collection_ids, mut tts_catalog) = tokio::join!(
-        fetch_hf_collection_repo_ids(&tts_collection_slug),
-        tts_manager.domain_catalog(&settings)
-    );
-
-    augment_tts_catalog_with_hf_verified(&app_handle, &mut tts_catalog, tts_collection_ids);
+    let tts_catalog = build_domain_catalog(&app_handle, &settings, ModelDomain::Tts).await;
 
     let active_tts_model = tts_catalog
         .models
@@ -1259,32 +692,24 @@ async fn build_model_platform_overview(
         .cloned();
 
     Ok(ModelPlatformOverview {
-        stt: build_stt_catalog(&model_manager, &settings).await,
-        llm: build_llm_catalog(&settings),
+        stt: build_domain_catalog(&app_handle, &settings, ModelDomain::Stt).await,
+        llm: build_domain_catalog(&app_handle, &settings, ModelDomain::Llm).await,
         tts: tts_catalog,
         selection: ModelPlatformSelectionState {
             selected_stt_provider_id: stt_selection_provider_id(&settings, &model_manager),
-            selected_stt_model_id: (!settings.selected_stt_model_id.trim().is_empty())
-                .then_some(settings.selected_stt_model_id.clone())
-                .or_else(|| {
-                    (!settings.selected_model.trim().is_empty())
-                        .then_some(settings.selected_model.clone())
-                }),
-            selected_llm_provider_id: (!settings.selected_llm_provider_id.trim().is_empty())
-                .then_some(settings.selected_llm_provider_id.clone())
-                .or_else(|| {
-                    (!settings.post_process_provider_id.trim().is_empty())
-                        .then_some(settings.post_process_provider_id.clone())
-                }),
-            selected_llm_model_id: (!settings.selected_llm_model_id.trim().is_empty())
-                .then_some(settings.selected_llm_model_id.clone()),
+            selected_stt_model_id: (!settings.selected_model.trim().is_empty())
+                .then_some(settings.selected_model.clone()),
+            selected_llm_provider_id: (!settings.post_process_provider_id.trim().is_empty())
+                .then_some(settings.post_process_provider_id.clone()),
+            selected_llm_model_id: settings
+                .post_process_models
+                .get(&settings.post_process_provider_id)
+                .filter(|model| !model.trim().is_empty())
+                .cloned(),
             selected_tts_provider_id: Some(tts_manager.selected_provider_id(&settings)),
             selected_tts_model_id: tts_manager.selected_model_id(&settings),
-            selected_tts_voice_id: settings
-                .selected_tts_voice_id
-                .clone()
-                .or_else(|| settings.tts_default_voice_id.clone()),
-            selected_tts_profile_id: settings.selected_tts_profile_id.clone(),
+            selected_tts_voice_id: settings.tts_voice_id().map(str::to_owned),
+            selected_tts_profile_id: settings.tts_profile_id().map(str::to_owned),
             active_tts_provider_id: active_tts_model
                 .as_ref()
                 .map(|model| model.provider_id.clone()),
@@ -1323,8 +748,7 @@ pub async fn delete_model(
     let cancellation = scope.token();
     run_background("delete-model", move || async move {
         let settings = get_settings(&app_handle);
-        let deleting_active_model =
-            settings.selected_model == model_id || settings.selected_stt_model_id == model_id;
+        let deleting_active_model = settings.selected_model == model_id;
         if deleting_active_model {
             crate::managers::mutate_transcription_model(
                 transcription_manager.clone(),
@@ -1346,8 +770,6 @@ pub async fn delete_model(
             let clear_selection = || {
                 crate::settings::update(&app_handle, |settings| {
                     settings.selected_model.clear();
-                    settings.selected_stt_model_id.clear();
-                    settings.selected_stt_provider_id.clear();
                 })
             };
             let Some(fallback_model) = stt_fallback_after_delete(&model_manager, &model_id) else {
@@ -1367,7 +789,7 @@ pub async fn delete_model(
             match loaded {
                 Ok(()) => {
                     crate::settings::update(&app_handle, |settings| {
-                        sync_stt_selection_fields(settings, &fallback_model)
+                        settings.selected_model = fallback_model.id.clone()
                     });
                     let _ = app_handle.emit("active-model-changed", fallback_model.id);
                 }
@@ -1397,29 +819,13 @@ pub(crate) async fn set_stt_platform_selection_impl(
     if cancellation.is_some_and(crate::cancellation::Cancellation::is_cancelled) {
         return Err("Model selection cancelled.".into());
     }
-    let resolved_model_id = if provider_id == STT_HF_VERIFIED_PROVIDER_ID {
-        stt_hf_alias_to_model_id(&model_id)
-            .map(str::to_string)
-            .ok_or_else(|| format!("Unsupported STT collection model: {}", model_id))?
-    } else {
-        model_id.clone()
-    };
+    let resolved_model_id = model_id;
 
     let mut model_info = model_manager
         .get_model_info(&resolved_model_id)
         .ok_or_else(|| format!("Model not found: {}", resolved_model_id))?;
 
-    let expected_provider_id = stt_provider_meta(&model_info.engine_type).0;
-    let catalog_provider_id = stt_catalog_provider_id(&model_info, expected_provider_id);
-    if provider_id != expected_provider_id
-        && provider_id != catalog_provider_id
-        && provider_id != STT_HF_VERIFIED_PROVIDER_ID
-    {
-        return Err(format!(
-            "Model '{}' belongs to provider '{}' rather than '{}'",
-            resolved_model_id, expected_provider_id, provider_id
-        ));
-    }
+    validate_stt_provider(&model_info, &provider_id)?;
 
     if !model_is_available(&model_info) && model_info.url.is_some() {
         model_manager
@@ -1448,7 +854,7 @@ pub(crate) async fn set_stt_platform_selection_impl(
         return Err("Model selection cancelled.".into());
     }
     crate::settings::update(&app_handle, |settings| {
-        sync_stt_selection_fields(settings, &model_info)
+        settings.selected_model = model_info.id.clone()
     });
     app_handle
         .emit("active-model-changed", resolved_model_id)
@@ -1513,7 +919,7 @@ pub(crate) async fn set_active_model_impl(
         return Err("Model selection cancelled.".into());
     }
     crate::settings::update(&app_handle, |settings| {
-        sync_stt_selection_fields(settings, &model_info)
+        settings.selected_model = model_info.id.clone()
     });
     app_handle
         .emit("active-model-changed", model_id)
@@ -1522,61 +928,100 @@ pub(crate) async fn set_active_model_impl(
     Ok(())
 }
 
+fn apply_tts_platform_selection(settings: &mut AppSettings, model: &CatalogModelDescriptor) {
+    let provider_id = &model.provider_id;
+    let resolved_model_id = &model.id;
+    let current = settings.tts_voice().cloned();
+    let mut voice = crate::settings::default_tts_preset(settings, None);
+    let next_profile = if tts_model_supports_voice_profile(model) {
+        voice.voice_profile_id.clone()
+    } else {
+        None
+    };
+    let changed_target = voice.provider_id != *provider_id || voice.model_id != *resolved_model_id;
+    voice.provider_id = provider_id.clone();
+    voice.model_id = resolved_model_id.clone();
+    if changed_target {
+        voice.voice_id = None;
+        voice.voice_label_snapshot = None;
+    }
+    if matches!(
+        provider_id.as_str(),
+        TTS_PROVIDER_SHERPA_PACK_ID | TTS_PROVIDER_QWEN3_NATIVE_ID
+    ) {
+        voice.voice_id = Some(resolved_model_id.clone());
+        voice.voice_label_snapshot = Some(model.label.clone());
+    }
+    voice.voice_profile_id = next_profile;
+    crate::settings::sanitize_tts_voice_tuning_for_target(
+        &mut voice.tuning,
+        provider_id,
+        resolved_model_id,
+    );
+    if let Some(active) = settings.active_tts_preset_mut() {
+        *active = voice;
+    } else if current.as_ref() != Some(&voice) {
+        settings.tts_voice_selection = crate::settings::TtsVoiceSelection::configured(voice);
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn set_tts_platform_selection(
     app_handle: AppHandle,
     provider_id: String,
     model_id: Option<String>,
-) -> Result<(), String> {
+) -> Result<crate::settings::TtsVoiceSnapshot, String> {
+    if provider_uses_managed_speech_runtime(&provider_id)
+        || crate::tts::provider_is_mlx_audio(&provider_id)
+    {
+        // Canonical admission precedes catalog I/O and the background queue.
+        // The same owner spans validation, install, warm load and settings commit.
+        let installation = Installation::for_selection(&provider_id, model_id.as_deref())?;
+        let model_id = installation.model_id().to_string();
+        let manager = Arc::clone(&app_handle.state::<Arc<TtsManager>>());
+        let resolving_app = app_handle.clone();
+        return manager
+            .prepare_model_selection(
+                installation,
+                move || async move {
+                    resolve_tts_platform_model(&resolving_app, provider_id, Some(model_id)).await
+                },
+                move |model| {
+                    crate::settings::update(&app_handle, |settings| {
+                        apply_tts_platform_selection(settings, &model);
+                        settings.tts_voice_snapshot()
+                    })
+                },
+            )
+            .await;
+    }
     run_background("set-tts-platform-selection", move || async move {
-        set_tts_platform_selection_impl(app_handle, provider_id, model_id).await
+        let model = resolve_tts_platform_model(&app_handle, provider_id, model_id).await?;
+        let tts_manager = app_handle.state::<Arc<TtsManager>>();
+        if !model.installed && model.downloadable {
+            tts_manager
+                .install_model(Installation::begin(&model.provider_id, &model.id)?)
+                .await?;
+        }
+        let _binary_preparation = tts_manager
+            .prepare_binary_selection(&model.provider_id, &model.id)
+            .await?;
+        crate::settings::update(&app_handle, |settings| {
+            apply_tts_platform_selection(settings, &model);
+            settings.tts_voice_snapshot()
+        })
     })
     .await
 }
 
-async fn set_tts_platform_selection_impl(
-    app_handle: AppHandle,
+async fn resolve_tts_platform_model(
+    app_handle: &AppHandle,
     provider_id: String,
     model_id: Option<String>,
-) -> Result<(), String> {
-    let settings = get_settings(&app_handle);
-    let tts_manager = app_handle.state::<Arc<TtsManager>>();
-    let tts_collection_slug = tts_collection_slug();
-    let (tts_collection_ids, mut catalog) = tokio::join!(
-        fetch_hf_collection_repo_ids(&tts_collection_slug),
-        tts_manager.domain_catalog(&settings)
-    );
-    augment_tts_catalog_with_hf_verified(&app_handle, &mut catalog, tts_collection_ids);
-
-    let mut provider_id = provider_id;
-    let mut model_id = model_id;
-    if provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID {
-        if let Some(requested_model_id) = model_id.as_deref() {
-            let canonical_model_id = tts_model_id_for_hf_repo(requested_model_id)
-                .map(str::to_string)
-                .or_else(|| {
-                    catalog
-                        .models
-                        .iter()
-                        .find(|model| {
-                            model.provider_id != TTS_PROVIDER_LOCAL_SIDECAR_API_ID
-                                && model.id.eq_ignore_ascii_case(requested_model_id)
-                        })
-                        .map(|model| model.id.clone())
-                });
-
-            if let Some(canonical_model_id) = canonical_model_id {
-                if let Some(native_model) = catalog.models.iter().find(|model| {
-                    model.provider_id != TTS_PROVIDER_LOCAL_SIDECAR_API_ID
-                        && model.id == canonical_model_id
-                }) {
-                    provider_id = native_model.provider_id.clone();
-                    model_id = Some(native_model.id.clone());
-                }
-            }
-        }
-    }
+) -> Result<CatalogModelDescriptor, String> {
+    let settings = get_settings(app_handle);
+    let catalog = build_domain_catalog(app_handle, &settings, ModelDomain::Tts).await;
 
     let provider = catalog
         .providers
@@ -1621,87 +1066,7 @@ async fn set_tts_platform_selection_impl(
         return Err(issue);
     }
 
-    if !model.installed && model.downloadable {
-        if model.provider_id == TTS_PROVIDER_LOCAL_SIDECAR_API_ID {
-            download_hf_tts_repo_impl(&app_handle, &resolved_model_id).await?;
-        } else {
-            tts_manager.download_pack(&resolved_model_id, None).await?;
-        }
-    }
-
-    let select = |settings: &mut AppSettings| {
-        settings.tts_engine_preference = match provider_id.as_str() {
-            TTS_PROVIDER_SYSTEM_BUILTIN_ID => crate::settings::TtsEnginePreference::System,
-            TTS_PROVIDER_SHERPA_PACK_ID => crate::settings::TtsEnginePreference::SherpaOnnx,
-            TTS_PROVIDER_LOCAL_SIDECAR_API_ID
-            | TTS_PROVIDER_OPENVOICE_ID
-            | TTS_PROVIDER_CHATTERBOX_ID
-            | TTS_PROVIDER_KOKORO_ID
-            | TTS_PROVIDER_SUPERTONIC_ID
-            | TTS_PROVIDER_XTTS_ID => crate::settings::TtsEnginePreference::Sidecar,
-            _ if model.source_kind == CatalogSourceKind::Runtime => {
-                crate::settings::TtsEnginePreference::Sidecar
-            }
-            _ => settings.tts_engine_preference,
-        };
-
-        let next_profile_id = if tts_model_supports_voice_profile(model) {
-            settings
-                .active_tts_preset()
-                .and_then(|preset| preset.voice_profile_id.clone())
-                .or_else(|| settings.selected_tts_profile_id.clone())
-        } else {
-            None
-        };
-
-        if let Some(active_preset) = settings.active_tts_preset_mut() {
-            let previous_provider_id = active_preset.provider_id.clone();
-            active_preset.provider_id = provider_id.clone();
-            active_preset.model_id = resolved_model_id.clone();
-            match provider_id.as_str() {
-                TTS_PROVIDER_SHERPA_PACK_ID | TTS_PROVIDER_QWEN3_NATIVE_ID => {
-                    active_preset.voice_id = Some(resolved_model_id.clone());
-                    active_preset.voice_label_snapshot = Some(model.label.clone());
-                }
-                TTS_PROVIDER_SYSTEM_BUILTIN_ID => {}
-                _ => {
-                    // Clear stale voice_id when switching between providers so a
-                    // voice identifier from one engine isn't misinterpreted by
-                    // another (e.g. a Qwen3 model ID treated as a Kokoro voice).
-                    if previous_provider_id != provider_id {
-                        active_preset.voice_id = None;
-                    }
-                    if active_preset.voice_profile_id.is_none() {
-                        active_preset.voice_label_snapshot = active_preset
-                            .voice_label_snapshot
-                            .clone()
-                            .or_else(|| active_preset.voice_id.clone());
-                    }
-                }
-            }
-            active_preset.voice_profile_id = next_profile_id;
-        }
-
-        settings.set_active_tts_preset_id(settings.tts_active_preset_id.clone());
-        settings.sync_legacy_tts_state_from_active_preset();
-    };
-
-    // The runtime must accept the selection before it is persisted, so the
-    // selection is previewed on a copy and applied to fresh settings after.
-    if model.source_kind == CatalogSourceKind::Runtime {
-        let mut preview = get_settings(&app_handle);
-        select(&mut preview);
-        tts_manager
-            .sync_runtime_selection(
-                &provider_id,
-                &resolved_model_id,
-                preview.selected_tts_profile_id.as_deref(),
-            )
-            .await?;
-    }
-
-    crate::settings::update(&app_handle, select);
-    Ok(())
+    Ok(model.clone())
 }
 
 #[tauri::command]
@@ -1741,15 +1106,411 @@ pub async fn cancel_download(
 
 #[cfg(test)]
 mod tests {
-    use super::is_tts_hf_voice_warehouse_repo;
+    use super::*;
+    use std::time::{Duration, Instant};
 
     #[test]
-    fn tts_hf_voice_warehouse_filter_matches_piper_repo() {
-        assert!(is_tts_hf_voice_warehouse_repo("rhasspy/piper-voices"));
-        assert!(is_tts_hf_voice_warehouse_repo(" RHASSPY/PIPER-VOICES "));
-        assert!(!is_tts_hf_voice_warehouse_repo(
-            "ResembleAI/chatterbox-turbo"
-        ));
+    fn successful_tts_selection_changes_fresh_and_preset_configuration_without_stale_voice_ids() {
+        let mut model: CatalogModelDescriptor = serde_json::from_value(serde_json::json!({
+            "id":"kokoro-82m-v1.0","provider_id":"kokoro","domain":"tts",
+            "source_kind":"builtin","label":"Kokoro","description":"","installed":true,
+            "selected":false,"active":false,"runnable":true,"downloadable":true,
+            "source_label":"Publisher","source_url":null,"license_label":null,"locale":null,
+            "supported_languages":[],"readiness_status":"ready","readiness_issues":[],
+            "runtime":{"id":"owned","label":"Owned","engine_family":"owned","auto_routed":true},
+            "capabilities":{"downloadable":true,"loadable":true,"local_only":true,
+                "supports_translation":false,"supports_streaming":false,"supports_voice_cloning":false,
+                "supports_instruction_prompt":false,"supports_inline_tags":false},
+            "delivery_support":{"expressiveness_mode":"unsupported","advanced_controls":[]}
+        })).unwrap();
+        for (preset, explicitly_active) in [(false, false), (true, true), (true, false)] {
+            let mut settings = crate::settings::get_default_settings();
+            settings.tts_voice_presets.clear();
+            settings.tts_voice_selection = Default::default();
+            settings.tts_voice_mut().unwrap().provider_id = "system_builtin".into();
+            settings.tts_voice_mut().unwrap().model_id = "system-default".into();
+            settings.tts_voice_mut().unwrap().voice_id = Some("old-system-voice".into());
+            settings.tts_voice_mut().unwrap().voice_profile_id = Some("old-clone-profile".into());
+            if preset {
+                let voice = crate::settings::default_tts_preset(&settings, None);
+                if explicitly_active {
+                    settings.tts_voice_selection = crate::settings::TtsVoiceSelection::Preset {
+                        preset_id: voice.id.clone(),
+                    };
+                }
+                settings.tts_voice_presets.push(voice);
+            }
+            let prior = serde_json::to_value(&settings.tts_voice_presets).unwrap();
+            apply_tts_platform_selection(&mut settings, &model);
+            if !explicitly_active {
+                assert!(settings.active_tts_preset_id().is_none());
+                assert_eq!(
+                    serde_json::to_value(&settings.tts_voice_presets).unwrap(),
+                    prior
+                );
+            }
+            assert_eq!(settings.tts_provider_id(), model.provider_id);
+            assert_eq!(settings.tts_model_id(), Some(model.id.as_str()));
+            assert!(settings.tts_voice_id().is_none());
+            assert!(settings.tts_profile_id().is_none());
+            assert_eq!(settings.tts_voice_presets.len(), usize::from(preset));
+        }
+        let mut settings = crate::settings::get_default_settings();
+        model.provider_id = TTS_PROVIDER_SHERPA_PACK_ID.into();
+        model.id = "tts-sherpa-en-us-amy-medium".into();
+        apply_tts_platform_selection(&mut settings, &model);
+        assert_eq!(settings.tts_voice_id(), Some(model.id.as_str()));
+        assert_eq!(settings.tts_model_id(), Some(model.id.as_str()));
+        assert!(settings.active_tts_preset().is_none());
+    }
+
+    fn empty_catalog() -> DomainCatalog {
+        DomainCatalog {
+            providers: vec![],
+            models: vec![],
+        }
+    }
+
+    #[test]
+    fn installed_and_retryable_tts_clones_remain_selectable_without_a_ready_claim() {
+        let mut model: CatalogModelDescriptor = serde_json::from_value(serde_json::json!({
+            "id":"canonical-voice","provider_id":"canonical-provider","domain":"tts",
+            "source_kind":"runtime","label":"Voice","description":"","installed":true,
+            "selected":true,"active":false,"runnable":false,"downloadable":true,
+            "source_label":"Publisher","source_url":null,"license_label":null,"locale":null,
+            "supported_languages":[],"readiness_status":"installed","readiness_issues":[],
+            "runtime":{"id":"owned","label":"Owned","engine_family":"owned","auto_routed":true},
+            "capabilities":{"downloadable":true,"loadable":true,"local_only":true,
+                "supports_translation":false,"supports_streaming":false,"supports_voice_cloning":true,
+                "supports_instruction_prompt":false,"supports_inline_tags":false},
+            "delivery_support":{"expressiveness_mode":"unsupported","advanced_controls":[]}
+        })).unwrap();
+        for state in [
+            ModelReadinessState::Installed,
+            ModelReadinessState::Preparing,
+            ModelReadinessState::Failed,
+        ] {
+            model.readiness_status = Some(state);
+            assert!(model.can_prepare_tts());
+            assert!(tts_model_supports_voice_profile(&model));
+            assert!(!model.runnable && !model.active);
+        }
+        for state in [ModelReadinessState::Missing, ModelReadinessState::Blocked] {
+            model.readiness_status = Some(state);
+            assert!(!model.can_prepare_tts());
+            assert!(!tts_model_supports_voice_profile(&model));
+        }
+    }
+
+    #[test]
+    fn managed_llm_catalog_keeps_selection_but_only_platform_evidence_is_ready() {
+        use crate::model_platform::ModelReadinessState as State;
+        let mut settings = crate::settings::get_default_settings();
+        settings.post_process_providers.retain(|p| {
+            p.id == "openai" || p.id == crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID
+        });
+        settings.post_process_provider_id = "openai".into();
+        settings
+            .post_process_models
+            .insert("openai".into(), "configured-model".into());
+        settings
+            .post_process_api_key_status
+            .insert("openai".into(), true);
+        for (credential, privacy, expected) in [
+            (true, false, State::Installed),
+            (false, false, State::Blocked),
+            (true, true, State::Blocked),
+        ] {
+            settings
+                .post_process_api_key_status
+                .insert("openai".into(), credential);
+            settings.local_privacy_mode = privacy;
+            let catalog = build_llm_catalog(&settings, true, |_| {
+                panic!("Managed configuration must not prepare a local runtime")
+            });
+            let model = catalog
+                .models
+                .iter()
+                .find(|m| m.provider_id == "openai")
+                .unwrap();
+            assert!(model.selected && model.installed && !model.active && !model.runnable);
+            assert_eq!(model.readiness_status, Some(expected));
+            let provider = catalog.providers.iter().find(|p| p.id == "openai").unwrap();
+            assert_eq!(provider.available, expected == State::Installed);
+            let apple = catalog
+                .models
+                .iter()
+                .find(|m| m.provider_id == crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID)
+                .unwrap();
+            assert!(apple.runnable && !apple.active && !apple.selected);
+            assert_eq!(apple.readiness_status, Some(State::Ready));
+        }
+        settings.local_privacy_mode = false;
+        settings
+            .post_process_models
+            .insert("openai".into(), "".into());
+        let catalog = build_llm_catalog(&settings, false, |_| panic!("No owned local provider"));
+        let model = catalog
+            .models
+            .iter()
+            .find(|m| m.provider_id == "openai")
+            .unwrap();
+        assert!(model.selected && !model.installed && !model.runnable);
+        assert_eq!(model.readiness_status, Some(State::Missing));
+        let apple = catalog
+            .models
+            .iter()
+            .find(|m| m.provider_id == crate::settings::APPLE_INTELLIGENCE_PROVIDER_ID)
+            .unwrap();
+        assert_eq!(apple.readiness_status, Some(State::Blocked));
+    }
+
+    #[test]
+    fn local_llm_catalog_projects_preparation_instead_of_configuration() {
+        use crate::model_platform::{ModelReadiness, ModelReadinessState as State};
+        let mut settings = crate::settings::get_default_settings();
+        settings.post_process_provider_id = crate::local_llm::PROVIDER_ID.into();
+        settings
+            .post_process_models
+            .insert(crate::local_llm::PROVIDER_ID.into(), "a".into());
+        for state in [
+            State::Installed,
+            State::Preparing,
+            State::Ready,
+            State::Failed,
+            State::Missing,
+        ] {
+            let catalog = build_llm_catalog(&settings, false, |id| {
+                assert_eq!(id, "a");
+                (
+                    state != State::Missing,
+                    ModelReadiness {
+                        state,
+                        active: false,
+                        issues: if state == State::Failed {
+                            vec!["Cannot load model".into()]
+                        } else {
+                            vec![]
+                        },
+                    },
+                )
+            });
+            let model = catalog
+                .models
+                .iter()
+                .find(|m| m.provider_id == crate::local_llm::PROVIDER_ID)
+                .unwrap();
+            assert!(model.selected);
+            assert_eq!(model.readiness_status, Some(state));
+            assert_eq!(model.runnable, state == State::Ready);
+            assert!(!model.active);
+            assert_eq!(model.installed, state != State::Missing);
+        }
+    }
+
+    #[tokio::test]
+    async fn stt_catalog_never_initializes_unrelated_runtime_or_provider_sources() {
+        let inventory = ModelManager::catalog();
+        let count = inventory.len();
+        let settings = crate::settings::get_default_settings();
+        let result = dispatch_catalog(
+            ModelDomain::Stt,
+            || {
+                build_stt_catalog(
+                    inventory.into_values().collect(),
+                    &settings,
+                    |_, installed| crate::model_platform::ModelReadiness {
+                        state: if installed {
+                            ModelReadinessState::Installed
+                        } else {
+                            ModelReadinessState::Missing
+                        },
+                        issues: vec![],
+                        active: false,
+                    },
+                )
+            },
+            || panic!("STT must not read LLM providers"),
+            || async { panic!("STT must not prepare TTS or fetch its collection") },
+        )
+        .await;
+        assert_eq!(result.models.len(), count);
+    }
+
+    #[tokio::test]
+    async fn llm_catalog_is_independent_of_stt_and_tts_preparation() {
+        let settings = crate::settings::get_default_settings();
+        let expected =
+            build_llm_catalog(&settings, false, crate::local_llm::cached_catalog_readiness);
+        let result = dispatch_catalog(
+            ModelDomain::Llm,
+            || panic!("LLM must not inspect STT inventory"),
+            || build_llm_catalog(&settings, false, crate::local_llm::cached_catalog_readiness),
+            || async { panic!("LLM must not prepare TTS") },
+        )
+        .await;
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn pending_tts_query_cannot_delay_an_independent_stt_query() {
+        let (started, observed) = tokio::sync::oneshot::channel();
+        let (release, wait) = tokio::sync::oneshot::channel();
+        let tts = tokio::spawn(run_background("test-tts-catalog", move || async move {
+            Ok(dispatch_catalog(
+                ModelDomain::Tts,
+                || panic!("TTS must not inspect STT"),
+                || panic!("TTS must not read LLM providers"),
+                || async move {
+                    started.send(()).unwrap();
+                    wait.await.unwrap();
+                    empty_catalog()
+                },
+            )
+            .await)
+        }));
+        observed.await.unwrap();
+        let inventory: Vec<_> = ModelManager::catalog().into_values().collect();
+        let count = inventory.len();
+        let settings = crate::settings::get_default_settings();
+        let started = Instant::now();
+        let stt = tokio::time::timeout(
+            Duration::from_secs(1),
+            run_background("test-stt-catalog", move || async move {
+                Ok(dispatch_catalog(
+                    ModelDomain::Stt,
+                    || {
+                        build_stt_catalog(inventory, &settings, |_, installed| {
+                            crate::model_platform::ModelReadiness {
+                                state: if installed {
+                                    ModelReadinessState::Installed
+                                } else {
+                                    ModelReadinessState::Missing
+                                },
+                                issues: vec![],
+                                active: false,
+                            }
+                        })
+                    },
+                    || panic!("Unrelated LLM provider failure"),
+                    || async { panic!("Unrelated TTS provider failure") },
+                )
+                .await)
+            }),
+        )
+        .await
+        .expect("STT must complete while the independent TTS query remains pending")
+        .unwrap();
+        println!(
+            "DOMAIN_CATALOG_CONCURRENCY_JSON={}",
+            serde_json::json!({
+                "stt_rows": stt.models.len(), "elapsed_us": started.elapsed().as_micros(),
+                "evidence": "native background workers and canonical metadata; TTS source deliberately suspended; no provider inference"
+            })
+        );
+        assert_eq!(stt.models.len(), count);
+        assert!(!tts.is_finished());
+        release.send(()).unwrap();
+        assert!(tts.await.unwrap().unwrap().models.is_empty());
+    }
+
+    #[test]
+    fn stt_catalog_has_one_native_row_per_model_and_keeps_system_models() {
+        let inventory = ModelManager::catalog();
+        let catalog = build_stt_catalog(
+            inventory.values().cloned().collect(),
+            &crate::settings::get_default_settings(),
+            |_, installed| crate::model_platform::ModelReadiness {
+                state: if installed {
+                    ModelReadinessState::Installed
+                } else {
+                    ModelReadinessState::Missing
+                },
+                issues: vec![],
+                active: false,
+            },
+        );
+        let ids: std::collections::HashSet<_> = catalog.models.iter().map(|m| &m.id).collect();
+        assert_eq!(catalog.models.len(), inventory.len());
+        assert_eq!(ids.len(), inventory.len());
+        assert!(catalog.models.iter().all(|m| !m.id.starts_with("hf_stt::")));
+        for model in inventory.values().filter(|m| {
+            matches!(
+                m.engine_type,
+                EngineType::AppleSpeech | EngineType::AppleSpeechStreaming
+            )
+        }) {
+            assert!(ids.contains(&model.id));
+        }
+        assert!(catalog.models.iter().all(|m| !m.runnable && !m.active));
+    }
+
+    #[test]
+    fn stt_selection_readiness_and_foreground_activity_are_independent() {
+        let mut inventory = ModelManager::catalog();
+        let ids = ["small", "base", "tiny", "medium"];
+        let models = ids
+            .iter()
+            .map(|id| {
+                let mut model = inventory.remove(*id).unwrap();
+                model.is_downloaded = true;
+                model
+            })
+            .collect();
+        let mut settings = crate::settings::get_default_settings();
+        settings.selected_model = "small".into();
+        let catalog = build_stt_catalog(models, &settings, |id, _| {
+            let state = match id {
+                "small" => ModelReadinessState::Preparing,
+                "base" => ModelReadinessState::Ready,
+                "tiny" => ModelReadinessState::Failed,
+                _ => ModelReadinessState::Installed,
+            };
+            crate::model_platform::ModelReadiness {
+                state,
+                active: id == "base",
+                issues: if id == "tiny" {
+                    vec!["Worker could not load model".into()]
+                } else {
+                    vec![]
+                },
+            }
+        });
+        let row = |id: &str| catalog.models.iter().find(|m| m.id == id).unwrap();
+        assert!(row("small").selected);
+        assert!(!row("small").active && !row("small").runnable);
+        assert_eq!(
+            row("small").readiness_status,
+            Some(ModelReadinessState::Preparing)
+        );
+        assert!(!row("base").selected);
+        assert!(row("base").active && row("base").runnable);
+        assert!(!row("tiny").runnable);
+        assert_eq!(
+            row("tiny").readiness_issues,
+            ["Worker could not load model"]
+        );
+        assert_eq!(
+            row("medium").readiness_status,
+            Some(ModelReadinessState::Installed)
+        );
+        assert!(!row("medium").runnable);
+    }
+
+    #[test]
+    fn every_stt_model_accepts_only_its_canonical_catalog_provider() {
+        let inventory = ModelManager::catalog();
+        for model in inventory.values() {
+            let provider = stt_catalog_provider_id(model, stt_provider_meta(&model.engine_type).0);
+            assert!(validate_stt_provider(model, provider).is_ok());
+            assert!(validate_stt_provider(model, "stt_hf_verified").is_err());
+        }
+        let qwen = inventory.get("mlx-qwen3-asr").unwrap();
+        assert!(validate_stt_provider(qwen, "stt_qwen").is_ok());
+        assert!(validate_stt_provider(qwen, "stt_mlx_audio").is_err());
     }
 }
 
@@ -1776,16 +1537,6 @@ pub async fn set_stt_platform_selection(
             Some(&cancellation),
         )
         .await
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn delete_tts_hf_model(app_handle: AppHandle, repo_id: String) -> Result<(), String> {
-    let manager = app_handle.state::<Arc<TtsManager>>().inner().clone();
-    run_background("delete-tts-hf-model", move || async move {
-        manager.remove_pack(&repo_id)
     })
     .await
 }

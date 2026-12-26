@@ -14,11 +14,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "speech-runtime"
 PROTOCOL = json.loads((SOURCE / "protocol.json").read_text())
+PUBLISHED = json.loads((ROOT / "src-tauri/resources/tts-runtime/speech-runtime-index.json").read_text())
 MACHO_MAGIC = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
 TARGETS = {"macos-aarch64", "macos-x64", "linux-x64", "windows-x64"}
 
 
 def validate(archive_path: Path, require_signed: bool) -> dict:
+    with archive_path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    frozen = next((record for record in PUBLISHED.values() if record["archive_name"] == archive_path.name), None)
+    if frozen is not None and (digest != frozen["sha256"] or archive_path.stat().st_size != frozen["bytes"]):
+        raise ValueError("Published Python core bytes are immutable and do not match the pinned release.")
     with tarfile.open(archive_path) as archive:
         entries = archive.getmembers()
         members = {member.name.removeprefix("./"): member for member in entries}
@@ -43,15 +49,15 @@ def validate(archive_path: Path, require_signed: bool) -> dict:
         if archive_path.name != expected_name:
             raise ValueError(f"Runtime filename does not match its manifest: {archive_path.name}")
         python = manifest["python_windows"] if target.startswith("windows") else manifest["python_unix"]
-        for required in (python, "runtime/app.py", "runtime/session.py", "runtime/worker_host.py", "THIRD_PARTY_NOTICES.txt"):
+        for required in (python, "THIRD_PARTY_NOTICES.txt"):
             if required not in members or not members[required].isfile() or members[required].size == 0:
                 raise ValueError(f"Runtime is missing {required}")
         if any(name.startswith(".venv/") for name in members):
             raise ValueError("A developer virtual environment cannot be a managed artifact.")
-        for path in (SOURCE / "runtime").rglob("*.py"):
-            name = path.relative_to(SOURCE).as_posix()
-            if archive.extractfile(members[name]).read() != path.read_bytes():
-                raise ValueError(f"Runtime source is stale: {name}")
+        # Current app metadata/adapter sources are not an environment core.
+        # Old sealed cores may retain archived code, but the app never loads it.
+        if frozen is None and (manifest.get("role") != "python_environment_core" or any(name.startswith(("runtime/", "vox_jot_speech/")) for name in members)):
+            raise ValueError("A new Python core must not embed the managed model adapter.")
         # Directly verify Mach-O payloads, rather than trusting a publisher flag.
         macho_count = 0
         if require_signed and target.startswith("macos"):
@@ -73,8 +79,6 @@ def validate(archive_path: Path, require_signed: bool) -> dict:
                     macho_count += 1
                 if macho_count == 0:
                     raise ValueError("Managed macOS artifact contains no executable Mach-O payload.")
-        with archive_path.open("rb") as incoming:
-            digest = hashlib.file_digest(incoming, "sha256").hexdigest()
         return {"platform_id": target, "archive_name": archive_path.name, "sha256": digest,
                 "bytes": archive_path.stat().st_size, "files": sum(member.isfile() for member in members.values()),
                 **PROTOCOL, "verified_macho_files": macho_count}

@@ -1,31 +1,63 @@
 import { describe, expect, it } from "vitest";
+import type { PostProcessProviderConfiguration } from "@/bindings";
+import { postProcessingGate } from "./useDictationReadiness";
 
-import { postProcessProviderNeedsCredentials } from "./useDictationReadiness";
-
-describe("postProcessProviderNeedsCredentials", () => {
-  const providers = [
-    { id: "openai", base_url: "https://api.openai.com/v1" },
-    { id: "apple_intelligence", base_url: "apple-intelligence://local" },
-    { id: "ollama", base_url: "http://127.0.0.1:11434/v1" },
-    { id: "lmstudio", base_url: "http://localhost:1234/v1" },
-  ];
-
-  it("does not require credentials for Apple Intelligence", () => {
+const configuration: PostProcessProviderConfiguration = {
+  provider_id: "custom",
+  model_id: "model",
+  default_model_id: "",
+  builtin_system: false,
+  local_only: false,
+  requires_api_key: false,
+  missing_api_key: false,
+  can_list_models: true,
+  listing_issues: [],
+  can_select: true,
+  readiness: { state: "installed", active: false, issues: [] },
+};
+describe("native provider readiness presentation", () => {
+  it("describes configuration without claiming execution readiness", () => {
+    expect(postProcessingGate(configuration, false, null)).toMatchObject({
+      state: "warning",
+      detail: expect.stringContaining("Configured"),
+    });
+  });
+  it("uses native system capability instead of guessing from a provider name", () => {
     expect(
-      postProcessProviderNeedsCredentials("apple_intelligence", providers),
-    ).toBe(false);
+      postProcessingGate(
+        {
+          ...configuration,
+          readiness: { state: "ready", active: false, issues: [] },
+        },
+        false,
+        null,
+      ).state,
+    ).toBe("ready");
   });
-
-  it("does not require credentials for localhost providers", () => {
-    expect(postProcessProviderNeedsCredentials("ollama", providers)).toBe(
+  it("keeps missing model and listing/credential issues visible without duplication", () => {
+    const result = postProcessingGate(
+      {
+        ...configuration,
+        listing_issues: ["Add a key"],
+        readiness: {
+          state: "missing",
+          active: false,
+          issues: ["Select a model", "Add a key"],
+        },
+      },
       false,
+      null,
     );
-    expect(postProcessProviderNeedsCredentials("lmstudio", providers)).toBe(
-      false,
-    );
+    expect(result).toEqual({
+      state: "warning",
+      detail: "Select a model Add a key",
+    });
   });
-
-  it("requires credentials for remote API providers", () => {
-    expect(postProcessProviderNeedsCredentials("openai", providers)).toBe(true);
+  it("does not advertise ready while loading, missing, failed or unknown", () => {
+    expect(postProcessingGate(configuration, true, null).state).toBe("warning");
+    expect(postProcessingGate(undefined, false, null).state).toBe("warning");
+    expect(
+      postProcessingGate(configuration, false, "Retry native status"),
+    ).toEqual({ state: "warning", detail: "Retry native status" });
   });
 });

@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, Response
 from vox_jot_mlx.leases import ModelLeases
 from vox_jot_mlx.lifecycle import dispose_model
 from vox_jot_owned_pcm import read_bounded
+from vox_jot_mlx_tts.binding import ModelBinding, contains
 from vox_jot_mlx_tts.loader import load_tts
 from vox_jot_mlx_tts.options import GenerationOptions
 from vox_jot_mlx_tts.render import render, voices
@@ -31,6 +32,8 @@ class WarmModels(ModelLeases):
         self.released_at = None
         self.idle = idle
         self.dependencies_root = None
+        self.binding = None
+        self.mutations = {}
 
     def expire(self):
         if (
@@ -41,10 +44,10 @@ class WarmModels(ModelLeases):
             self.clear_cached()
 
     def clear_cached(self):
-        self.model, self.source, self.released_at = None, None, None
+        self.model, self.source, self.released_at, self.binding = None, None, None, None
         self._dispose_resources()
 
-    def acquire(self, source, lease_id, dependencies_root=None):
+    def acquire(self, source, lease_id, dependencies_root, binding):
         self.check_usable()
         self.validate_id(lease_id)
         if not isinstance(source, str) or not source or len(source.encode()) > 4096:
@@ -55,17 +58,20 @@ class WarmModels(ModelLeases):
             or len(dependencies_root.encode()) > 4096
         ):
             raise ValueError("A local dependency store is required.")
+        incoming = ModelBinding.parse(source, binding)
+        if any(blocked and (contains(blocked, incoming.model_path) or contains(blocked, incoming.model_root)) for _, blocked in self.mutations.values()):
+            raise RuntimeError("This model installation is being changed. Retry after preparation finishes.")
+        replacing = self.binding != incoming or self.dependencies_root != dependencies_root
+        if replacing and self.leases:
+            raise RuntimeError("Release the model before changing its generation or dependency store.")
         self.expire()
-        if self.dependencies_root != dependencies_root and self.model is not None:
-            if self.leases:
-                raise RuntimeError(
-                    "Release the model before changing its dependency store."
-                )
+        if replacing or self.model is None:
+            incoming.validate()
+        if replacing and self.model is not None:
             self.clear_cached()
         self.dependencies_root = dependencies_root
-        if self.model is not None and self.source != source and not self.leases:
-            self.clear_cached()
         super().acquire(source, lease_id)
+        self.binding = incoming
         self.released_at = None
 
     def release(self, lease_id):
@@ -76,6 +82,33 @@ class WarmModels(ModelLeases):
         self.leases.discard(lease_id)
         if not self.leases and self.model is not None and self.released_at is None:
             self.released_at = time.monotonic()
+
+    def model_access(self, artifact, root, revision, action):
+        self.check_usable()
+        if not isinstance(artifact, str) or not artifact or len(artifact) > 256 or not isinstance(root, str) or not Path(root).is_absolute() or len(root.encode()) > 4096:
+            raise ValueError("A canonical model mutation target is required.")
+        if type(revision) is not int or not 0 < revision <= 2**64 - 1 or action not in {"retire", "commit", "restore"}:
+            raise ValueError("A valid model mutation revision/action is required.")
+        key = (artifact, root)
+        if key not in self.mutations and len(self.mutations) >= 128:
+            raise RuntimeError("The model mutation identity limit was reached. Restart the owned MLX runtime.")
+        previous = self.mutations.get(key)
+        if action == "retire":
+            if previous and revision <= previous[0]:
+                raise RuntimeError("The model mutation revision is already closed or superseded.")
+            matches = self.binding is not None and (contains(root, self.binding.model_path) or contains(root, self.binding.model_root))
+            if matches and (self.leases or self.streaming):
+                raise RuntimeError("This model has active or preparing readers. Retry after they drain.")
+            if matches:
+                self.clear_cached()
+            self.mutations[key] = (revision, root)
+        elif previous is None or revision >= previous[0]:
+            # A finish may overtake an abandoned retire request. Its tombstone
+            # prevents late transport delivery from reopening that reservation.
+            self.mutations[key] = (revision, None)
+        else:
+            raise RuntimeError("A newer model mutation owns this target.")
+        return {"action": action, "artifact_id": artifact, "model_root": root, "revision": revision}
 
 
 def create_app(
@@ -153,12 +186,13 @@ def create_app(
     @app.post("/runtime/models")
     async def operation(request: Request):
         try:
-            body = await control(request, 8192)
+            body = await control(request, 24576)
             if body.get("action") == "acquire":
                 models.acquire(
                     body.get("model"),
                     body.get("lease_id"),
                     body.get("dependencies_root"),
+                    body.get("binding"),
                 )
             elif body.get("action") == "release":
                 models.release(body.get("lease_id"))
@@ -175,7 +209,20 @@ def create_app(
             "leases": len(models.leases),
             "lease_id": body["lease_id"],
             "released": body["lease_id"] not in models.leases,
+            "binding": vars(models.binding) if models.binding else None,
         }
+
+    @app.post("/runtime/model-access")
+    async def model_access(request: Request):
+        body = await control(request, 8192)
+        try:
+            return models.model_access(body.get("artifact_id"), body.get("model_root"), body.get("revision"), body.get("action"))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except RuntimeError as exc:
+            if models.failure:
+                stop_failed()
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/tts/voices")
     async def list_voices(request: Request):

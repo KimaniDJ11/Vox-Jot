@@ -223,14 +223,15 @@ mod tests {
 
         let independent = OwnedSpeechRuntime::default();
         let independent_session = independent
-            .ensure_started(|| {
-                let mut command =
-                    Command::new(crate::owned_speech_runtime::managed_python_path(&core).unwrap());
-                command.args(["-m", "runtime.app"]).current_dir(&core).env(
-                    "SPEECH_RUNTIME_STATE_DIR",
-                    directory.path().join("independent-state"),
-                );
-                Ok(command)
+            .ensure_started_with_protocol(crate::managed_speech_runtime::protocol(), || {
+                crate::managed_speech_runtime::command(
+                    &core,
+                    &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("resources/python/vox_jot_speech"),
+                    &directory.path().join("independent-models"),
+                    &directory.path().join("independent-state"),
+                    &directory.path().join("independent-profiles"),
+                )
             })
             .unwrap();
         let barrier = Arc::new(std::sync::Barrier::new(2));

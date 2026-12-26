@@ -22,10 +22,21 @@ export const useSettingsStore = create<SettingsStore>()(
       }));
     const edits = new SettingsEdits();
     const updates = new SettingsUpdateQueue(markUpdating);
-    const publish = () => set({ settings: edits.project(), isLoading: false });
+    let refreshing: Promise<void> | undefined;
+    const publish = (
+      changes: Partial<Pick<SettingsStore, "settingsError">> = {},
+    ) =>
+      set({
+        settings: edits.project(),
+        committedSettings: edits.committedSettings(),
+        isLoading: false,
+        ...changes,
+      });
 
     return {
       settings: null,
+      committedSettings: null,
+      settingsError: null,
       defaultSettings: null,
       isLoading: true,
       initializePromise: null,
@@ -38,15 +49,30 @@ export const useSettingsStore = create<SettingsStore>()(
       isUpdatingKey: (key) => get().isUpdating[key] || false,
       acceptSettingsSnapshot: (snapshot) => {
         edits.accept(snapshot);
-        publish();
+        publish({ settingsError: null });
       },
-      refreshSettings: async () => {
-        try {
-          get().acceptSettingsSnapshot(await commands.getSettingsSnapshot());
-        } catch (error) {
-          console.error("Failed to load settings:", error);
-          set({ isLoading: false });
-        }
+      refreshSettings: () => {
+        if (refreshing) return refreshing;
+        const request = Promise.resolve()
+          .then(async () => {
+            try {
+              get().acceptSettingsSnapshot(
+                await commands.getSettingsSnapshot(),
+              );
+            } catch (error) {
+              console.error("Failed to load settings:", error);
+              set({
+                isLoading: false,
+                settingsError:
+                  error instanceof Error ? error.message : String(error),
+              });
+            }
+          })
+          .finally(() => {
+            if (refreshing === request) refreshing = undefined;
+          });
+        refreshing = request;
+        return request;
       },
       updateSetting: async <K extends SettingKey>(
         key: K,

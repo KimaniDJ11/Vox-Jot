@@ -27,11 +27,19 @@ const defaultVoiceCloningDraft: VoiceCloningDraftState = {
   profileDescriptionDraft: "",
 };
 
+export function voiceArchitectSourceKey(
+  preset: TtsVoicePreset | null | undefined,
+): string | null {
+  return preset
+    ? JSON.stringify([preset.id, preset.provider_id, preset.model_id])
+    : null;
+}
+
 export function buildVoiceArchitectDraftFromPreset(
   preset: TtsVoicePreset | null | undefined,
 ): VoiceArchitectDraftState {
   return {
-    presetId: preset?.id ?? null,
+    sourceKey: voiceArchitectSourceKey(preset),
     providerId: preset?.provider_id ?? "",
     modelId: preset?.model_id ?? "",
     voiceId: preset?.voice_id ?? "__auto__",

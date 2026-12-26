@@ -18,11 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { commands } from "@/bindings";
+import { VoiceInventoryStatus } from "../VoiceInventoryStatus";
 import { useVoiceInventory } from "@/hooks/useVoiceInventory";
-import {
-  interactiveFocusRingClass,
-  minTapTargetHeightClass,
-} from "@/lib/interactiveFocus";
 import ModelListControls from "@/components/model-hub/ModelListControls";
 import { Input } from "@/components/ui/Input";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -469,7 +466,7 @@ export const CreateVoiceModelHubPicker: React.FC<
   const voiceViewActive = open && view === "voices";
   const {
     voicesByModelKey,
-    failedKeys,
+    errorsByModelKey,
     loadingKeys: loadingVoiceKeys,
     retryFailed,
   } = useVoiceInventory(models, { enabled: voiceViewActive });
@@ -898,27 +895,11 @@ export const CreateVoiceModelHubPicker: React.FC<
                 </label>
                 {view === "voices" ? (
                   <>
-                    {failedKeys.size > 0 ? (
-                      <div
-                        className="flex items-center justify-between gap-3"
-                        role="status"
-                      >
-                        <p className="min-w-0 text-sm leading-6 text-[var(--text)]">
-                          {t("listen.createVoices.voiceLoadFailed", {
-                            defaultValue: "Some voices could not be loaded.",
-                          })}
-                        </p>
-                        <button
-                          type="button"
-                          className={`${interactiveFocusRingClass} ${minTapTargetHeightClass} shrink-0 rounded-lg px-3 text-sm font-medium text-[var(--text)]`}
-                          onClick={retryFailed}
-                        >
-                          {t("listen.createVoices.retryVoiceLoad", {
-                            defaultValue: "Try again",
-                          })}
-                        </button>
-                      </div>
-                    ) : null}
+                    <VoiceInventoryStatus
+                      models={models}
+                      errors={errorsByModelKey}
+                      onRetry={retryFailed}
+                    />
                     <VoiceFilterSelect
                       value={providerFilter}
                       options={providerOptions}

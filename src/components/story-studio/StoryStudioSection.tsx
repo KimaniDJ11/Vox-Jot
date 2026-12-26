@@ -27,10 +27,7 @@ import { ActionIconButton } from "@/components/ui/ActionIconButton";
 import { Input } from "@/components/ui/Input";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Textarea } from "@/components/ui/Textarea";
-import {
-  getModelPlatformOverview,
-  type CatalogModelDescriptor,
-} from "@/lib/modelPlatform";
+import { type CatalogModelDescriptor } from "@/lib/modelPlatform";
 import {
   expressionCapabilityForModel,
   INSTRUCTION_PRESETS,
@@ -39,18 +36,17 @@ import {
   type TtsExpressionTag,
 } from "@/lib/ttsExpressionControls";
 import {
-  createTtsVoicePreset,
-  listTtsVoicePresets,
+  materializeTtsCatalogVoice,
   type TtsVoicePreset,
 } from "@/lib/ttsVoicePresets";
-import {
-  defaultVoiceTuning,
-  isDraftVoiceModelAvailable,
-} from "@/components/settings/general/listen/utils";
-import { useVoiceInventory } from "@/hooks/useVoiceInventory";
+import { isDraftVoiceModelAvailable } from "@/components/settings/general/listen/utils";
+import { VoiceInventoryStatus } from "@/components/settings/general/listen/VoiceInventoryStatus";
+import { useTtsVoiceCatalog } from "@/hooks/useTtsVoiceCatalog";
+import { SpeechResourceStatus } from "@/components/settings/general/listen/SpeechResourceStatus";
 import { openModelHub } from "@/components/model-hub/modelHubTabs";
 import {
   buildCreateVoiceHubRows,
+  catalogVoiceSelection,
   type CreateVoiceHubVoiceRow,
 } from "@/components/settings/general/listen/createVoiceVoiceHub";
 import { CastBuilder } from "./CastBuilder";
@@ -132,8 +128,16 @@ export const StoryStudioSection: React.FC = () => {
   const initialDraft = useMemo(readStoredStudioDraft, []);
   const [projectId] = useState(initialDraft.projectId || crypto.randomUUID());
 
-  const [presets, setPresets] = useState<TtsVoicePreset[]>([]);
-  const [isLoadingPresets, setIsLoadingPresets] = useState(true);
+  const {
+    presets,
+    ttsModels,
+    resourceIssues,
+    refreshPresets,
+    voiceInventory,
+    isLoadingPresets,
+    isLoadingModels,
+    presetsError,
+  } = useTtsVoiceCatalog();
   const [cast, setCast] = useState<StoryCastMemberDraft[]>(initialDraft.cast);
   const [scriptText, setScriptText] = useState(
     initialDraft.scriptText || t("storyStudio.defaultScript"),
@@ -157,8 +161,7 @@ export const StoryStudioSection: React.FC = () => {
     end: scriptText.length,
     lineNumber: scriptText.split("\n").length,
   });
-  const [ttsModels, setTtsModels] = useState<CatalogModelDescriptor[]>([]);
-  const [isLoadingTtsModels, setIsLoadingTtsModels] = useState(true);
+
   const expressionAnchorRef = useRef<HTMLDivElement | null>(null);
   const soundAnchorRef = useRef<HTMLDivElement | null>(null);
   const soundPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -172,21 +175,10 @@ export const StoryStudioSection: React.FC = () => {
     useState<ExpressionPopoverPosition | null>(null);
   const queuedAckTimerRef = useRef<number | null>(null);
 
-  const refreshPresets = useCallback(async () => {
-    setIsLoadingPresets(true);
-    try {
-      const nextPresets = await listTtsVoicePresets();
-      setPresets(nextPresets);
-      setCast((currentCast) =>
-        reconcileCastWithPresets(currentCast, nextPresets),
-      );
-    } catch (error) {
-      console.error("Failed to load voice presets:", error);
-      toast.error(t("storyStudio.errors.loadVoicePresets"));
-    } finally {
-      setIsLoadingPresets(false);
-    }
-  }, []);
+  useEffect(() => {
+    if (!isLoadingPresets && !presetsError)
+      setCast((current) => reconcileCastWithPresets(current, presets));
+  }, [presets, isLoadingPresets, presetsError]);
 
   const updateExpressionPopoverPosition = useCallback(() => {
     const anchor = expressionAnchorRef.current;
@@ -316,40 +308,11 @@ export const StoryStudioSection: React.FC = () => {
     };
   }, [loadProjectSounds]);
 
-  useEffect(() => {
-    void refreshPresets();
-  }, [refreshPresets]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getModelPlatformOverview()
-      .then((overview) => {
-        if (!cancelled) {
-          setTtsModels(overview.tts.models);
-        }
-      })
-      .catch((error) => {
-        console.error(
-          "Failed to load Story Studio expression metadata:",
-          error,
-        );
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoadingTtsModels(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const availableTtsModels = useMemo(
     () => ttsModels.filter(isDraftVoiceModelAvailable),
     [ttsModels],
   );
-  const { voicesByModelKey, loadingKeys: loadingVoiceKeys } =
-    useVoiceInventory(availableTtsModels);
+  const { voicesByModelKey, loadingKeys: loadingVoiceKeys } = voiceInventory;
 
   useEffect(() => {
     writeStoredStudioDraft({
@@ -542,50 +505,16 @@ export const StoryStudioSection: React.FC = () => {
     [availableTtsModels, voicesByModelKey],
   );
   const hasVoiceChoices = presets.length > 0 || presetVoices.length > 0;
-  const isLoadingVoiceChoices = isLoadingTtsModels || loadingVoiceKeys.size > 0;
+  const isLoadingVoiceChoices = isLoadingModels || loadingVoiceKeys.size > 0;
 
-  // When the user picks a built-in preset voice in the Cast picker we
-  // materialize it as a saved TtsVoicePreset so the rest of the pipeline
-  // (validation, render request) can keep using presetId references.
   const handleCreatePresetFromVoice = useCallback(
     async (voice: CreateVoiceHubVoiceRow): Promise<string> => {
-      const existingPreset = presets.find(
-        (preset) =>
-          preset.provider_id === voice.providerId &&
-          preset.model_id === voice.modelId &&
-          (preset.voice_id ?? null) === voice.voiceId &&
-          (preset.voice_profile_id ?? null) === null,
+      const created = await materializeTtsCatalogVoice(
+        catalogVoiceSelection(voice),
       );
-      if (existingPreset) {
-        return existingPreset.id;
-      }
-
-      try {
-        const created = await createTtsVoicePreset({
-          label: voice.voiceId
-            ? voice.modelLabel === "System Voices"
-              ? voice.voiceLabel
-              : `${voice.modelLabel} - ${voice.voiceLabel}`
-            : voice.modelLabel,
-          provider_id: voice.providerId,
-          model_id: voice.modelId,
-          voice_id: voice.voiceId,
-          voice_profile_id: null,
-          voice_label_snapshot: voice.voiceId
-            ? voice.voiceLabel
-            : voice.modelLabel,
-          locale_snapshot: voice.locale,
-          tuning: defaultVoiceTuning(),
-        });
-        setPresets((current) => [...current, created]);
-        return created.id;
-      } catch (error) {
-        console.error("Failed to save Story Studio preset voice:", error);
-        toast.error(t("storyStudio.cast.createVoicePresetFailed"));
-        throw error;
-      }
+      return created.id;
     },
-    [presets, t],
+    [],
   );
 
   const handleRender = useCallback(async () => {
@@ -888,6 +817,12 @@ export const StoryStudioSection: React.FC = () => {
             </div>
           ) : null}
 
+          <SpeechResourceStatus issues={resourceIssues} />
+          <VoiceInventoryStatus
+            models={availableTtsModels}
+            errors={voiceInventory.errorsByModelKey}
+            onRetry={voiceInventory.retryFailed}
+          />
           {!isLoadingPresets &&
           !isLoadingVoiceChoices &&
           !hasVoiceChoices &&
@@ -900,7 +835,10 @@ export const StoryStudioSection: React.FC = () => {
                   }),
                 )
               }
-              onRefresh={() => void refreshPresets()}
+              onRefresh={() => {
+                voiceInventory.retryFailed();
+                void refreshPresets();
+              }}
             />
           ) : activeTool === "script" ? (
             <ScriptEditor
@@ -1137,11 +1075,10 @@ function reconcileCastWithPresets(
       },
     ];
   }
-  const presetIds = new Set(presets.map((preset) => preset.id));
-  return currentCast.map((member) => ({
-    ...member,
-    presetId: presetIds.has(member.presetId) ? member.presetId : presets[0].id,
-  }));
+  // Native library changes must not silently retarget an existing character.
+  // Validation exposes a missing voice and the normal Cast picker repairs it.
+  // Preserve identity on unrelated settings receipts as well.
+  return currentCast;
 }
 
 const ExpressionPopover: React.FC<{

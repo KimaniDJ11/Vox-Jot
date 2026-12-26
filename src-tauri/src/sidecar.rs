@@ -26,6 +26,7 @@ pub struct SidecarManager {
     mlx_runtime: [Arc<OwnedSpeechRuntime>; 2],
     mlx_diarization_runtime: Arc<OwnedSpeechRuntime>,
     mlx_tts_runtime: Arc<OwnedSpeechRuntime>,
+    mlx_tts_readiness: Arc<crate::model_readiness::EngineReadiness>,
     mlx_tts_setup: Mutex<()>,
     gemma_runtime: Arc<OwnedSpeechRuntime>,
     gemma_setup: Mutex<()>,
@@ -67,6 +68,7 @@ impl SidecarManager {
             mlx_runtime: std::array::from_fn(|_| Arc::new(OwnedSpeechRuntime::default())),
             mlx_diarization_runtime: Arc::new(OwnedSpeechRuntime::default()),
             mlx_tts_runtime: Arc::new(OwnedSpeechRuntime::default()),
+            mlx_tts_readiness: Arc::new(crate::model_readiness::EngineReadiness::default()),
             mlx_tts_setup: Mutex::new(()),
             gemma_runtime: Arc::new(OwnedSpeechRuntime::default()),
             gemma_setup: Mutex::new(()),
@@ -143,20 +145,12 @@ impl SidecarManager {
     }
 
     fn normalize_runtime_root(path: &Path) -> Option<PathBuf> {
-        if path.join("runtime").join("app.py").exists() {
+        if crate::owned_speech_runtime::managed_python_path(path).is_some()
+            && path.join("protocol.json").is_file()
+        {
             return Some(path.to_path_buf());
         }
-
-        // `speech-runtime` checkout with vendored `VibeVoice` + bridge (no legacy `runtime/app.py` tree).
-        if path.join("vibevoice_bridge.py").exists()
-            && path
-                .join("vendor")
-                .join("VibeVoice")
-                .join("demo")
-                .join("voices")
-                .join("streaming_model")
-                .is_dir()
-        {
+        if path.join("runtime").join("app.py").exists() {
             return Some(path.to_path_buf());
         }
 
@@ -304,6 +298,14 @@ impl SidecarManager {
         self.speech_runtime.is_running()
     }
 
+    pub(crate) fn running_speech_session(&self) -> Option<Arc<SpeechRuntimeSession>> {
+        self.speech_runtime.running_session()
+    }
+
+    pub(crate) fn speech_model_mutation_session(&self) -> Option<Arc<SpeechRuntimeSession>> {
+        self.speech_runtime.model_mutation_session()
+    }
+
     fn resolve_owned_speech_runtime_path(&self) -> Option<PathBuf> {
         Self::owned_speech_runtime_root_for_app(&self.app_handle)
     }
@@ -328,8 +330,22 @@ impl SidecarManager {
     }
 
     pub fn ensure_speech_runtime(&self) -> Result<Arc<SpeechRuntimeSession>, String> {
-        self.speech_runtime
-            .ensure_started(|| self.speech_runtime_command())
+        self.ensure_speech_runtime_if(&|| false)
+    }
+
+    pub(crate) fn ensure_speech_runtime_if(
+        &self,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Arc<SpeechRuntimeSession>, String> {
+        self.speech_runtime.ensure_started_if(
+            crate::managed_speech_runtime::protocol(),
+            cancelled,
+            || self.speech_runtime_command(),
+        )
+    }
+
+    pub(crate) fn stop_speech_session(&self, session: &Arc<SpeechRuntimeSession>) {
+        self.speech_runtime.stop_session(session);
     }
 
     #[cfg(not(feature = "ci-mock-transcription"))]
@@ -524,27 +540,16 @@ impl SidecarManager {
             .resolve_owned_speech_runtime_path()
             .ok_or("Speech runtime is not installed yet.")?;
 
-        let python =
-            crate::owned_speech_runtime::managed_python_path(&runtime_path).ok_or_else(|| {
-                format!(
-                    "Speech runtime Python environment is missing from {}",
-                    runtime_path.display()
-                )
-            })?;
-
         info!(
             "Starting Speech runtime sidecar from {}",
             runtime_path.display()
         );
 
         let settings = get_settings(&self.app_handle);
-        let model_store_path = settings
-            .tts_model_store_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| default_tts_model_store_dir(&self.app_handle));
+        let model_store_path = crate::settings::resolve_tts_model_store_dir(
+            settings.tts_model_store_path.as_deref(),
+            || default_tts_model_store_dir(&self.app_handle),
+        );
         let app_data_dir = crate::portable::app_data_dir(&self.app_handle)
             .map_err(|err| format!("Failed to resolve app data dir for Speech runtime: {err}"))?;
         let runtime_state_dir = app_data_dir.join("speech-runtime");
@@ -556,13 +561,16 @@ impl SidecarManager {
         .ok()
         .filter(|path| path.exists());
 
-        let mut command = Command::new(&python);
-        command
-            .args(["-m", "runtime.app"])
-            .current_dir(&runtime_path)
-            .env("SPEECH_MODEL_STORE", model_store_path)
-            .env("SPEECH_RUNTIME_STATE_DIR", runtime_state_dir)
-            .env("SPEECH_VOICE_PROFILES_DIR", voice_profiles_dir);
+        let adapter =
+            crate::portable::resolve_resource(&self.app_handle, "resources/python/vox_jot_speech")
+                .map_err(|err| format!("Failed to resolve the bundled Speech adapter: {err}"))?;
+        let mut command = crate::managed_speech_runtime::command(
+            &runtime_path,
+            &adapter,
+            &model_store_path,
+            &runtime_state_dir,
+            &voice_profiles_dir,
+        )?;
         if let Some(prompt_path) = fallback_tts_prompt {
             command.env("VOX_JOT_TTS_FALLBACK_PROMPT", prompt_path);
         }
@@ -1040,25 +1048,53 @@ impl SidecarManager {
 
     pub(crate) fn prepare_mlx_tts_model(
         &self,
-        source: String,
+        model_id: &str,
+        model: crate::tts::assets::Lease,
         dependencies_root: String,
         cancelled: Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<crate::mlx_tts_runtime::MlxTtsLease, String> {
-        let session = self.ensure_mlx_tts_runtime(cancelled.clone())?;
-        let manager = self
-            .app_handle
-            .try_state::<Arc<crate::managers::transcription::TranscriptionManager>>()
-            .ok_or("The speech resource manager is unavailable.")?;
-        let gate =
-            manager.resource_admission(crate::transcription_resources::ResourceKey::MlxAudio);
+        let preparation = crate::mlx_tts_runtime::TtsPreparation::new(
+            self.mlx_tts_readiness.clone(),
+            model_id,
+            model.binding(),
+        );
+        let setup = (|| {
+            let session = self.ensure_mlx_tts_runtime(cancelled.clone())?;
+            let manager = self
+                .app_handle
+                .try_state::<Arc<crate::managers::transcription::TranscriptionManager>>()
+                .ok_or("The speech resource manager is unavailable.")?;
+            let gate =
+                manager.resource_admission(crate::transcription_resources::ResourceKey::MlxAudio);
+            Ok::<_, String>((session, gate))
+        })();
+        let (session, gate) = setup.inspect_err(|error| preparation.failed(&cancelled, error))?;
         crate::mlx_tts_runtime::MlxTtsLease::prepare(
             self.mlx_tts_runtime.clone(),
             session,
-            source,
+            model,
             dependencies_root,
             gate,
             &cancelled,
+            preparation,
         )
+    }
+
+    /// Mutation uses the blocking owned-child snapshot/reap boundary, never
+    /// the nonblocking catalog probe to infer that no warm worker exists.
+    pub(crate) fn mlx_tts_model_mutation_owner(&self) -> Arc<OwnedSpeechRuntime> {
+        self.mlx_tts_runtime.clone()
+    }
+
+    pub(crate) fn mlx_tts_catalog_readiness(
+        &self,
+        model_id: &str,
+        installed: bool,
+        binding: Option<&crate::tts::assets::Binding>,
+    ) -> crate::model_platform::ModelReadiness {
+        let identity = binding.map(|binding| binding.readiness_identity());
+        self.mlx_tts_readiness
+            .for_model_with_identity(model_id, installed, identity.as_deref())
     }
 
     fn ensure_owned_pcm_environment(

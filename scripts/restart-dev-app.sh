@@ -17,13 +17,13 @@ while IFS= read -r pid; do
   cwd="$(/usr/sbin/lsof -a -p "${pid}" -d cwd -Fn 2>/dev/null | /usr/bin/sed -n 's/^n//p' | /usr/bin/head -n 1)"
 
   case "${command}" in
-    *"mlx_audio.server"*|*"-m runtime.app"*|*"runtime/engine_worker.py"*)
+    *"mlx_audio.server"*|*"-m runtime.app"*|*"runtime/engine_worker.py"*|*"-m vox_jot_speech.app"*|*"-m vox_jot_speech.engine_worker"*)
       if [[ "${cwd}" == *"/Vox Jot/"* ]] || [[ "${cwd}" == *"/com.iriedinamik.voxjot/"* ]] || [[ "${command}" == *"/com.iriedinamik.voxjot/"* ]]; then
         pids+=("${pid}")
       fi
       ;;
   esac
-done < <(/usr/bin/pgrep -f "mlx_audio.server|-m runtime.app|runtime/engine_worker.py" 2>/dev/null || true)
+done < <(/usr/bin/pgrep -f "mlx_audio.server|-m runtime.app|runtime/engine_worker.py|-m vox_jot_speech.app|-m vox_jot_speech.engine_worker" 2>/dev/null || true)
 
 if [[ "${#pids[@]}" -gt 0 ]]; then
   echo "Stopping Vox Jot speech sidecars: ${pids[*]}"

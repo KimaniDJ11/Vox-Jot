@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from runtime.profile_store import ProfileStoreError, load_profile_from_store
+from vox_jot_speech.profile_store import ProfileStoreError, load_profile_from_store
 
 
 PROFILE_ID = "550e8400-e29b-41d4-a716-446655440000"

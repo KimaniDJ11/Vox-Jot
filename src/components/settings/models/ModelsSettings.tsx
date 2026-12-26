@@ -1,16 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Activity, Gauge } from "lucide-react";
 import type { ModelCardStatus } from "@/components/onboarding";
 import { ModelCard } from "@/components/onboarding";
+import { Button } from "@/components/ui/Button";
 import { useModelStore } from "@/stores/modelStore";
 import { LANGUAGES } from "@/lib/constants/languages.ts";
 import type { ModelInfo } from "@/bindings";
-import {
-  getModelPlatformOverview,
-  type ModelPlatformOverview,
-} from "@/lib/modelPlatform";
+import { getModelCatalog, type DomainCatalog } from "@/lib/modelPlatform";
 import {
   providerDisplayName,
   ProviderIcon,
@@ -77,8 +81,9 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
     modelHubControls?.setProviderFilter ?? setLocalProviderFilter;
   const setSortMode = modelHubControls?.setSortMode ?? setLocalSortMode;
   const portalTarget = usePortalTarget(titleActionTargetId);
-  const [platformOverview, setPlatformOverview] =
-    useState<ModelPlatformOverview | null>(null);
+  const [sttCatalog, setSttCatalog] = useState<DomainCatalog | null>(null);
+  const catalogRequest = useRef(0);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const {
     models,
     currentModel,
@@ -95,18 +100,25 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
     deleteModel,
   } = useModelStore();
 
-  const loadPlatformOverview = useCallback(async () => {
+  const loadCatalog = useCallback(async () => {
+    const request = ++catalogRequest.current;
     try {
-      const overview = await getModelPlatformOverview();
-      setPlatformOverview(overview);
+      const catalog = await getModelCatalog("stt");
+      if (request !== catalogRequest.current) return;
+      setSttCatalog(catalog);
+      setCatalogError(null);
     } catch (error) {
-      console.error("Failed to load model platform overview:", error);
+      if (request !== catalogRequest.current) return;
+      setCatalogError(String(error));
     }
   }, []);
 
   useEffect(() => {
-    void loadPlatformOverview();
-  }, [loadPlatformOverview, models, currentModel]);
+    void loadCatalog();
+    return () => {
+      catalogRequest.current += 1;
+    };
+  }, [loadCatalog, models, currentModel]);
 
   const languageOptions = useMemo(
     () => [
@@ -142,7 +154,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
     hubSearchQuery.trim().length > 0;
 
   const sttProviderOptions = useMemo(() => {
-    const providers = platformOverview?.stt.providers ?? [];
+    const providers = sttCatalog?.providers ?? [];
     const idle = hubFilterLabels ? "Provider" : "All providers";
     return [
       { value: "all", label: idle },
@@ -151,7 +163,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
         label: provider.label,
       })),
     ];
-  }, [hubFilterLabels, platformOverview]);
+  }, [hubFilterLabels, sttCatalog]);
 
   const selectedProviderLabel = useMemo(() => {
     const idle = hubFilterLabels ? "Provider" : "All providers";
@@ -187,9 +199,9 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
   }, [languageFilter, languageOptions, modelHubControls, setLanguageFilter]);
   const sttCatalogById = useMemo(() => {
     return new Map(
-      (platformOverview?.stt.models ?? []).map((model) => [model.id, model]),
+      (sttCatalog?.models ?? []).map((model) => [model.id, model]),
     );
-  }, [platformOverview]);
+  }, [sttCatalog]);
 
   const providerRankById = useMemo(
     () =>
@@ -523,7 +535,9 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
       {showActiveModelBanner && currentModelInfo?.is_downloaded ? (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 shadow-[var(--shadow-sm)]">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--muted)]">
-            {t("settings.models.activeSpeechModel")}
+            {t("listen.engineLibrary.badges.selected", {
+              defaultValue: "Selected",
+            })}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {currentModelCatalog ? (
@@ -575,6 +589,20 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
         </div>
       ) : null}
 
+      {catalogError ? (
+        <div role="alert" className="px-5 text-sm text-[var(--text)]">
+          <p>
+            {t("modelSelector.readinessRefreshFailed", {
+              defaultValue: "Could not refresh model readiness.",
+            })}{" "}
+            {catalogError}
+          </p>
+          <Button onClick={() => void loadCatalog()} className="mt-2 min-h-11">
+            {t("common.retry", { defaultValue: "Retry" })}
+          </Button>
+        </div>
+      ) : null}
+
       {filteredModels.length > 0 ? (
         <div className="space-y-6">
           {/* Downloaded Models Section — filters inline when not portaled to model hub */}
@@ -603,7 +631,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
                     `${model.name} ${model.id}`,
                     catalog?.provider_id,
                   );
-                  const rawProviderLabel = platformOverview?.stt.providers.find(
+                  const rawProviderLabel = sttCatalog?.providers.find(
                     (provider) => provider.id === catalog?.provider_id,
                   )?.label;
                   const providerLabel =
@@ -632,6 +660,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
                       licenseLabel={catalog?.license_label}
                       sourceLabel={catalog?.source_label}
                       sourceUrl={catalog?.source_url}
+                      readiness={catalogError ? undefined : catalog}
                     />
                   );
                 })}
@@ -675,7 +704,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
                     `${model.name} ${model.id}`,
                     catalog?.provider_id,
                   );
-                  const rawProviderLabel = platformOverview?.stt.providers.find(
+                  const rawProviderLabel = sttCatalog?.providers.find(
                     (provider) => provider.id === catalog?.provider_id,
                   )?.label;
                   const providerLabel =
@@ -704,6 +733,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
                       licenseLabel={catalog?.license_label}
                       sourceLabel={catalog?.source_label}
                       sourceUrl={catalog?.source_url}
+                      readiness={catalogError ? undefined : catalog}
                     />
                   );
                 })}

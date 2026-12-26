@@ -1,4 +1,8 @@
-import React from "react";
+import React, { useId } from "react";
+import type { ReaderAlignmentOutcome } from "@/bindings";
+import alignmentModel from "../../../../src-tauri/resources/python/reader-alignment-model.json";
+import { formatBytes } from "./readerPresentation";
+
 import { useTranslation } from "react-i18next";
 import {
   Check,
@@ -30,8 +34,10 @@ import {
 
 import type { ReaderPlaybackStatus } from "./useReaderPlayback";
 import { ReaderVoicePicker } from "./ReaderVoicePicker";
+import type { ReaderRequestScope } from "./ReaderDocumentSession";
 
 export type ReaderPlaybackBarProps = {
+  requestScope?: ReaderRequestScope | null;
   status: ReaderPlaybackStatus;
   index: number;
   total: number;
@@ -57,6 +63,7 @@ export type ReaderPlaybackBarProps = {
     missing_count: number;
   } | null;
   isPreparingAudio: boolean;
+  alignmentOutcome: ReaderAlignmentOutcome | null;
   onPrepareAudio: () => void;
   onExportAudio: () => void;
   isExportingAudio: boolean;
@@ -68,6 +75,11 @@ export type ReaderPlaybackBarProps = {
   onDocumentLanguageChange: (value: string) => void;
   selectedReaderLanguageLabel: string;
 };
+
+const alignmentDownloadBytes = alignmentModel.files.reduce(
+  (sum, file) => sum + file.bytes,
+  0,
+);
 
 const readerPlaybackRateOptions = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const readerAudiobookFormatOptions = ["m4b", "mp3", "wav"] as const;
@@ -81,6 +93,7 @@ const readerAudiobookFormatOptions = ["m4b", "mp3", "wav"] as const;
  * and an animated waveform while playing — both seek by part.
  */
 export const ReaderPlaybackBar: React.FC<ReaderPlaybackBarProps> = ({
+  requestScope,
   status,
   index,
   total,
@@ -102,6 +115,7 @@ export const ReaderPlaybackBar: React.FC<ReaderPlaybackBarProps> = ({
   onCreatePresetFromVoice,
   audioCacheStatus,
   isPreparingAudio,
+  alignmentOutcome,
   onPrepareAudio,
   onExportAudio,
   isExportingAudio,
@@ -114,6 +128,7 @@ export const ReaderPlaybackBar: React.FC<ReaderPlaybackBarProps> = ({
   selectedReaderLanguageLabel,
 }) => {
   const { t } = useTranslation();
+  const alignmentStatusId = useId();
   const hasUnits = total > 0;
   const isPlaying = status === "playing";
   const maxIndex = Math.max(total - 1, 0);
@@ -156,9 +171,30 @@ export const ReaderPlaybackBar: React.FC<ReaderPlaybackBarProps> = ({
     audioCacheStatus !== null &&
     audioCacheStatus.total_count > 0 &&
     audioCacheStatus.missing_count === 0;
+  const preciseReady = audioReady && alignmentOutcome?.status === "succeeded";
+  const alignmentMessage = isPreparingAudio
+    ? t("dictate.reader.alignment.preparing", {
+        defaultValue: "Preparing audio and precise word timings…",
+      })
+    : alignmentOutcome?.status === "fallback"
+      ? t("dictate.reader.alignment.fallback", {
+          defaultValue:
+            "Audio is ready with proportional word timings. {{reason}}",
+          reason: alignmentOutcome.reason,
+        })
+      : preciseReady
+        ? t("dictate.reader.alignment.ready", {
+            defaultValue: "Precise word timings are ready for {{count}} parts.",
+            count: alignmentOutcome.aligned_count,
+          })
+        : t("dictate.reader.alignment.download", {
+            defaultValue:
+              "Precise word timings use a {{size}} model, downloaded on first setup. Playback also works with proportional timings.",
+            size: formatBytes(alignmentDownloadBytes),
+          });
   const prepareAudioButtonClassName = [
     "gap-1.5 text-[11px]",
-    audioReady ? "disabled:opacity-100" : "",
+    preciseReady ? "disabled:opacity-100" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -174,8 +210,18 @@ export const ReaderPlaybackBar: React.FC<ReaderPlaybackBarProps> = ({
 
   return (
     <div className="story-audio-waveform-hud reader-docked-player z-20 overflow-visible rounded-[1.75rem]">
+      {hasUnits ? (
+        <p
+          id={alignmentStatusId}
+          role="status"
+          className="px-4 pt-2 text-xs text-[var(--muted)]"
+        >
+          {alignmentMessage}
+        </p>
+      ) : null}
       <div className="story-audio-waveform-hud__floating-title">
         <ReaderVoicePicker
+          scope={requestScope}
           value={selectedPresetId}
           presets={presets}
           presetVoices={presetVoices}
@@ -247,27 +293,36 @@ export const ReaderPlaybackBar: React.FC<ReaderPlaybackBarProps> = ({
         <Button
           type="button"
           size="sm"
-          variant={audioReady ? "control" : "secondary"}
-          disabled={!hasUnits || isPreparingAudio || audioReady}
+          variant={preciseReady ? "control" : "secondary"}
+          disabled={!hasUnits || isPreparingAudio || preciseReady}
+          aria-describedby={hasUnits ? alignmentStatusId : undefined}
           onClick={onPrepareAudio}
           className={prepareAudioButtonClassName}
         >
           {isPreparingAudio ? (
             <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-          ) : audioReady ? (
+          ) : preciseReady ? (
             <Check size={13} aria-hidden="true" />
           ) : null}
           {isPreparingAudio
             ? t("dictate.reader.player.preparingAudio", {
                 defaultValue: "Preparing",
               })
-            : audioReady
+            : preciseReady
               ? t("dictate.reader.player.readyAudio", {
                   defaultValue: "Ready",
                 })
-              : t("dictate.reader.player.prepareAudio", {
-                  defaultValue: "Prepare audio",
-                })}
+              : alignmentOutcome?.status === "fallback"
+                ? t("dictate.reader.alignment.retry", {
+                    defaultValue: "Retry word timings",
+                  })
+                : audioReady
+                  ? t("dictate.reader.alignment.prepare", {
+                      defaultValue: "Prepare word timings",
+                    })
+                  : t("dictate.reader.player.prepareAudio", {
+                      defaultValue: "Prepare audio",
+                    })}
         </Button>
 
         <SelectControl

@@ -515,6 +515,10 @@ impl OwnedPcmModel {
     pub(crate) fn is_ready(&self) -> bool {
         self.registered && self.session.is_active()
     }
+    #[cfg(not(feature = "ci-mock-transcription"))]
+    pub(crate) fn readiness_signal(&self) -> std::sync::Weak<std::sync::atomic::AtomicBool> {
+        self.session.readiness_signal()
+    }
     pub(crate) fn streaming_claim(&self) -> PcmClaim {
         PcmClaim {
             owner: self.owner.clone(),

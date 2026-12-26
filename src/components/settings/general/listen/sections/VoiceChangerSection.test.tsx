@@ -15,7 +15,7 @@ const commandMocks = vi.hoisted(() => ({
   voiceSampleStart: vi.fn(),
   voiceSampleStop: vi.fn(),
   voiceSampleCancel: vi.fn().mockResolvedValue(undefined),
-  downloadTtsPack: vi.fn(),
+  installTtsModel: vi.fn(),
   cancelArtifactDownload: vi.fn(),
 }));
 
@@ -142,7 +142,7 @@ describe("VoiceChangerSection", () => {
   beforeEach(() => {
     installLocalStorageMock();
     window.localStorage.clear();
-    commandMocks.downloadTtsPack.mockResolvedValue({
+    commandMocks.installTtsModel.mockResolvedValue({
       status: "ok",
       data: null,
     });
@@ -164,6 +164,9 @@ describe("VoiceChangerSection", () => {
 
     return {
       container,
+      async update(node: React.ReactNode) {
+        await act(async () => root?.render(node));
+      },
       async cleanup() {
         await act(async () => {
           root?.unmount();
@@ -185,6 +188,7 @@ describe("VoiceChangerSection", () => {
         showTitle={false}
         speech={
           {
+            profileResourceStatus: "ready",
             profiles: [
               {
                 id: "profile-1",
@@ -213,11 +217,49 @@ describe("VoiceChangerSection", () => {
   });
 
   const captureSpeech = () => ({
+    profileResourceStatus: "ready",
     profiles: [{ id: "profile-1", label: "Target", ready: true }],
     visibleModels: [openVoiceModel],
     visibleProviders: [provider],
     packs: [{ id: "openvoice", installed: true }],
     refreshAll: vi.fn(),
+  });
+
+  it("retains a target through profile failure and requires explicit repair when it disappears", async () => {
+    const speech = captureSpeech();
+    const view = await render(
+      <VoiceChangerSection speech={speech as never} showTitle={false} />,
+    );
+    try {
+      expect(view.container.querySelector("select")?.value).toBe("profile-1");
+      await view.update(
+        <VoiceChangerSection
+          speech={{ ...speech, profileResourceStatus: "failed" } as never}
+          showTitle={false}
+        />,
+      );
+      expect(view.container.querySelector("select")?.value).toBe("profile-1");
+      const changed = {
+        ...speech,
+        profiles: [{ id: "other", label: "Other target", ready: true }],
+      };
+      await view.update(
+        <VoiceChangerSection speech={changed as never} showTitle={false} />,
+      );
+      expect(view.container.querySelector("select")?.value).toBe("");
+      expect(
+        view.container.querySelector("select")?.selectedOptions[0]?.textContent,
+      ).toBe("Choose a target profile");
+      await view.update(
+        <VoiceChangerSection
+          speech={{ ...changed, profiles: [...changed.profiles] } as never}
+          showTitle={false}
+        />,
+      );
+      expect(view.container.querySelector("select")?.value).toBe("");
+    } finally {
+      await view.cleanup();
+    }
   });
 
   it("records decodable WAV bytes and converts them using canonical selected IDs", async () => {
@@ -305,6 +347,7 @@ describe("VoiceChangerSection", () => {
         showTitle={false}
         speech={
           {
+            profileResourceStatus: "ready",
             profiles: [],
             visibleModels: [],
             visibleProviders: [],
@@ -330,6 +373,7 @@ describe("VoiceChangerSection", () => {
         showTitle={false}
         speech={
           {
+            profileResourceStatus: "ready",
             profiles: [
               {
                 id: "profile-1",
@@ -368,6 +412,7 @@ describe("VoiceChangerSection", () => {
         showTitle={false}
         speech={
           {
+            profileResourceStatus: "ready",
             profiles: [],
             visibleModels: [unavailableOpenVoiceModel],
             visibleProviders: [provider],
@@ -400,7 +445,10 @@ describe("VoiceChangerSection", () => {
       (downloadButton as HTMLButtonElement | null)?.click();
     });
 
-    expect(commandMocks.downloadTtsPack).toHaveBeenCalledWith("openvoice");
+    expect(commandMocks.installTtsModel).toHaveBeenCalledWith(
+      "openvoice",
+      "openvoice",
+    );
 
     await view.cleanup();
     window.localStorage.removeItem(voiceChangerDraftKey);

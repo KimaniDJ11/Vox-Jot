@@ -343,7 +343,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT, or Markdown",
       "viewerEmptyTitle": "No document open",
       "viewerEmptyHint": "Choose a document from your library",
-      "exportAudio": "Export WAV",
+      "exportAudio": "Export {{format}}",
       "exportingAudio": "Exporting",
       "libraryCardBadge": "{{kind}} · {{size}}",
       "sort": {

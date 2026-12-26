@@ -32,16 +32,29 @@ fn speech_future_layout_fits_standard_workers() {
         (
             "sidecar_prepare",
             size(|m| {
-                m.prepare_sidecar_transport("kokoro", crate::http_transport::Access::LocalOnly)
+                m.prepare_sidecar_transport(
+                    "kokoro",
+                    Some("kokoro-82m-v1.0"),
+                    crate::http_transport::Access::LocalOnly,
+                    None,
+                )
             }),
         ),
-        ("download", size(|m| m.download_pack("fixture", None))),
+        (
+            "download",
+            arc_size(|m| {
+                m.install_model(
+                    super::Installation::begin("sherpa_pack", "tts-sherpa-zh-cn-melo").unwrap(),
+                )
+            }),
+        ),
         (
             "render",
             arc_size(|m| {
                 m.synthesize_to_temp_files(
                     super::default_preview_request(None, None),
                     std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    None,
                 )
             }),
         ),
@@ -61,6 +74,27 @@ use crate::settings::{
     TTS_PROVIDER_MLX_VIBEVOICE_ID, TTS_PROVIDER_MLX_ZONOS2_ID, TTS_PROVIDER_SUPERTONIC_ID,
 };
 use crate::translation::TranslationOrigin;
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(super) fn mlx_model_files(
+    definition: &super::MlxAudioTtsModelDefinition,
+    root: &std::path::Path,
+) -> super::assets::Lease {
+    static ASSETS: std::sync::LazyLock<super::assets::Assets> =
+        std::sync::LazyLock::new(super::assets::Assets::default);
+    ASSETS
+        .discover(
+            &format!("{}:{}", definition.provider_id, definition.model_id),
+            &super::assets::Selector {
+                store: root.parent().unwrap().into(),
+                routing_revision: 0,
+            },
+            &[root.into()],
+            &super::install::Validation::MlxModel,
+        )
+        .unwrap()
+        .unwrap()
+}
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
@@ -98,8 +132,9 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     );
     let adapter =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/python/vox_jot_mlx_tts");
-    let owner = Arc::new(OwnedSpeechRuntime::default());
+    let owner = std::sync::Arc::new(OwnedSpeechRuntime::default());
     let gate = Arc::new(InferenceAdmission::default());
+    let readiness = Arc::new(crate::model_readiness::EngineReadiness::default());
     let cancelled = AtomicBool::new(false);
     let session = owner
         .ensure_started_with_protocol(crate::mlx_tts_runtime::protocol(), || {
@@ -113,16 +148,43 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
         .join(definition.local_dir_names[0])
         .to_string_lossy()
         .into_owned();
+    let identity_binding = mlx_model_files(definition, std::path::Path::new(&source))
+        .binding()
+        .clone();
+    let identity = identity_binding.readiness_identity();
     let started = Instant::now();
+    let preparation = crate::mlx_tts_runtime::TtsPreparation::new(
+        readiness.clone(),
+        definition.model_id,
+        &identity_binding,
+    );
+    assert_eq!(
+        readiness
+            .for_model_with_identity(definition.model_id, true, Some(&identity))
+            .state,
+        crate::model_platform::ModelReadinessState::Preparing
+    );
     let lease = crate::mlx_tts_runtime::MlxTtsLease::prepare(
         owner.clone(),
         session.clone(),
-        source.clone(),
+        mlx_model_files(definition, std::path::Path::new(&source)),
         models.to_string_lossy().into_owned(),
         gate.clone(),
         &cancelled,
+        preparation,
     )
     .unwrap();
+    assert_eq!(
+        readiness
+            .for_model_with_identity(definition.model_id, true, Some(&identity))
+            .state,
+        crate::model_platform::ModelReadinessState::Ready
+    );
+    assert!(
+        !readiness
+            .for_model_with_identity(definition.model_id, true, Some(&identity))
+            .active
+    );
     println!(
         "owned_tts_model_prepare_ms={}",
         started.elapsed().as_millis()
@@ -147,12 +209,9 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     );
     let settings = super::effective_tts_settings_for_preset(
         &crate::settings::get_default_settings(),
-        Some(&preset),
+        preset.clone(),
     );
-    assert_eq!(
-        settings.selected_tts_model_id.as_deref(),
-        Some(definition.model_id)
-    );
+    assert_eq!(settings.tts_model_id(), Some(definition.model_id));
     let mut context = super::runtime::MlxAudioContext {
         supports_exaggeration: definition.control_profile.supports_exaggeration(),
         provider_id: definition.provider_id.into(),
@@ -167,15 +226,42 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     let mut baseline_frames = 0;
     for index in 0..21 {
         let started = Instant::now();
-        let file = super::runtime::synthesize_mlx_audio_chunk(
-            &preview.text,
-            &context,
-            preview.preferred_voice_id.as_deref(),
-            None,
-            &preset.tuning,
-            &cancelled,
-        )
-        .unwrap();
+        let synthesize = || {
+            super::runtime::synthesize_mlx_audio_chunk(
+                &preview.text,
+                &context,
+                preview.preferred_voice_id.as_deref(),
+                None,
+                &preset.tuning,
+                &cancelled,
+            )
+        };
+        let file = if index == 0 {
+            let done = AtomicBool::new(false);
+            std::thread::scope(|threads| {
+                let observer = threads.spawn(|| {
+                    while !done.load(Ordering::Acquire) {
+                        if readiness
+                            .for_model_with_identity(definition.model_id, true, Some(&identity))
+                            .active
+                        {
+                            return true;
+                        }
+                        std::thread::yield_now();
+                    }
+                    false
+                });
+                let file = synthesize();
+                done.store(true, Ordering::Release);
+                assert!(
+                    observer.join().unwrap(),
+                    "actual synthesis never reported activity"
+                );
+                file.unwrap()
+            })
+        } else {
+            synthesize().unwrap()
+        };
         let elapsed = started.elapsed().as_micros();
         let mut wav = hound::WavReader::open(&file).unwrap();
         assert!(wav.duration() > 2400);
@@ -221,13 +307,24 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     let peer = crate::mlx_tts_runtime::MlxTtsLease::prepare(
         owner.clone(),
         session.clone(),
-        source.clone(),
+        mlx_model_files(definition, std::path::Path::new(&source)),
         models.to_string_lossy().into_owned(),
         gate.clone(),
         &cancelled,
+        crate::mlx_tts_runtime::TtsPreparation::new(
+            readiness.clone(),
+            definition.model_id,
+            &identity_binding,
+        ),
     )
     .unwrap();
     drop(peer);
+    assert_eq!(
+        readiness
+            .for_model_with_identity(definition.model_id, true, Some(&identity))
+            .state,
+        crate::model_platform::ModelReadinessState::Ready
+    );
     assert_eq!(context.model.voices(&cancelled).unwrap(), voices);
     assert_eq!(owner.process_id(), Some(pid));
     let mut faster = preset.tuning.clone();
@@ -253,16 +350,23 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     let queued_cancel = Arc::new(AtomicBool::new(false));
     let flag = queued_cancel.clone();
     let queued_owner = owner.clone();
+    let queued_readiness = readiness.clone();
     let queued_session = session.clone();
     let dependencies = models.to_string_lossy().into_owned();
+    let queued_binding = identity_binding.clone();
     let queued = std::thread::spawn(move || {
         crate::mlx_tts_runtime::MlxTtsLease::prepare(
             queued_owner,
             queued_session,
-            source.clone(),
+            mlx_model_files(definition, std::path::Path::new(&source)),
             dependencies,
             queued_gate,
             &flag,
+            crate::mlx_tts_runtime::TtsPreparation::new(
+                queued_readiness.clone(),
+                definition.model_id,
+                &queued_binding,
+            ),
         )
     });
     std::thread::sleep(Duration::from_millis(30));
@@ -310,13 +414,15 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     context.model = crate::mlx_tts_runtime::MlxTtsLease::prepare(
         owner.clone(),
         after_recording,
-        models
-            .join(definition.local_dir_names[0])
-            .to_string_lossy()
-            .into_owned(),
+        mlx_model_files(definition, &models.join(definition.local_dir_names[0])),
         models.to_string_lossy().into_owned(),
         gate.clone(),
         &cancelled,
+        crate::mlx_tts_runtime::TtsPreparation::new(
+            readiness.clone(),
+            definition.model_id,
+            &identity_binding,
+        ),
     )
     .unwrap();
     assert_eq!(context.model.voices(&cancelled).unwrap(), voices);
@@ -334,6 +440,12 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     assert!(result.unwrap_err().contains("cancelled"));
     assert!(started.elapsed() < Duration::from_secs(3));
     assert!(owner.process_id().is_none());
+    assert_eq!(
+        readiness
+            .for_model_with_identity(definition.model_id, true, Some(&identity))
+            .state,
+        crate::model_platform::ModelReadinessState::Failed
+    );
     assert!(gate.try_background().is_some());
     println!(
         "owned_tts_cancel_and_reap_us={}",
@@ -352,13 +464,15 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     let restart = crate::mlx_tts_runtime::MlxTtsLease::prepare(
         owner.clone(),
         restarted,
-        models
-            .join(definition.local_dir_names[0])
-            .to_string_lossy()
-            .into_owned(),
+        mlx_model_files(definition, &models.join(definition.local_dir_names[0])),
         models.to_string_lossy().into_owned(),
         gate,
         &cancelled,
+        crate::mlx_tts_runtime::TtsPreparation::new(
+            readiness.clone(),
+            definition.model_id,
+            &identity_binding,
+        ),
     )
     .unwrap();
     // A stale generation cannot terminate its replacement.
@@ -367,14 +481,20 @@ fn real_owned_mlx_tts_catalog_preset_warm_chunks_and_cancellation() {
     assert_eq!(owner.process_id(), Some(restart_pid));
     assert_eq!(restart.voices(&cancelled).unwrap(), voices);
     drop(restart);
+    assert_eq!(
+        readiness
+            .for_model_with_identity(definition.model_id, true, Some(&identity))
+            .state,
+        crate::model_platform::ModelReadinessState::Installed
+    );
     owner.stop();
 }
 
 use super::catalog::{
     mlx_audio_definition_available, mlx_audio_model_supports_inline_tags,
     mlx_audio_tts_model_definition, provider_is_mlx_audio, provider_uses_managed_speech_runtime,
-    tts_model_id_for_hf_repo, MANAGED_RUNTIME_MODEL_DEFINITIONS, MLX_AUDIO_TTS_MODEL_DEFINITIONS,
-    PACK_DEFINITIONS, QWEN3_PACK_DEFINITIONS,
+    MANAGED_RUNTIME_MODEL_DEFINITIONS, MLX_AUDIO_TTS_MODEL_DEFINITIONS, PACK_DEFINITIONS,
+    QWEN3_PACK_DEFINITIONS,
 };
 use super::chunking::chunk_text;
 use super::readback::build_auto_speak_plan;
@@ -521,7 +641,7 @@ fn managed_catalog_includes_supertonic_3() {
     assert_eq!(supertonic.hf_repo_id, Some("Supertone/supertonic-3"));
     assert_eq!(supertonic.engine_family, "supertonic");
     assert_eq!(supertonic.license_label, Some("OpenRAIL-M"));
-    assert_eq!(supertonic.source_repo_dir, Some("supertonic-3"));
+    assert!(supertonic.model_dirs.contains(&"supertonic-3"));
     assert!(supertonic.supported_languages.contains(&"en"));
     assert!(supertonic.supported_languages.contains(&"ko"));
     assert!(supertonic.supported_languages.contains(&"vi"));
@@ -532,7 +652,7 @@ fn managed_catalog_includes_supertonic_3() {
 }
 
 #[test]
-fn managed_runtime_current_check_rejects_stale_runtime_catalog() {
+fn managed_core_rejects_model_source_without_an_owned_interpreter() {
     let dir = tempfile::tempdir().expect("temp dir");
     let runtime_dir = dir.path().join("runtime");
     std::fs::create_dir_all(&runtime_dir).expect("runtime dir");
@@ -549,18 +669,8 @@ EngineSpec(provider_id="chatterbox", model_id="chatterbox")
 }
 
 #[test]
-fn managed_runtime_current_check_accepts_full_runtime_catalog() {
+fn managed_core_acceptance_does_not_require_archived_model_metadata() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let runtime_dir = dir.path().join("runtime");
-    std::fs::create_dir_all(&runtime_dir).expect("runtime dir");
-    std::fs::write(runtime_dir.join("app.py"), "").expect("app.py");
-    let config = MANAGED_RUNTIME_MODEL_DEFINITIONS
-        .iter()
-        .map(|definition| format!("model_id=\"{}\"", definition.model_id))
-        .collect::<Vec<_>>()
-        .join("\n");
-    std::fs::write(runtime_dir.join("config.py"), config).expect("config.py");
-
     std::fs::write(
         dir.path().join("protocol.json"),
         serde_json::to_string(crate::owned_speech_runtime::speech_protocol()).unwrap(),
@@ -597,31 +707,39 @@ fn real_owned_managed_voice_prepare_and_chunk_synthesis() {
     let store = std::path::PathBuf::from(
         std::env::var("VOX_JOT_OWNED_SPEECH_MODEL_STORE").expect("canonical model store"),
     );
-    let python = crate::sidecar::SidecarManager::runtime_python_path(&root)
-        .expect("self-contained interpreter");
     let state = tempfile::tempdir().unwrap();
     assert!(MANAGED_RUNTIME_MODEL_DEFINITIONS
         .iter()
         .any(|model| model.provider_id == "supertonic" && model.model_id == "supertonic-3"));
-    let owner = OwnedSpeechRuntime::default();
+    let owner = std::sync::Arc::new(OwnedSpeechRuntime::default());
     let session = owner
-        .ensure_started(|| {
-            let mut command = std::process::Command::new(&python);
-            command
-                .args(["-m", "runtime.app"])
-                .current_dir(&root)
-                .env("SPEECH_MODEL_STORE", &store)
-                .env("SPEECH_RUNTIME_STATE_DIR", state.path())
-                .env("PYTHONUNBUFFERED", "1");
-            Ok(command)
+        .ensure_started_with_protocol(crate::managed_speech_runtime::protocol(), || {
+            crate::managed_speech_runtime::command(
+                &root,
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("resources/python/vox_jot_speech"),
+                &store,
+                state.path(),
+                &state.path().join("profiles"),
+            )
         })
+        .unwrap();
+    let cache = super::managed::RootCache::default();
+    let definition = super::managed::definition("supertonic", "supertonic-3").unwrap();
+    let model = cache
+        .discover(definition, &store, &store.join(definition.install_subdir))
+        .unwrap()
         .unwrap();
     let prepare_start = Instant::now();
     crate::owned_speech_runtime::speech_block_on(async {
         let result = session
             .request(SpeechOperation::Prepare, Duration::from_secs(600))
             .unwrap()
-            .json(&serde_json::json!({"provider_id":"supertonic","model_id":"supertonic-3"}))
+            .json(&{
+                let mut body = serde_json::to_value(model.binding()).unwrap();
+                body["preparation_revision"] = session.next_preparation_revision().into();
+                body
+            })
             .send()
             .await
             .unwrap();
@@ -634,15 +752,38 @@ fn real_owned_managed_voice_prepare_and_chunk_synthesis() {
         );
     })
     .unwrap();
-    let voices: Vec<serde_json::Value> =
-        session.voices("supertonic", Some("supertonic-3")).unwrap();
+    let job_runtime = tokio::runtime::Runtime::new().unwrap();
+    let stopping_inventory = owner.clone();
+    let inventory = super::managed::jobs::Job::new(
+        session.clone(),
+        model.clone(),
+        None,
+        job_runtime.handle().clone(),
+        move |session| stopping_inventory.stop_session(&session),
+    );
+    let voices: Vec<serde_json::Value> = job_runtime
+        .block_on(inventory.voices(model.binding(), &AtomicBool::new(false)))
+        .unwrap();
+    drop(inventory);
     assert_eq!(voices.len(), 10);
     assert!(voices.iter().any(|voice| voice["id"] == "F2"));
     println!(
         "real_provider_prepare_ms={}",
         prepare_start.elapsed().as_millis()
     );
-    let transport = SidecarTransport::Managed(session);
+    let stopping = owner.clone();
+    let job = super::managed::jobs::Job::new(
+        session.clone(),
+        model.clone(),
+        None,
+        job_runtime.handle().clone(),
+        move |session| stopping.stop_session(&session),
+    );
+    let transport = SidecarTransport::Managed {
+        session,
+        model,
+        job,
+    };
     let stop = AtomicBool::new(false);
     for index in 0..2 {
         let start = Instant::now();
@@ -657,6 +798,7 @@ fn real_owned_managed_voice_prepare_and_chunk_synthesis() {
             None,
             &serde_json::from_value(serde_json::json!({})).unwrap(),
             &stop,
+            index == 1,
         )
         .unwrap();
         let mut reader = hound::WavReader::open(&output).expect("real decodable WAV");
@@ -707,19 +849,6 @@ fn mlx_audio_model_root_requires_root_weight_file() {
 }
 
 #[test]
-fn hf_repo_lookup_prefers_native_tts_catalog_entries() {
-    assert_eq!(
-        tts_model_id_for_hf_repo("Supertone/supertonic-3"),
-        Some("supertonic-3")
-    );
-    assert_eq!(
-        tts_model_id_for_hf_repo("mlx-community/Llama-OuteTTS-1.0-1B-4bit"),
-        Some("outetts-1b-4bit")
-    );
-    assert_eq!(tts_model_id_for_hf_repo("unknown/model"), None);
-}
-
-#[test]
 fn managed_catalog_has_public_hf_fallbacks_for_private_release_models() {
     let openvoice = MANAGED_RUNTIME_MODEL_DEFINITIONS
         .iter()
@@ -736,7 +865,7 @@ fn managed_catalog_has_public_hf_fallbacks_for_private_release_models() {
 
 #[test]
 fn managed_catalog_providers_route_to_managed_speech_runtime() {
-    for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS {
+    for definition in MANAGED_RUNTIME_MODEL_DEFINITIONS.iter() {
         assert!(
             provider_uses_managed_speech_runtime(definition.provider_id),
             "{} ({}) must route through the managed Speech runtime",
@@ -1210,8 +1339,8 @@ fn stop_speaking_prevents_late_playback() {
 #[test]
 fn tts_settings_are_snapshotted_at_invocation() {
     let mut settings = crate::settings::get_default_settings();
-    settings.selected_tts_provider_id = "system".to_string();
-    settings.tts_rate = 1.0;
+    settings.tts_voice_mut().unwrap().provider_id = "system".to_string();
+    settings.tts_voice_mut().unwrap().tuning.tempo_rate = 1.0;
 
     let preset = crate::settings::TtsVoicePreset {
         id: "preset-voice-1".to_string(),
@@ -1236,27 +1365,18 @@ fn tts_settings_are_snapshotted_at_invocation() {
     };
 
     // Snapshot effective settings at invocation
-    let snapshotted = super::effective_tts_settings_for_preset(&settings, Some(&preset));
-    assert_eq!(snapshotted.selected_tts_provider_id, "qwen3_native");
-    assert_eq!(
-        snapshotted.selected_tts_model_id.as_deref(),
-        Some("qwen3-0.6b-base")
-    );
-    assert_eq!(
-        snapshotted.selected_tts_profile_id.as_deref(),
-        Some("profile-1")
-    );
-    assert_eq!(
-        snapshotted.selected_tts_voice_id.as_deref(),
-        Some("voice-a")
-    );
-    assert_eq!(snapshotted.tts_rate, 1.5);
+    let snapshotted = super::effective_tts_settings_for_preset(&settings, preset.clone());
+    assert_eq!(snapshotted.tts_provider_id(), "qwen3_native");
+    assert_eq!(snapshotted.tts_model_id(), Some("qwen3-0.6b-base"));
+    assert_eq!(snapshotted.tts_profile_id(), Some("profile-1"));
+    assert_eq!(snapshotted.tts_voice_id(), Some("voice-a"));
+    assert_eq!(snapshotted.tts_voice().unwrap().tuning.tempo_rate, 1.5);
 
     // Mutating app settings or switching afterwards does not alter the snapshotted settings
-    settings.selected_tts_provider_id = "sidecar".to_string();
-    settings.tts_rate = 0.8;
-    assert_eq!(snapshotted.selected_tts_provider_id, "qwen3_native");
-    assert_eq!(snapshotted.tts_rate, 1.5);
+    settings.tts_voice_mut().unwrap().provider_id = "sidecar".to_string();
+    settings.tts_voice_mut().unwrap().tuning.tempo_rate = 0.8;
+    assert_eq!(snapshotted.tts_provider_id(), "qwen3_native");
+    assert_eq!(snapshotted.tts_voice().unwrap().tuning.tempo_rate, 1.5);
 }
 
 #[test]

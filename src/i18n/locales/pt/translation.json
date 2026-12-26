@@ -2413,7 +2413,7 @@
       "emptyPreviewHint": "PDF, DOCX, EPUB, TXT ou Markdown",
       "viewerEmptyTitle": "Nenhum documento aberto",
       "viewerEmptyHint": "Escolha um documento da sua biblioteca",
-      "exportAudio": "Exportar WAV",
+      "exportAudio": "Exportar {{format}}",
       "exportingAudio": "Exportando",
       "libraryCardBadge": "{{kind}} · tamanho {{size}}",
       "sort": {

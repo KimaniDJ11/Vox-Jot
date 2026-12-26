@@ -3,12 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ExternalLink, RefreshCcw } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { platform } from "@tauri-apps/plugin-os";
-import { isLocalBaseUrl } from "@/lib/providerPrivacy";
-import {
-  commands,
-  type PostProcessProvider,
-  type PostProcessResult,
-} from "@/bindings";
+import { commands, type PostProcessResult } from "@/bindings";
 
 import { Alert } from "../../ui/Alert";
 import {
@@ -45,27 +40,6 @@ type SetupStatus = {
   message: React.ReactNode;
 };
 
-const providerAllowsEmptyApiKey = (
-  provider: PostProcessProvider | undefined,
-  baseUrl: string,
-): boolean => {
-  if (!provider) {
-    return false;
-  }
-
-  // Vox Jot Local resolves its managed model/runtime internally and never
-  // sends a request with a provider API key.
-  if (provider.id === "vox_jot_local") {
-    return true;
-  }
-
-  if (provider.id === "custom" || provider.id === "ollama") {
-    return isLocalBaseUrl(baseUrl);
-  }
-
-  return isLocalBaseUrl(provider.base_url);
-};
-
 const PostProcessingSettingsApiComponent: React.FC<ProviderSectionProps> = ({
   disabled = false,
   providerState: state,
@@ -76,12 +50,7 @@ const PostProcessingSettingsApiComponent: React.FC<ProviderSectionProps> = ({
     ? PROVIDER_API_KEY_URLS[state.selectedProvider.id]
     : undefined;
 
-  // Local providers work without a key — mirror the readiness logic so the
-  // badge never claims a key is "Missing" when none is required.
-  const apiKeyOptional = providerAllowsEmptyApiKey(
-    state.selectedProvider,
-    state.baseUrl,
-  );
+  const apiKeyOptional = state.configuration?.requires_api_key === false;
 
   return (
     <>
@@ -103,16 +72,56 @@ const PostProcessingSettingsApiComponent: React.FC<ProviderSectionProps> = ({
         </div>
       </SettingContainer>
 
+      {state.configurationLoading ? (
+        <Alert variant="info" contained>
+          {t("settings.postProcessing.status.checkingProvider", {
+            defaultValue: "Checking provider configuration…",
+          })}
+        </Alert>
+      ) : state.configurationError ? (
+        <Alert variant="warning" contained>
+          {state.configurationError}
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void state.refreshConfiguration()}
+          >
+            {t("settings.postProcessing.status.retryProvider", {
+              defaultValue: "Retry provider status",
+            })}
+          </Button>
+        </Alert>
+      ) : null}
       {state.isAppleProvider ? (
-        state.appleIntelligenceUnavailable ? (
-          <Alert variant="warning" contained>
-            {t("settings.postProcessing.status.appleUnavailable")}
+        <>
+          <Alert
+            variant={
+              state.configuration?.can_list_models === false
+                ? "warning"
+                : "info"
+            }
+            contained
+          >
+            {state.configuration?.listing_issues.join(" ") ||
+              t("settings.postProcessing.api.appleIntelligence.description")}
           </Alert>
-        ) : (
-          <Alert variant="info" contained>
-            {t("settings.postProcessing.api.appleIntelligence.description")}
-          </Alert>
-        )
+          {state.configuration?.can_list_models &&
+          state.configuration.readiness.state === "missing" &&
+          state.configuration.default_model_id ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                state.handleModelSelect(state.configuration!.default_model_id)
+              }
+            >
+              {t("settings.postProcessing.status.useSystemModel", {
+                defaultValue: "Use built-in system model",
+              })}
+            </Button>
+          ) : null}
+        </>
       ) : (
         <>
           {state.selectedProvider?.id === "custom" && (
@@ -163,17 +172,27 @@ const PostProcessingSettingsApiComponent: React.FC<ProviderSectionProps> = ({
                 className="min-w-[320px]"
               />
               <span className="text-xs text-[var(--muted)]">
-                {state.hasApiKey
-                  ? t("settings.postProcessing.api.apiKey.savedStatus", {
-                      defaultValue: "Saved",
-                    })
-                  : apiKeyOptional
-                    ? t("settings.postProcessing.api.apiKey.optionalStatus", {
-                        defaultValue: "Not required",
-                      })
-                    : t("settings.postProcessing.api.apiKey.missingStatus", {
-                        defaultValue: "Missing",
-                      })}
+                {state.configurationLoading
+                  ? "Checking provider status…"
+                  : state.configurationError
+                    ? "Provider status unavailable"
+                    : state.hasApiKey
+                      ? t("settings.postProcessing.api.apiKey.savedStatus", {
+                          defaultValue: "Saved",
+                        })
+                      : apiKeyOptional
+                        ? t(
+                            "settings.postProcessing.api.apiKey.optionalStatus",
+                            {
+                              defaultValue: "Not required",
+                            },
+                          )
+                        : t(
+                            "settings.postProcessing.api.apiKey.missingStatus",
+                            {
+                              defaultValue: "Missing",
+                            },
+                          )}
               </span>
             </div>
             {apiKeyHelpUrl ? (
@@ -241,7 +260,11 @@ const PostProcessingSettingsApiComponent: React.FC<ProviderSectionProps> = ({
               />
               <ActionIconButton
                 onClick={state.handleRefreshModels}
-                disabled={disabled || state.isFetchingModels}
+                disabled={
+                  disabled ||
+                  state.isFetchingModels ||
+                  !state.configuration?.can_list_models
+                }
                 aria-label={t(
                   "settings.postProcessing.api.model.refreshModels",
                 )}
@@ -597,14 +620,6 @@ const PostProcessSetupStatus: React.FC<{
   const selectedPromptExists = prompts.some(
     (prompt) => prompt.id === selectedPromptId,
   );
-  const hasApiKey =
-    getSetting("post_process_api_key_status")?.[
-      providerState.selectedProviderId
-    ] ?? false;
-  const selectedModel = getSetting("post_process_models")?.[
-    providerState.selectedProviderId
-  ];
-
   const setupStatus = useMemo<SetupStatus>(() => {
     if (!postProcessEnabled || cleanupLevel === "raw") {
       return {
@@ -620,57 +635,36 @@ const PostProcessSetupStatus: React.FC<{
       };
     }
 
+    // The API section owns status loading/error/retry; avoid duplicate banners.
     if (
-      providerState.isAppleProvider &&
-      providerState.appleIntelligenceUnavailable
+      providerState.configurationLoading ||
+      providerState.configurationError
     ) {
+      return { variant: "success", message: null };
+    }
+    if (!providerState.configuration) {
       return {
         variant: "warning",
-        message: t("settings.postProcessing.status.appleUnavailable"),
+        message: "Provider status unavailable. Retry provider status.",
       };
     }
-
-    if (!providerState.isAppleProvider) {
-      const issues: string[] = [];
-      const selectedProvider = providerState.selectedProvider;
-      const providerAllowsNoApiKey = providerAllowsEmptyApiKey(
-        selectedProvider,
-        providerState.baseUrl,
-      );
-
-      if (
-        providerState.isCustomProvider &&
-        providerState.baseUrl.trim().length === 0
-      ) {
-        issues.push(t("settings.postProcessing.status.missingBaseUrl"));
-      }
-      if (!providerAllowsNoApiKey && !hasApiKey) {
-        issues.push(t("settings.postProcessing.status.missingApiKey"));
-      }
-      if (!selectedModel?.trim()) {
-        issues.push(t("settings.postProcessing.status.missingModel"));
-      }
-      if (!selectedPromptExists) {
-        issues.push(t("settings.postProcessing.status.missingPrompt"));
-      }
-
-      if (issues.length > 0) {
-        return {
-          variant: "warning",
-          message: (
-            <>
-              <span>{t("settings.postProcessing.status.finishSetup")}</span>
-              <br />
-              {issues.map((issue, index) => (
-                <React.Fragment key={issue}>
-                  <span>{`\u2022 ${issue}`}</span>
-                  {index < issues.length - 1 && <br />}
-                </React.Fragment>
-              ))}
-            </>
-          ),
-        };
-      }
+    const issues = [
+      ...new Set([
+        ...providerState.configuration.readiness.issues,
+        ...providerState.configuration.listing_issues,
+      ]),
+    ];
+    if (!selectedPromptExists)
+      issues.push(t("settings.postProcessing.status.missingPrompt"));
+    if (issues.length > 0) {
+      return { variant: "warning", message: issues.join(" ") };
+    }
+    if (providerState.configuration.readiness.state === "installed") {
+      return {
+        variant: "info",
+        message:
+          "Configured. Provider availability is checked when a request runs.",
+      };
     }
 
     return {
@@ -678,15 +672,12 @@ const PostProcessSetupStatus: React.FC<{
       message: t("settings.postProcessing.status.ready"),
     };
   }, [
-    hasApiKey,
     cleanupLevel,
     postProcessEnabled,
-    providerState.appleIntelligenceUnavailable,
-    providerState.baseUrl,
-    providerState.isAppleProvider,
-    providerState.isCustomProvider,
+    providerState.configurationLoading,
+    providerState.configurationError,
+    providerState.configuration,
     providerState.selectedProvider,
-    selectedModel,
     selectedPromptExists,
     t,
   ]);
@@ -833,10 +824,7 @@ const PostProcessPreviewTester: React.FC<ProviderSectionProps> = ({
   ];
 
   const controlsDisabled =
-    disabled ||
-    (providerState.isAppleProvider &&
-      providerState.appleIntelligenceUnavailable) ||
-    isLoading;
+    disabled || !providerState.configuration?.can_select || isLoading;
 
   const runPreview = async () => {
     setIsLoading(true);
@@ -1013,28 +1001,29 @@ export const PostProcessingSettings: React.FC<PostProcessingSettingsProps> = ({
           descriptionMode="inline"
           grouped={true}
         />
-        {adaptiveSelectionRewriteEnabled && !providerState.isLocalProvider && (
-          <ToggleSwitch
-            checked={cloudSelectionRewriteAllowed}
-            onChange={(allowed) =>
-              void updateSetting("cloud_selection_rewrite_allowed", allowed)
-            }
-            disabled={controlsDisabled || localPrivacyMode}
-            isUpdating={isUpdating("cloud_selection_rewrite_allowed")}
-            label={t("settings.postProcessing.adaptiveSelection.cloudLabel", {
-              defaultValue: "Allow selected text to use this cloud provider",
-            })}
-            description={t(
-              "settings.postProcessing.adaptiveSelection.cloudDescription",
-              {
-                defaultValue:
-                  "Off by default. When off, the main shortcut dictates normally instead of sending selected text to a remote provider. The dedicated selection-edit shortcut remains explicit.",
-              },
-            )}
-            descriptionMode="inline"
-            grouped={true}
-          />
-        )}
+        {adaptiveSelectionRewriteEnabled &&
+          providerState.isLocalProvider === false && (
+            <ToggleSwitch
+              checked={cloudSelectionRewriteAllowed}
+              onChange={(allowed) =>
+                void updateSetting("cloud_selection_rewrite_allowed", allowed)
+              }
+              disabled={controlsDisabled || localPrivacyMode}
+              isUpdating={isUpdating("cloud_selection_rewrite_allowed")}
+              label={t("settings.postProcessing.adaptiveSelection.cloudLabel", {
+                defaultValue: "Allow selected text to use this cloud provider",
+              })}
+              description={t(
+                "settings.postProcessing.adaptiveSelection.cloudDescription",
+                {
+                  defaultValue:
+                    "Off by default. When off, the main shortcut dictates normally instead of sending selected text to a remote provider. The dedicated selection-edit shortcut remains explicit.",
+                },
+              )}
+              descriptionMode="inline"
+              grouped={true}
+            />
+          )}
         <CleanupLevelSettings disabled={controlsDisabled} />
         {!omitLocalPrivacy && (
           <>
